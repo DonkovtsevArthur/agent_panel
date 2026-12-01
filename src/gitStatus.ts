@@ -35,6 +35,7 @@ export async function hasUncommittedChanges(
       cwd,
       maxBuffer: 2 * 1024 * 1024,
       timeout: 8000,
+      windowsHide: true,
     });
     return stdout.trim().length > 0;
   } catch {
@@ -63,6 +64,7 @@ export async function buildGitSnapshotMessage(): Promise<string> {
         cwd,
         maxBuffer: 64 * 1024,
         timeout: 5000,
+        windowsHide: true,
       }),
       execFileAsync(
         "git",
@@ -71,17 +73,18 @@ export async function buildGitSnapshotMessage(): Promise<string> {
           cwd,
           maxBuffer: 512 * 1024,
           timeout: 8000,
+          windowsHide: true,
         }
       ),
       execFileAsync(
         "git",
         ["log", "-1", "--format=%h %s"],
-        { cwd, maxBuffer: 64 * 1024, timeout: 5000 }
+        { cwd, maxBuffer: 64 * 1024, timeout: 5000, windowsHide: true }
       ).catch(() => ({ stdout: "" })),
       execFileAsync(
         "git",
         ["rev-list", "--left-right", "--count", "@{upstream}...HEAD"],
-        { cwd, maxBuffer: 16 * 1024, timeout: 5000 }
+        { cwd, maxBuffer: 16 * 1024, timeout: 5000, windowsHide: true }
       ).catch(() => ({ stdout: "" })),
     ]);
     const branch = String(branchOut || "").trim() || "(unknown)";

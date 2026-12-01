@@ -42,7 +42,7 @@ async function readGitHeadContent(
     const { stdout } = await execFileAsync(
       "git",
       ["rev-parse", "--show-toplevel"],
-      { cwd: folder.uri.fsPath, timeout: 5000, encoding: "utf8" }
+      { cwd: folder.uri.fsPath, timeout: 5000, encoding: "utf8", windowsHide: true }
     );
     const toplevel = stdout.trim();
     if (toplevel) {
@@ -63,6 +63,7 @@ async function readGitHeadContent(
       maxBuffer: 20 * 1024 * 1024,
       timeout: 15000,
       encoding: "utf8",
+      windowsHide: true,
     });
     return { content: stdout, exists: true };
   } catch {

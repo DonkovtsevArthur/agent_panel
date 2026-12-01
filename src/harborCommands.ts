@@ -7,13 +7,14 @@
  */
 import * as fs from "fs/promises";
 import * as os from "os";
+import { pluginCommandDirectories } from "./plugins/loader";
 import * as path from "path";
 
 export interface HarborUserCommandMeta {
   name: string;
   description: string;
   path: string;
-  source: "workspace" | "global";
+  source: "workspace" | "global" | "plugin";
 }
 
 const BUILTIN_COMMANDS = new Set([
@@ -28,8 +29,14 @@ const NAME_RE = /^[a-z0-9][a-z0-9_-]*$/i;
 
 function commandDirs(
   cwd?: string
-): Array<{ dir: string; source: "workspace" | "global" }> {
-  const dirs: Array<{ dir: string; source: "workspace" | "global" }> = [];
+): Array<{
+  dir: string;
+  source: "workspace" | "global" | "plugin";
+}> {
+  const dirs: Array<{
+    dir: string;
+    source: "workspace" | "global" | "plugin";
+  }> = [];
   if (cwd) {
     dirs.push({
       dir: path.join(cwd, ".harbor", "commands"),
@@ -40,6 +47,12 @@ function commandDirs(
     dir: path.join(os.homedir(), ".harbor", "commands"),
     source: "global",
   });
+  // Plugin commands lose to workspace/global commands on name collisions.
+  if (cwd) {
+    for (const dir of pluginCommandDirectories(cwd)) {
+      dirs.push({ dir, source: "plugin" });
+    }
+  }
   return dirs;
 }
 

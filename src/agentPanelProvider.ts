@@ -134,6 +134,9 @@ import {
 } from "./planImplement";
 import { getMcpManager } from "./mcpBundle";
 import type { FigmaStatusPayload } from "./mcpBundle";
+import { installPlugin, uninstallPlugin } from "./plugins/install";
+import { setPluginEnabled } from "./plugins/loader";
+import { buildPluginsListPayload } from "./plugins/payload";
 import type { McpServerRuntimeStatus } from "./mcp/types";
 import { parseArgsInput, parseEnvLines } from "./mcp/serversStore";
 import {
@@ -381,6 +384,11 @@ type WebviewToHost =
   | { type: "skillsRemoveDirectory"; path: string }
   | { type: "skillsPickDirectory" }
   | { type: "skillsOpenPath"; path: string }
+  | { type: "pluginsRefreshList" }
+  | { type: "pluginsInstall"; spec: string; scope: "global" | "workspace" }
+  | { type: "pluginsSetEnabled"; name: string; enabled: boolean }
+  | { type: "pluginsUninstall"; name: string }
+  | { type: "pluginsOpenPath"; path: string }
   | {
       type: "listProviderModels";
       requestId: string;
@@ -2862,6 +2870,27 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       case "skillsOpenPath":
         await this.handleSkillsOpenPath(String(message.path || ""));
         break;
+      case "pluginsRefreshList":
+        this.postPluginsList();
+        break;
+      case "pluginsInstall":
+        await this.handlePluginsInstall(
+          String(message.spec || ""),
+          message.scope === "workspace" ? "workspace" : "global"
+        );
+        break;
+      case "pluginsSetEnabled":
+        await this.handlePluginsSetEnabled(
+          String(message.name || ""),
+          Boolean(message.enabled)
+        );
+        break;
+      case "pluginsUninstall":
+        await this.handlePluginsUninstall(String(message.name || ""));
+        break;
+      case "pluginsOpenPath":
+        await this.handleSkillsOpenPath(String(message.path || ""));
+        break;
       case "listProviderModels":
         await this.handleListProviderModels(message);
         break;
@@ -4098,10 +4127,18 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     // uiMessages with a wrong-chat snapshot while attachments are writing.
     const runRef = this.beginChatRun(runChatId);
     const currentRun = runRef.controller;
-    // Refresh Keycloak access token (30 min TTL) before talking to the gateway.
-    if (providerNeedsGennadiyLogin(resolveModelEndpoint(chosen).providerId || "")) {
-      await ensureGennadiyAccessToken();
-    }
+    // Refresh Keycloak access token (30 min TTL) before talking to the
+    // gateway. Started here and awaited right before the turn runs, so the
+    // attachment writes and slash expansion below overlap the network round
+    // trip (a cached token resolves immediately). The stray catch keeps an
+    // early return from leaking an unhandled rejection; the awaited value
+    // below still rejects.
+    const tokenRefresh = providerNeedsGennadiyLogin(
+      resolveModelEndpoint(chosen).providerId || ""
+    )
+      ? ensureGennadiyAccessToken()
+      : Promise.resolve();
+    void tokenRefresh.catch(() => undefined);
     touchChat(this.store, runChatId, {
       selectedMode: selectedMode.id,
       tddMode: tddModeForRun,
@@ -4232,6 +4269,10 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     );
     const promptText = slashExpansion?.prompt ?? trimmed;
 
+    // Token refresh (started at the top of the run) must settle before the
+    // turn talks to the gateway.
+    await tokenRefresh;
+
     this.setRunStateForChat(runChatId, "running");
     const mode = modeForRun;
     const agentMode = mode.id;
@@ -4243,6 +4284,10 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     const runStartedAt = Date.now();
     let runSucceeded = false;
     let runTtftMs = 0;
+    // Выходные токены этого хода: сумма completion tokens по всем вызовам
+    // модели (включая tool-rounds и дочерних агентов). Рядом с временем хода
+    // webview показывает скорость генерации («18,6 с · 62 ток/с»).
+    let runOutputTokens = 0;
     this.setStatusForChat(
       runChatId,
       modeThinkingLabel(mode),
@@ -4539,6 +4584,9 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
               return;
             }
             runContextTokens = usage.used;
+            // Выходные токены хода: completionTokens каждого вызова — дельта
+            // (в отличие от totalOutputTokens, которые кумулятивны по сессии).
+            runOutputTokens += Math.max(0, Number(usage.completionTokens) || 0);
             if (usage.breakdown) {
               this.setChatContextBreakdown(runChatId, usage.breakdown);
             }
@@ -4836,6 +4884,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
               ...ui.step,
               runDurationMs,
               ...(runTtftMs > 0 ? { ttftMs: runTtftMs } : {}),
+              ...(runOutputTokens > 0 ? { runOutputTokens } : {}),
             };
             if (this.isViewingChat(runChatId)) {
               this.postChat({
@@ -4855,6 +4904,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
               ...runUiMessages[i],
               runDurationMs,
               ...(runTtftMs > 0 ? { ttftMs: runTtftMs } : {}),
+              ...(runOutputTokens > 0 ? { runOutputTokens } : {}),
             };
             break;
           }
@@ -4866,6 +4916,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
             chatId: runChatId,
             runDurationMs,
             ...(runTtftMs > 0 ? { ttftMs: runTtftMs } : {}),
+            ...(runOutputTokens > 0 ? { runOutputTokens } : {}),
           });
         }
         // The step was persisted without the duration — save the stamped copy.
@@ -5756,6 +5807,75 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.postChat(msg);
   }
 
+  private postPluginsList(): void {
+    const msg = {
+      type: "pluginsList" as const,
+      ...buildPluginsListPayload(this.workspaceCwdForSkills()),
+    };
+    this.settingsPanel?.webview.postMessage(msg);
+    this.postChat(msg);
+  }
+
+  /** Reflect a plugin install / toggle / removal everywhere it is used. */
+  private afterPluginChange(): void {
+    this.postPluginsList();
+    getMcpManager()?.reloadCustomConfigs();
+    this.postMcpServersList();
+  }
+
+  private async handlePluginsInstall(
+    spec: string,
+    scope: "global" | "workspace"
+  ): Promise<void> {
+    const source = String(spec || "").trim();
+    if (!source) {
+      return;
+    }
+    try {
+      const result = await installPlugin({
+        spec: source,
+        scope,
+        cwd: this.workspaceCwdForSkills(),
+      });
+      void vscode.window.showInformationMessage(
+        `Plugin "${result.name}" ${
+          result.replaced ? "updated" : "installed"
+        } → ${result.rootDir}`
+      );
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      void vscode.window.showWarningMessage(`Plugin install failed: ${text}`);
+    }
+    this.afterPluginChange();
+  }
+
+  private async handlePluginsSetEnabled(
+    name: string,
+    enabled: boolean
+  ): Promise<void> {
+    const pluginName = String(name || "").trim();
+    if (!pluginName) {
+      return;
+    }
+    setPluginEnabled(pluginName, enabled);
+    this.afterPluginChange();
+  }
+
+  private async handlePluginsUninstall(name: string): Promise<void> {
+    const pluginName = String(name || "").trim();
+    if (!pluginName) {
+      return;
+    }
+    try {
+      uninstallPlugin({ name: pluginName, cwd: this.workspaceCwdForSkills() });
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      void vscode.window.showWarningMessage(`Plugin removal failed: ${text}`);
+      return;
+    }
+    this.afterPluginChange();
+  }
+
   private async updateSkillsConfig(
     patch: Partial<{
       enabled: boolean;
@@ -6106,6 +6226,11 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   private async saveSettings(raw: SettingsPayload): Promise<void> {
     const providers = (Array.isArray(raw.providers) ? raw.providers : [])
       .map((p) => {
+        // Plugin-contributed rows are read-only — they re-merge from the
+        // plugin manifest on the next read and never freeze into settings.
+        if (String((p as Record<string, unknown>)?.pluginId || "").trim()) {
+          return null;
+        }
         const id = String(p?.id || "").trim();
         const baseUrl = String(p?.baseUrl || "").trim().replace(/\/$/, "");
         if (!id || !baseUrl) {
@@ -6162,7 +6287,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         } => Boolean(p)
       );
 
-    if (!providers.length) {
+    // Plugin-only lists are valid (the plugin re-provides its rows on read);
+    // warn only when the user deleted every provider themselves.
+    const hadPluginProviderRows = (
+      Array.isArray(raw.providers) ? raw.providers : []
+    ).some((p) => String((p as Record<string, unknown>)?.pluginId || "").trim());
+    if (!providers.length && !hadPluginProviderRows) {
       void vscode.window.showWarningMessage(
         "At least one provider with an id and base URL is required."
       );
@@ -6171,10 +6301,13 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
 
     const providerIds = new Set(providers.map((p) => p.id));
     const primaryId =
-      providers.find((p) => p.id === "default")?.id || providers[0].id;
+      providers.find((p) => p.id === "default")?.id || providers[0]?.id || "";
 
     const models = (Array.isArray(raw.models) ? raw.models : [])
       .map((m) => {
+        if (String((m as Record<string, unknown>)?.pluginId || "").trim()) {
+          return null; // plugin-contributed model — never persisted
+        }
         const id = String(m?.id || "").trim();
         if (!id) {
           return null;
@@ -6295,8 +6428,8 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       target
     );
     // Legacy mirrors — чтобы старые настройки/скрипты не ломались
-    await cfg.update("baseUrl", primary.baseUrl, target);
-    await cfg.update("apiKey", primary.apiKey || "", target);
+    await cfg.update("baseUrl", primary?.baseUrl || "", target);
+    await cfg.update("apiKey", primary?.apiKey || "", target);
     await cfg.update(
       "rejectUnauthorized",
       Boolean(raw.rejectUnauthorized),
@@ -6888,6 +7021,10 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           <span class="material-symbols-outlined" aria-hidden="true">bolt</span>
           <span class="settings-nav-label" data-i18n-nav="skillsSection">Skills</span>
         </button>
+        <button type="button" class="settings-nav-item" data-settings-cat="plugins">
+          <span class="material-symbols-outlined" aria-hidden="true">extension</span>
+          <span class="settings-nav-label" data-i18n-nav="pluginsSection">Plugins</span>
+        </button>
         <button type="button" class="settings-nav-item" data-settings-cat="agent">
           <span class="material-symbols-outlined" aria-hidden="true">psychology</span>
           <span class="settings-nav-label" data-i18n-nav="agentBehavior">Agent behavior</span>
@@ -7064,6 +7201,31 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           </div>
           <div id="skillsFoldersList" class="skills-folders-list"></div>
           <p class="skills-folders-hint" id="skillsFoldersDisabledHint">A disabled folder is not sent to the model.</p>
+        </section>
+
+        <section class="settings-panel" data-settings-panel="plugins" hidden>
+          <h3 class="settings-section-title" id="settingsPluginsTitle">Plugins</h3>
+          <p class="settings-section-note" id="settingsPluginsNote">
+            Plugins extend Harbor with skills, slash commands, rules and MCP servers. Write your own: a folder with harbor-plugin.json plus markdown. Install from a local folder, git repo, tarball or npm package.
+          </p>
+          <div class="skills-toolbar plugins-toolbar">
+            <input type="text" class="plugins-install-input" id="pluginsInstallInput" spellcheck="false" placeholder="Local folder, git URL, .tgz or npm package" />
+            <select class="plugins-scope-select" id="pluginsScopeSelect" title="Install scope">
+              <option value="global" selected>All workspaces</option>
+              <option value="workspace">This workspace</option>
+            </select>
+            <button type="button" class="text-btn" id="pluginsInstallBtn">
+              <span class="material-symbols-outlined" aria-hidden="true">download</span>
+              <span id="pluginsInstallLabel">Install</span>
+            </button>
+            <button type="button" class="text-btn" id="pluginsRefreshBtn">
+              <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+              <span id="pluginsRefreshLabel">Refresh</span>
+            </button>
+          </div>
+          <div id="pluginsList" class="plugins-list"></div>
+          <div id="pluginsEmpty" class="mcp-empty" hidden>No plugins installed.</div>
+          <p class="skills-folders-hint" id="pluginsStateHint"></p>
         </section>
 
         <section class="settings-panel" data-settings-panel="agent" hidden>

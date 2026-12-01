@@ -2,7 +2,7 @@
 
 Статус: **Pi — ядро по умолчанию в сборке** (`agentPanel.runtime` default `pi`: VS Code и WebStorm-сайдкар);
 если чанк Pi недоступен, ход молча падает на Cline (`PiRuntimeUnavailableError` → `runClineAgentTurn`).
-Этап 0 пройден (go); этап 1 и первый срез этапа 2 реализованы (флаг `agentPanel.runtime`, см. §13). Документ описывает этапы, объём,
+Этапы 0–5 реализованы (см. §13: guardrails, MCP-запись, ретенция живых сессий, компакция, checkpoints и sub-agents на Pi); этап 6 (WebStorm / Figma / выпиливание форка) впереди. Документ описывает этапы, объём,
 гейты и критерии отката для замены runtime-ядра Harbor Agents (`@cline/sdk` 0.0.75 + форк
 `vendor/cline`) на Pi (`@earendil-works/pi-coding-agent`). Результаты этапа 0 — в [pi-runtime-spike.md](pi-runtime-spike.md).
 
@@ -317,18 +317,49 @@ Host-прогоны (VS Code 1.101):
 - «выполни echo harbor-pi-ok» → карточка `run_commands`, в результате `harbor-pi-ok`;
 - «создай note.txt с текстом hello» → карточка `editor`, файл создан с нужным содержимым.
 
-Ограничения среза (сознательно, следующие этапы):
+Ограничения среза (сознательно):
 
-- `find` отключён: Pi-тул требует `fd`, которого нет в системе по умолчанию (вернём со своим бинарём);
+- `find` по умолчанию не активен: Pi-тул требует `fd`, которого нет в системе по умолчанию
+  (включается через `tools_activate`, когда `agentPanel.tools.onDemand` не выключен);
 - карточки инструментов Pi маппятся на Cline-имена (`read→read_files`, `grep→search_codebase`,
   `ls→list_files`) и получают `metrics` (файлы, число совпадений, строки), поэтому в ленте видно
   «прочитал X», «искал Y (N)», а у ошибок — текст причины;
-- MCP подключён: подключённые в Harbor серверы (Jira/Confluence native, Figma, custom) отдаются Pi
-  как in-process серверы с теми же именами `mcp__<server>__*`, но **только read-only** инструменты —
-  запись/переходы ждут approvals этапа 3;
-- нет skills, checkpoints, Plan/Ask-гейтинга, компакции и eviction живых сессий — этапы 3–5;
 - история сидируется best-effort через `SessionManager.appendMessage`, а не из JSONL;
-- `npm run compile` включает `bundle-pi` (после `clean-out`), поэтому чанк `out/pi/pi.mjs` всегда в `out/`;
+- `npm run compile` включает `bundle-pi` (после `clean-out`), поэтому чанк `out/pi/pi.mjs` всегда в `out/`.
+
+Закрыто сверх первого среза (этапы 3–5, паритет из §6):
+
+- **git-guard**: `harborBlockedGitCommandReason` в `tool_call`-хуке Pi — commit / push / широкие
+  add / discard блокируются до approvals, включая многострочные bash-скрипты
+  (`src/gitCommandGuardExtension.ts`, `tests/piGitGuard.test.js`);
+- **Plan / Ask**: read-only политика закрывает write/shell тулы (`piReadonlyBlockReason`), loadout
+  не предлагает `powershell` в read-only режимах, MCP отдаётся только read-only;
+- **MCP-запись**: в Agent-режиме отдаются и write-инструменты, каждый вызов проходит approvals
+  (`mcp`-группа) — `tests/piMcpExposure.test.js`;
+- **Ретенция живых сессий**: LRU-кап `PI_MAX_LIVE_SESSIONS = 12` + idle-evict по
+  `agentPanel.sessions.idleEvictMinutes` (`src/runtime/piSessionRetention.ts`); host-сигналы
+  жизненного цикла чата приходят через Cline-экспорты и форвардятся в Pi;
+- **Компакция**: порог `agentPanel.autoCompact` выражен как `reserveTokens` в
+  `~/.harbor/pi-agent/settings.json` (`compaction.modelOverrides`, `src/compactionBudget.ts`),
+  карточки «⚙ Compact context…» / «⚙ Context compacted» в ленте;
+- **Checkpoints**: снапшот воркспейса до хода (`git ls-files -co --exclude-standard`, fallback —
+  обход дерева), restore и compare с диффами в `vscode.diff` (`src/piCheckpoints.ts`), карточка
+  `checkpoint` в том же формате, что у Cline;
+- **Sub-agents**: `spawn_agent` — вложенная Pi-сессия на той же модели, наследует режим
+  (Plan / Ask → read-only тулы) и MCP-серверы, один уровень вложенности, gate
+  `agentPanel.subagents.enabled`.
+- **Контекст хода**: `src/piTurnPrompt.ts` собирает тот же блок, что Cline-путь — инлайн файлов из
+  вложений, спец-упоминания (@problems / @terminal / @url), IDE-контекст (активный файл, вкладки,
+  git status, диагностика) с режимом `agentPanel.turnContext.followUps` на follow-up-ходах;
+- **Vision**: картинки уходят в Pi как `ImageContent` (пиксели), для flash-моделей — описание
+  vision-хелпером с отбрасыванием пикселей; тулы `inspect_images` и `ask_question`;
+- **Extra-тулы Cline на Pi** (`src/piTools.ts` — адаптер `createTool` → Pi custom tool):
+  `update_todo` (план-карточка через `withTodoStepEmitter`), `verify_edits`, `http_request`,
+  `remember`, `code_nav` / `rename_symbol`, `inspect_images`, `fetch_web_content`, `ask_question`
+  (диалог с пользователем через QuickPick / InputBox);
+- **Prompt-правила**: полный набор как у Cline — full paths, batch reads, output tokens, verify +
+  evidence, TDD, sub-agents, todo-нарратив, vision inspect, Plan (`<proposed_plan>`), Ask и
+  кастомные read-only режимы (`buildPiAppendPrompt`).
 
 Откат: `agentPanel.runtime = "cline"` — без пересборки и без изменения кода.
 

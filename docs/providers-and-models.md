@@ -112,3 +112,11 @@
 ```
 
 Полный пример — [`docs/harbor-settings.example.json`](harbor-settings.example.json). Ключи и настройки хранятся только в вашем VS Code storage / settings; см. «Приватность» в README.
+
+## Модели Harbor в пикере моделей VS Code
+
+Настроенные здесь провайдеры и модели автоматически регистрируются как language model provider VS Code — они появляются в пикере моделей чата и агент-сессий (Copilot harness), и агент может работать с ними через инструменты (tool calling включён для всех моделей Harbor). Запросы идут из extension host к эндпоинту провайдера; ключи остаются в настройках Harbor.
+
+- В **Agents window** (новых агент-окнах VS Code) расширение должно быть включено для этого окна: **Customizations → Extensions**, либо настройка `extensions.supportAgentsWindow` с id расширения. Если модели не видны в агент-сессии, дополнительно включите `chat.agentHost.byokModels.enabled`.
+- Провайдеры с протоколом **Anthropic (Messages API)** обслуживаются через нативный `/v1/messages` с потоковой отдачей текста и tool calls.
+- Список моделей обновляется на лету: добавили провайдера/модель в Settings — они сразу доступны в пикере.

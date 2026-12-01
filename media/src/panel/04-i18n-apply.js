@@ -491,6 +491,24 @@
     setText("skillsRefreshLabel", "skillsRefresh");
     setText("skillsFoldersTitle", "skillsFoldersTitle");
     setText("skillsFoldersDisabledHint", "skillsFoldersDisabledHint");
+    setText("settingsPluginsTitle", "pluginsSection");
+    const settingsPluginsNote = document.getElementById("settingsPluginsNote");
+    if (settingsPluginsNote) settingsPluginsNote.textContent = t("pluginsNote");
+    setText("pluginsInstallLabel", "pluginsInstall");
+    setText("pluginsRefreshLabel", "pluginsRefresh");
+    const pluginsInstallInput = document.getElementById("pluginsInstallInput");
+    if (pluginsInstallInput) {
+      pluginsInstallInput.placeholder = t("pluginsInstallPlaceholder");
+    }
+    const pluginsScopeSelect = document.getElementById("pluginsScopeSelect");
+    if (pluginsScopeSelect && pluginsScopeSelect.options.length >= 2) {
+      pluginsScopeSelect.options[0].textContent = t("pluginsScopeGlobal");
+      pluginsScopeSelect.options[1].textContent = t("pluginsScopeWorkspace");
+    }
+    const pluginsEmpty = document.getElementById("pluginsEmpty");
+    if (pluginsEmpty) pluginsEmpty.textContent = t("pluginsEmpty");
+    const pluginsStateHint = document.getElementById("pluginsStateHint");
+    if (pluginsStateHint) pluginsStateHint.textContent = t("pluginsStateHint");
     if (mcpConfiguredTitle) mcpConfiguredTitle.textContent = t("mcpConfigured");
     if (mcpSearchInput) {
       mcpSearchInput.placeholder = t("mcpSearchPlaceholder");
@@ -785,6 +803,8 @@
   let streamingRenderScheduled = false;
   let lastRunDurationMs = 0;
   let lastTtftMs = 0;
+  /** Выходные токены последнего хода — для «62 ток/с» рядом со временем. */
+  let lastRunOutputTokens = 0;
   /** Chat the last runDuration stamp belongs to (guards cross-chat paints). */
   let lastRunDurationChatId = "";
   let composerDragDepth = 0;

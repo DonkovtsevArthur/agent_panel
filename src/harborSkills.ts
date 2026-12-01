@@ -7,6 +7,7 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import { pluginSkillDirectories } from "./plugins/loader";
 
 export type HarborSkillSource = "workspace" | "global" | "extra";
 
@@ -209,6 +210,9 @@ export function resolveSkillDirectories(
       continue;
     }
     dirs.push(p);
+  }
+  for (const dir of pluginSkillDirectories(cwd)) {
+    dirs.push(dir);
   }
   return dedupeDirs(dirs);
 }

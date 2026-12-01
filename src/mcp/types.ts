@@ -20,6 +20,8 @@ export interface McpServerConfig {
   cwd?: string;
   /** http */
   url?: string;
+  /** Set for servers contributed by an enabled Harbor plugin (managed in Settings -> Plugins). */
+  pluginId?: string;
 }
 
 export interface McpServerRuntimeStatus {
@@ -44,6 +46,8 @@ export interface McpServerRuntimeStatus {
   notice?: string;
   /** Jira server: a PAT is saved in SecretStorage (edit form shows it as set). */
   hasSecretToken?: boolean;
+  /** Set for servers contributed by an enabled Harbor plugin. */
+  pluginId?: string;
 }
 
 export function slugifyMcpServerId(name: string): string {

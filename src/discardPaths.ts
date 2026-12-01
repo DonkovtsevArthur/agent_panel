@@ -122,6 +122,7 @@ async function runGit(
       maxBuffer: 8 * 1024 * 1024,
       timeout: 60_000,
       signal,
+      windowsHide: true,
     });
     return {
       ok: true,

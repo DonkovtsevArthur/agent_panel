@@ -1,6 +1,7 @@
 import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
+import { pluginRuleFiles } from "./plugins/loader";
 
 export const DEFAULT_WORKSPACE_RULE_CHAR_CAP = 12_000;
 
@@ -287,8 +288,27 @@ export async function loadWorkspaceRules(
     )
   ).filter((rule): rule is WorkspaceRule => Boolean(rule));
 
+  // Harbor plugin rules (`contributes.rules`) — always applied, like AGENTS.md.
+  const pluginRules = (
+    await Promise.all(
+      pluginRuleFiles(root).map(
+        async (filePath): Promise<WorkspaceRule | undefined> => {
+          try {
+            const raw = await fs.readFile(filePath, "utf8");
+            return {
+              relativePath: `plugin:${path.basename(filePath)}`,
+              ...parseWorkspaceRule(raw),
+            };
+          } catch {
+            return undefined;
+          }
+        }
+      )
+    )
+  ).filter((rule): rule is WorkspaceRule => Boolean(rule));
+
   return combineWorkspaceRules(
-    rules,
+    [...rules, ...pluginRules],
     options.targetPaths,
     options.charCap ?? DEFAULT_WORKSPACE_RULE_CHAR_CAP
   );

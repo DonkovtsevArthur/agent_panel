@@ -37,6 +37,7 @@ const MODULES = [
   "10-navigation-search.js",
   "11-settings-providers-models.js",
   "12-settings-mcp-skills.js",
+  "12b-settings-plugins.js",
   "13-settings-persist-modes.js",
   "14-agents-archive.js",
   "15-plan-build-scm.js",

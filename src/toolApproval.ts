@@ -16,6 +16,8 @@ const TOOL_GROUP_BY_NAME: Record<string, ToolApprovalGroup> = {
   skills: "reads",
   verify_edits: "reads",
   code_nav: "reads",
+  // Declaration switch only (tool loadout, src/toolLoadout.ts) — never a write.
+  tools_activate: "reads",
   // Writes .harbor/memory.md — follows the edits group, so with manual
   // approval the user reviews every fact before it is saved.
   remember: "edits",
@@ -36,6 +38,7 @@ const TOOL_GROUP_BY_NAME: Record<string, ToolApprovalGroup> = {
   edit: "edits",
   write: "edits",
   bash: "commands",
+  powershell: "commands",
 };
 
 /**

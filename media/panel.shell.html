@@ -167,6 +167,10 @@
           <span class="material-symbols-outlined" aria-hidden="true">bolt</span>
           <span class="settings-nav-label" data-i18n-nav="skillsSection">Skills</span>
         </button>
+        <button type="button" class="settings-nav-item" data-settings-cat="plugins">
+          <span class="material-symbols-outlined" aria-hidden="true">extension</span>
+          <span class="settings-nav-label" data-i18n-nav="pluginsSection">Plugins</span>
+        </button>
         <button type="button" class="settings-nav-item" data-settings-cat="agent">
           <span class="material-symbols-outlined" aria-hidden="true">psychology</span>
           <span class="settings-nav-label" data-i18n-nav="agentBehavior">Agent behavior</span>
@@ -343,6 +347,31 @@
           </div>
           <div id="skillsFoldersList" class="skills-folders-list"></div>
           <p class="skills-folders-hint" id="skillsFoldersDisabledHint">A disabled folder is not sent to the model.</p>
+        </section>
+
+        <section class="settings-panel" data-settings-panel="plugins" hidden>
+          <h3 class="settings-section-title" id="settingsPluginsTitle">Plugins</h3>
+          <p class="settings-section-note" id="settingsPluginsNote">
+            Plugins extend Harbor with skills, slash commands, rules and MCP servers. Write your own: a folder with harbor-plugin.json plus markdown. Install from a local folder, git repo, tarball or npm package.
+          </p>
+          <div class="skills-toolbar plugins-toolbar">
+            <input type="text" class="plugins-install-input" id="pluginsInstallInput" spellcheck="false" placeholder="Local folder, git URL, .tgz or npm package" />
+            <select class="plugins-scope-select" id="pluginsScopeSelect" title="Install scope">
+              <option value="global" selected>All workspaces</option>
+              <option value="workspace">This workspace</option>
+            </select>
+            <button type="button" class="text-btn" id="pluginsInstallBtn">
+              <span class="material-symbols-outlined" aria-hidden="true">download</span>
+              <span id="pluginsInstallLabel">Install</span>
+            </button>
+            <button type="button" class="text-btn" id="pluginsRefreshBtn">
+              <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+              <span id="pluginsRefreshLabel">Refresh</span>
+            </button>
+          </div>
+          <div id="pluginsList" class="plugins-list"></div>
+          <div id="pluginsEmpty" class="mcp-empty" hidden>No plugins installed.</div>
+          <p class="skills-folders-hint" id="pluginsStateHint"></p>
         </section>
 
         <section class="settings-panel" data-settings-panel="agent" hidden>

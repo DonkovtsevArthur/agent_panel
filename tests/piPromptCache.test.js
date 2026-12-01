@@ -21,9 +21,11 @@ const { piPromptCacheCompat, piContextFingerprint } = require(path.join(
 test("openai-compatible provider gets Anthropic-style cache markers when opted in", () => {
   assert.deepEqual(piPromptCacheCompat(undefined, true), {
     cacheControlFormat: "anthropic",
+    promptCacheKeyMode: "enabled",
   });
   assert.deepEqual(piPromptCacheCompat("openai", true), {
     cacheControlFormat: "anthropic",
+    promptCacheKeyMode: "enabled",
   });
 });
 

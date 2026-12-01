@@ -1,0 +1,459 @@
+/**
+ * Harbor plugin discovery — vscode-free (works in the VS Code host, the
+ * JetBrains sidecar and tests).
+ *
+ * Store layout:
+ *   `~/.harbor/plugins/<name>/`      — global plugins (all workspaces)
+ *   `<workspace>/.harbor/plugins/<name>/` — workspace plugins
+ * A plugin directory contains `harbor-plugin.json` plus its contribution
+ * files. Enable/disable state lives in `~/.harbor/plugins-state.json`
+ * (shared by both IDE shells), so a toggle in Settings applies everywhere.
+ */
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+
+import { McpServerConfig } from "../mcp/types";
+import {
+  normalizePluginMcpServer,
+  parsePluginManifest,
+  PLUGIN_MANIFEST_FILE,
+  type PluginModelContribution,
+  type PluginProviderContribution,
+} from "./manifest";
+
+export type HarborPluginSource = "workspace" | "global";
+
+export interface HarborPluginContributions {
+  /** Absolute dirs whose one-level children are skills (SKILL.md). */
+  skills: string[];
+  /** Absolute dirs of `*.md` slash-command templates. */
+  commands: string[];
+  /** Absolute `*.md` rule files (merged into the turn system prompt). */
+  rules: string[];
+  /** Normalized MCP servers (ids namespaced with the plugin name). */
+  mcpServers: McpServerConfig[];
+  /** Providers declared in `contributes.providers` (normalized). */
+  providers: PluginProviderContribution[];
+  /** Models declared in `contributes.models` (providerId resolved). */
+  models: PluginModelContribution[];
+}
+
+/** Provider row of an enabled plugin, tagged with its owner. */
+export interface PluginProviderRow extends PluginProviderContribution {
+  pluginId: string;
+}
+
+/** Model row of an enabled plugin, tagged with its owner. */
+export interface PluginModelRow extends PluginModelContribution {
+  pluginId: string;
+}
+
+export interface HarborPluginInfo {
+  /** Plugin name — stable id used by the enable/disable state. */
+  id: string;
+  name: string;
+  displayName: string;
+  description: string;
+  version: string;
+  rootDir: string;
+  source: HarborPluginSource;
+  enabled: boolean;
+  contributions: HarborPluginContributions;
+  /** Manifest / contribution problems — surfaced in Settings -> Plugins. */
+  errors: string[];
+}
+
+export interface ListPluginsOptions {
+  /** Bypass the short-lived cache (Settings refresh / after install). */
+  force?: boolean;
+  /** Override the disabled-names state (tests). */
+  disabled?: string[];
+}
+
+const STATE_FILE = path.join(os.homedir(), ".harbor", "plugins-state.json");
+const CACHE_TTL_MS = 1500;
+
+const cache = new Map<
+  string,
+  { at: number; disabled: string[]; plugins: HarborPluginInfo[] }
+>();
+
+export function globalPluginsRoot(): string {
+  return path.join(os.homedir(), ".harbor", "plugins");
+}
+
+export function workspacePluginsRoot(cwd: string): string {
+  return path.join(cwd, ".harbor", "plugins");
+}
+
+export function pluginsStateFilePath(): string {
+  return STATE_FILE;
+}
+
+export function invalidatePluginsCache(): void {
+  cache.clear();
+}
+
+/** Disabled plugin names (enable/disable state shared by both IDEs). */
+export function readPluginsState(): string[] {
+  try {
+    const raw = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+    const disabled = raw && Array.isArray(raw.disabled) ? raw.disabled : [];
+    return disabled
+      .map((n: unknown) => String(n || "").trim())
+      .filter(Boolean)
+      .filter((n: string, i: number, all: string[]) => all.indexOf(n) === i);
+  } catch {
+    return [];
+  }
+}
+
+/** Toggle one plugin; returns the new disabled list. */
+export function setPluginEnabled(
+  name: string,
+  enabled: boolean
+): string[] {
+  const key = String(name || "").trim();
+  if (!key) {
+    return readPluginsState();
+  }
+  const disabled = readPluginsState().filter((n) => n !== key);
+  if (!enabled) {
+    disabled.push(key);
+  }
+  try {
+    fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
+    fs.writeFileSync(
+      STATE_FILE,
+      `${JSON.stringify({ disabled }, null, 2)}\n`,
+      "utf8"
+    );
+  } catch {
+    /* state stays in-memory for this call */
+  }
+  invalidatePluginsCache();
+  return disabled;
+}
+
+function isInside(parent: string, child: string): boolean {
+  const rel = path.relative(path.resolve(parent), path.resolve(child));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function resolveInside(rootDir: string, entry: string): string | undefined {
+  const abs = path.resolve(rootDir, entry);
+  return isInside(rootDir, abs) ? abs : undefined;
+}
+
+/** Expand one `contributes.rules` entry: file, dir, or `dir/*.md` glob. */
+function expandRuleEntry(rootDir: string, entry: string): string[] {
+  const withGlob = entry.match(/^(.*)[/\\]\*\.md$/i);
+  const dirOnly = withGlob ? withGlob[1] : entry;
+  const abs = resolveInside(rootDir, dirOnly);
+  if (!abs) {
+    return [];
+  }
+  if (!withGlob) {
+    return fs.existsSync(abs) && fs.statSync(abs).isFile() ? [abs] : [];
+  }
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(abs);
+  } catch {
+    return [];
+  }
+  return names
+    .filter((n) => n.toLowerCase().endsWith(".md"))
+    .sort()
+    .map((n) => path.join(abs, n))
+    .filter((p) => {
+      try {
+        return fs.statSync(p).isFile();
+      } catch {
+        return false;
+      }
+    });
+}
+
+function readPluginDir(
+  dir: string,
+  source: HarborPluginSource,
+  disabled: string[]
+): HarborPluginInfo | undefined {
+  const manifestPath = path.join(dir, PLUGIN_MANIFEST_FILE);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  } catch (err) {
+    // No manifest → not a plugin dir (skip silently); broken JSON → report.
+    if (!fs.existsSync(manifestPath)) {
+      return undefined;
+    }
+    return {
+      id: path.basename(dir),
+      name: path.basename(dir),
+      displayName: path.basename(dir),
+      description: "",
+      version: "0.0.0",
+      rootDir: dir,
+      source,
+      enabled: false,
+      contributions: { skills: [], commands: [], rules: [], mcpServers: [], providers: [], models: [] },
+      errors: [
+        `${PLUGIN_MANIFEST_FILE} is not valid JSON: ${(err as Error).message}`,
+      ],
+    };
+  }
+  const { manifest, errors } = parsePluginManifest(raw);
+  if (!manifest) {
+    return {
+      id: path.basename(dir),
+      name: path.basename(dir),
+      displayName: path.basename(dir),
+      description: "",
+      version: "0.0.0",
+      rootDir: dir,
+      source,
+      enabled: false,
+      contributions: { skills: [], commands: [], rules: [], mcpServers: [], providers: [], models: [] },
+      errors,
+    };
+  }
+
+  const contributions: HarborPluginContributions = {
+    skills: [],
+    commands: [],
+    rules: [],
+    mcpServers: [],
+    providers: [...manifest.contributes.providers],
+    models: [...manifest.contributes.models],
+  };
+  const loadErrors = [...errors];
+
+  for (const entry of manifest.contributes.skills) {
+    const abs = resolveInside(dir, entry);
+    if (!abs) {
+      loadErrors.push(`skills: "${entry}" escapes the plugin directory`);
+      continue;
+    }
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) {
+      loadErrors.push(`skills: "${entry}" is not a directory`);
+      continue;
+    }
+    contributions.skills.push(abs);
+  }
+
+  for (const entry of manifest.contributes.commands) {
+    const abs = resolveInside(dir, entry);
+    if (!abs) {
+      loadErrors.push(`commands: "${entry}" escapes the plugin directory`);
+      continue;
+    }
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) {
+      loadErrors.push(`commands: "${entry}" is not a directory`);
+      continue;
+    }
+    contributions.commands.push(abs);
+  }
+
+  for (const entry of manifest.contributes.rules) {
+    const files = expandRuleEntry(dir, entry);
+    if (!files.length) {
+      loadErrors.push(`rules: "${entry}" matched no .md files`);
+      continue;
+    }
+    contributions.rules.push(...files);
+  }
+
+  for (const entry of manifest.contributes.mcpServers) {
+    const { config, error } = normalizePluginMcpServer(entry, manifest.name);
+    if (error || !config) {
+      loadErrors.push(`mcpServers: ${error || "invalid entry"}`);
+      continue;
+    }
+    contributions.mcpServers.push(config);
+  }
+
+  return {
+    id: manifest.name,
+    name: manifest.name,
+    displayName: manifest.displayName,
+    description: manifest.description,
+    version: manifest.version,
+    rootDir: dir,
+    source,
+    enabled: !disabled.includes(manifest.name),
+    contributions,
+    errors: loadErrors,
+  };
+}
+
+function scanRoot(
+  root: string,
+  source: HarborPluginSource,
+  disabled: string[]
+): HarborPluginInfo[] {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: HarborPluginInfo[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() && !entry.isSymbolicLink()) {
+      continue;
+    }
+    const plugin = readPluginDir(path.join(root, entry.name), source, disabled);
+    if (plugin) {
+      out.push(plugin);
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * All plugins found for `cwd` (workspace shadows global on name collision).
+ * Broken manifests are included with `errors` so Settings can show them.
+ */
+export function listHarborPlugins(
+  cwd: string,
+  opts: ListPluginsOptions = {}
+): HarborPluginInfo[] {
+  const disabled = opts.disabled ?? readPluginsState();
+  const cached = cache.get(cwd);
+  if (
+    !opts.force &&
+    !opts.disabled &&
+    cached &&
+    Date.now() - cached.at < CACHE_TTL_MS &&
+    JSON.stringify(cached.disabled) === JSON.stringify(disabled)
+  ) {
+    return cached.plugins;
+  }
+  const byName = new Map<string, HarborPluginInfo>();
+  // Global first — workspace entries overwrite on collision.
+  for (const plugin of scanRoot(globalPluginsRoot(), "global", disabled)) {
+    byName.set(plugin.name, plugin);
+  }
+  for (const plugin of scanRoot(
+    workspacePluginsRoot(cwd),
+    "workspace",
+    disabled
+  )) {
+    byName.set(plugin.name, plugin);
+  }
+  const plugins = [...byName.values()].sort((a, b) =>
+    a.name.localeCompare(b.name)
+  );
+  cache.set(cwd, { at: Date.now(), disabled, plugins });
+  return plugins;
+}
+
+/** Enabled plugins with contributions (the usual consumer path). */
+export function enabledHarborPlugins(
+  cwd: string,
+  opts: ListPluginsOptions = {}
+): HarborPluginInfo[] {
+  return listHarborPlugins(cwd, opts).filter(
+    (p) => p.enabled && !p.errors.length
+  );
+}
+
+export function findHarborPlugin(
+  cwd: string,
+  name: string,
+  opts: ListPluginsOptions = {}
+): HarborPluginInfo | undefined {
+  return listHarborPlugins(cwd, opts).find((p) => p.name === name);
+}
+
+export function pluginSkillDirectories(
+  cwd: string,
+  opts?: ListPluginsOptions
+): string[] {
+  return enabledHarborPlugins(cwd, opts).flatMap((p) => p.contributions.skills);
+}
+
+export function pluginCommandDirectories(
+  cwd: string,
+  opts?: ListPluginsOptions
+): string[] {
+  return enabledHarborPlugins(cwd, opts).flatMap(
+    (p) => p.contributions.commands
+  );
+}
+
+export function pluginRuleFiles(
+  cwd: string,
+  opts?: ListPluginsOptions
+): string[] {
+  return enabledHarborPlugins(cwd, opts).flatMap((p) => p.contributions.rules);
+}
+
+export function pluginMcpServers(
+  cwd: string,
+  opts?: ListPluginsOptions
+): McpServerConfig[] {
+  return enabledHarborPlugins(cwd, opts).flatMap(
+    (p) => p.contributions.mcpServers
+  );
+}
+
+/** Providers contributed by enabled plugins (tagged with the owner name). */
+export function pluginProviders(
+  cwd: string,
+  opts?: ListPluginsOptions
+): PluginProviderRow[] {
+  return enabledHarborPlugins(cwd, opts).flatMap((p) =>
+    p.contributions.providers.map((row) => ({
+      ...row,
+      pluginId: p.name,
+    }))
+  );
+}
+
+/** Models contributed by enabled plugins (tagged with the owner name). */
+export function pluginModels(
+  cwd: string,
+  opts?: ListPluginsOptions
+): PluginModelRow[] {
+  return enabledHarborPlugins(cwd, opts).flatMap((p) =>
+    p.contributions.models.map((row) => ({
+      ...row,
+      pluginId: p.name,
+    }))
+  );
+}
+
+/**
+ * Merge user settings rows with plugin-contributed rows. A user row with the
+ * same id always wins — a plugin can only add providers/models the user has
+ * not defined themselves (workspace settings shadow plugin defaults).
+ */
+export function mergePluginContributions<T extends { id: string }>(
+  userRows: readonly T[],
+  pluginRows: readonly T[]
+): T[] {
+  const out = userRows.slice();
+  const seen = new Set(out.map((row) => row.id));
+  for (const row of pluginRows) {
+    if (seen.has(row.id)) {
+      continue;
+    }
+    seen.add(row.id);
+    out.push(row);
+  }
+  return out;
+}
+
+/** Plugin that owns an MCP server id (for UI routing / guard rails). */
+export function pluginByMcpServerId(
+  cwd: string,
+  serverId: string
+): HarborPluginInfo | undefined {
+  return enabledHarborPlugins(cwd).find((p) =>
+    p.contributions.mcpServers.some((s) => s.id === serverId)
+  );
+}

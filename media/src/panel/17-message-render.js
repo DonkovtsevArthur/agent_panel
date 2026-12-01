@@ -515,7 +515,21 @@
           item.step.ttftMs > 0
             ? item.step.ttftMs
             : 0);
-        applyRunDurationToTimeline(runMs, ttft || undefined);
+        // Выходные токены хода — для «62 ток/с» рядом со временем.
+        const runTokens =
+          (typeof item.runOutputTokens === "number" && item.runOutputTokens > 0
+            ? item.runOutputTokens
+            : 0) ||
+          (item.step &&
+          typeof item.step.runOutputTokens === "number" &&
+          item.step.runOutputTokens > 0
+            ? item.step.runOutputTokens
+            : 0);
+        applyRunDurationToTimeline(
+          runMs,
+          ttft || undefined,
+          runTokens || undefined
+        );
       }
     }
     restoreAgentStatus();

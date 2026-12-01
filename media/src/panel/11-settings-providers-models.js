@@ -28,26 +28,11 @@
     settingsProvidersHint.classList.toggle("is-error", Boolean(isError));
   }
 
-  // Mirror of src/config.ts baseUrlSuggestsPromptCache — used to pre-check the
-  // per-provider prompt-cache checkbox for newly added providers whose baseUrl
-  // looks like an upstream that accepts Anthropic-style cache_control markers
-  // (LiteLLM / OpenRouter / Anthropic-compatible). Conservative: plain OpenAI
-  // stays off to avoid 400s.
+  // Mirror of src/config.ts baseUrlSuggestsPromptCache — prompt cache is on by
+  // default for new providers; only strict OpenAI endpoints start with the
+  // checkbox off (they reject cache_control markers with 400).
   function baseUrlSuggestsPromptCache(baseUrl) {
-    const url = String(baseUrl || "").toLowerCase();
-    if (!url) {
-      return false;
-    }
-    if (/api\.openai\.com/.test(url)) {
-      return false;
-    }
-    return (
-      /litellm/.test(url) ||
-      /openrouter\.ai/.test(url) ||
-      /anthropic\.com/.test(url) ||
-      /claude\.ai/.test(url) ||
-      /aihubmix|sapaicore|vertex|ai-sdk/.test(url)
-    );
+    return !/api\.openai\.com/i.test(String(baseUrl || ""));
   }
 
   function providerLabel(providerId) {
@@ -219,9 +204,9 @@
       providerEditApiKey.value = provider.apiKey || "";
     }
     if (providerEditPromptCache) {
-      // Existing provider: honor its stored flag. New provider: smart default
-      // based on the baseUrl (litellm / openrouter / anthropic → on, plain
-      // OpenAI → off). User can always toggle. Re-evaluated on base URL change
+      // Existing provider: honor its stored flag. New provider: on by default
+      // (prompt cache is the default everywhere) — only strict OpenAI hosts
+      // start off. User can always toggle. Re-evaluated on base URL change
       // while the provider is still unset (isNew && no explicit prior value).
       const stored = provider.promptCache;
       if (typeof stored === "boolean") {
@@ -414,6 +399,26 @@
     }
     const title = provider.name || provider.id || t("providerTitle");
     const modelCount = modelsForProviderKey(selectionKey).length;
+    // Plugin-contributed providers are read-only — no fetch/edit/delete;
+    // the badge points at Settings -> Plugins where they are managed.
+    const pluginId = String(provider.pluginId || "").trim();
+    const tail = pluginId
+      ? `<span class="settings-plugin-badge" title="${t(
+          "pluginManagedNote",
+          pluginId
+        )}">${t("pluginBadge")}</span>`
+      : (gennadiy
+          ? `<button type="button" class="text-btn settings-provider-login" data-index="${index}" title="${t("gennadiyLogin")}" aria-label="${t("gennadiyLogin")}">${t("gennadiyLogin")}</button>`
+          : "") +
+        `<button type="button" class="icon-btn settings-provider-fetch" data-index="${index}" title="${t("fetchModels")}" aria-label="${t("fetchModels")}">` +
+        CLOUD_DOWNLOAD_ICON +
+        `</button>` +
+        `<button type="button" class="icon-btn settings-provider-edit" data-index="${index}" title="${t("settings")}" aria-label="${t("settings")}">` +
+        SETTINGS_ICON +
+        `</button>` +
+        `<button type="button" class="icon-btn settings-provider-remove" data-index="${index}" title="${t("delete")}" aria-label="${t("delete")}">` +
+        DELETE_ICON +
+        `</button>`;
     row.innerHTML =
       `<div class="settings-model-info">` +
       `<div class="settings-model-name">` +
@@ -424,18 +429,7 @@
       `<div class="settings-model-id"></div>` +
       `</div>` +
       `<span class="settings-provider-count" aria-hidden="true"></span>` +
-      (gennadiy
-        ? `<button type="button" class="text-btn settings-provider-login" data-index="${index}" title="${t("gennadiyLogin")}" aria-label="${t("gennadiyLogin")}">${t("gennadiyLogin")}</button>`
-        : "") +
-      `<button type="button" class="icon-btn settings-provider-fetch" data-index="${index}" title="${t("fetchModels")}" aria-label="${t("fetchModels")}">` +
-      CLOUD_DOWNLOAD_ICON +
-      `</button>` +
-      `<button type="button" class="icon-btn settings-provider-edit" data-index="${index}" title="${t("settings")}" aria-label="${t("settings")}">` +
-      SETTINGS_ICON +
-      `</button>` +
-      `<button type="button" class="icon-btn settings-provider-remove" data-index="${index}" title="${t("delete")}" aria-label="${t("delete")}">` +
-      DELETE_ICON +
-      `</button>`;
+      tail;
     row.querySelector(".provider-status-title").textContent = title;
     row.querySelector(".settings-model-id").textContent =
       provider.baseUrl || provider.id || "";
@@ -520,37 +514,55 @@
       parts.push(providerLabel(model.providerId));
     }
     const subtitle = parts.join(" · ");
+    // Plugin-contributed models are read-only: no toggle, params, favorite,
+    // edit or delete — the badge points at Settings -> Plugins.
+    const pluginId = String(model.pluginId || "").trim();
+    const badge = `<span class="settings-plugin-badge" title="${t(
+      "pluginManagedNote",
+      pluginId
+    )}">${t("pluginBadge")}</span>`;
+    const toggleHtml = pluginId
+      ? ""
+      : `<label class="settings-model-switch" title="${
+          enabled ? t("disable") : t("enable")
+        }">` +
+        `<input type="checkbox" class="settings-model-toggle" data-index="${index}" ${
+          enabled ? "checked" : ""
+        } />` +
+        `<span class="settings-model-switch-ui" aria-hidden="true"></span>` +
+        `</label>`;
+    const titleControls = pluginId
+      ? badge
+      : `<button type="button" class="icon-btn settings-model-info-btn" data-index="${index}" title="${t("modelParameters")}" aria-label="${t("modelParameters")}">` +
+        INFO_ICON +
+        `</button>`;
+    const rowControls = pluginId
+      ? ""
+      : `<button type="button" class="icon-btn settings-model-fav${
+          favorite ? " is-on" : ""
+        }" data-index="${index}" title="${
+          favorite ? t("removeFromFavorites") : t("addToFavorites")
+        }" aria-label="${
+          favorite ? t("removeFromFavorites") : t("addToFavorites")
+        }" aria-pressed="${favorite ? "true" : "false"}">` +
+        HEART_ICON +
+        `</button>` +
+        `<button type="button" class="icon-btn settings-model-edit" data-index="${index}" title="${t("settings")}" aria-label="${t("settings")}">` +
+        SETTINGS_ICON +
+        `</button>` +
+        `<button type="button" class="icon-btn settings-model-remove" data-index="${index}" title="${t("delete")}" aria-label="${t("delete")}">` +
+        DELETE_ICON +
+        `</button>`;
     row.innerHTML =
-      `<label class="settings-model-switch" title="${enabled ? t("disable") : t("enable")}">` +
-      `<input type="checkbox" class="settings-model-toggle" data-index="${index}" ${
-        enabled ? "checked" : ""
-      } />` +
-      `<span class="settings-model-switch-ui" aria-hidden="true"></span>` +
-      `</label>` +
+      toggleHtml +
       `<div class="settings-model-info">` +
       `<div class="settings-model-title">` +
       `<div class="settings-model-name"></div>` +
-      `<button type="button" class="icon-btn settings-model-info-btn" data-index="${index}" title="${t("modelParameters")}" aria-label="${t("modelParameters")}">` +
-      INFO_ICON +
-      `</button>` +
+      titleControls +
       `</div>` +
       `<div class="settings-model-id"></div>` +
       `</div>` +
-      `<button type="button" class="icon-btn settings-model-fav${
-        favorite ? " is-on" : ""
-      }" data-index="${index}" title="${
-        favorite ? t("removeFromFavorites") : t("addToFavorites")
-      }" aria-label="${
-        favorite ? t("removeFromFavorites") : t("addToFavorites")
-      }" aria-pressed="${favorite ? "true" : "false"}">` +
-      HEART_ICON +
-      `</button>` +
-      `<button type="button" class="icon-btn settings-model-edit" data-index="${index}" title="${t("settings")}" aria-label="${t("settings")}">` +
-      SETTINGS_ICON +
-      `</button>` +
-      `<button type="button" class="icon-btn settings-model-remove" data-index="${index}" title="${t("delete")}" aria-label="${t("delete")}">` +
-      DELETE_ICON +
-      `</button>`;
+      rowControls;
     row.querySelector(".settings-model-name").textContent = title;
     row.querySelector(".settings-model-id").textContent = subtitle;
     listEl.appendChild(row);

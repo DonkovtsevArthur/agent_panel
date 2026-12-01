@@ -62,6 +62,7 @@ function modelRow(
     id: m.id,
     label: modelDisplayLabel(m, providers),
     providerId: m.providerId || "",
+    ...(m.pluginId ? { pluginId: m.pluginId } : {}),
     ...(m.apiModelId ? { apiModelId: m.apiModelId } : {}),
     contextWindow: m.contextWindow || undefined,
     maxOutputTokens: m.maxOutputTokens || undefined,
@@ -98,6 +99,8 @@ export function buildHarborSettingsPayloadCore(
       ...(typeof p.promptCache === "boolean"
         ? { promptCache: p.promptCache }
         : {}),
+      // Read-only marker: the host strips plugin rows on saveSettings.
+      ...(p.pluginId ? { pluginId: p.pluginId } : {}),
     })),
     models: config.models.map((m) =>
       modelRow(

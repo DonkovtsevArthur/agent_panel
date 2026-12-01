@@ -77,6 +77,7 @@ import {
   sanitizeMcpServerId,
   slugifyMcpServerId,
 } from "./types";
+import { pluginMcpServers } from "../plugins/loader";
 
 const SECRET_PAT = "agentPanel.figma.pat";
 const GLOBAL_MODE_KEY = "agentPanel.figma.transportMode";
@@ -296,13 +297,38 @@ export class McpManager {
     }
     if (changed) {
       this.customConfigs = next;
-      await writeMcpServerConfigs(next);
+      await this.persistCustomConfigs(next);
     }
     this.notifyList();
   }
 
+  /** Workspace root for Harbor plugin discovery. */
+  private workspaceRoot(): string {
+    return (
+      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd()
+    );
+  }
+
+  /** MCP servers contributed by enabled Harbor plugins. */
+  private pluginConfigs(): McpServerConfig[] {
+    return pluginMcpServers(this.workspaceRoot()).map((cfg) => ({
+      ...cfg,
+      enabled: true,
+    }));
+  }
+
+  /** Persist user configs only — plugin-sourced rows never reach settings. */
+  private async persistCustomConfigs(
+    configs: readonly McpServerConfig[]
+  ): Promise<void> {
+    await writeMcpServerConfigs(configs.filter((c) => !c.pluginId));
+  }
+
   reloadCustomConfigs(): void {
-    this.customConfigs = readMcpServerConfigs();
+    this.customConfigs = [
+      ...readMcpServerConfigs(),
+      ...this.pluginConfigs(),
+    ];
     void this.migrateJiraSecretEnv();
     for (const cfg of this.customConfigs) {
       if (!this.customRuntimes.has(cfg.id)) {
@@ -364,6 +390,7 @@ export class McpManager {
         cwd: cfg.cwd,
         url: cfg.url,
         transport: cfg.transport,
+        pluginId: cfg.pluginId,
         detail: formatTransportDetail(cfg),
         ...(atlassianProductOf(cfg)
           ? { hasSecretToken: this.jiraTokenIds.has(cfg.id) }
@@ -418,7 +445,21 @@ export class McpManager {
    * starts before e.g. the Jira pre-flight finishes and the model is told
    * "Jira is not connected". Servers in error / retry backoff are not awaited.
    */
-  async awaitPendingCustomServers(timeoutMs = 20_000): Promise<void> {
+  /**
+   * Start connecting enabled custom servers without waiting — activation-time
+   * warm-up, so by the first turn the connects are already in flight and
+   * `awaitPendingCustomServers` rarely holds the turn at all.
+   */
+  prewarmCustomServers(): void {
+    this.startPendingCustomConnections();
+  }
+
+  /**
+   * Kick off connects for every enabled custom server that is not up yet.
+   * Returns the in-flight promises (Atlassian natives run their own
+   * pre-flight in the background and are not tracked).
+   */
+  private startPendingCustomConnections(): Promise<unknown>[] {
     const pending: Promise<unknown>[] = [];
     for (const cfg of this.customConfigs) {
       if (cfg.enabled === false) {
@@ -445,6 +486,11 @@ export class McpManager {
         pending.push(this.connectCustom(cfg.id).catch(() => undefined));
       }
     }
+    return pending;
+  }
+
+  async awaitPendingCustomServers(timeoutMs = 20_000): Promise<void> {
+    const pending = this.startPendingCustomConnections();
     if (!pending.length) {
       return;
     }
@@ -1097,6 +1143,11 @@ export class McpManager {
       id = slugifyMcpServerId(`${name}-${Date.now().toString(36)}`);
     }
     const existing = this.customConfigs.find((c) => c.id === id);
+    if (existing?.pluginId) {
+      throw new Error(
+        `MCP server "${id}" is managed by plugin "${existing.pluginId}" — edit the plugin in Settings -> Plugins`
+      );
+    }
     const product = atlassianProductOf(options);
     const isJira = Boolean(product);
     let env = options.env;
@@ -1144,7 +1195,7 @@ export class McpManager {
     const next = existing
       ? this.customConfigs.map((c) => (c.id === id ? cfg : c))
       : [...this.customConfigs, cfg];
-    await writeMcpServerConfigs(next);
+    await this.persistCustomConfigs(next);
     this.customConfigs = next;
 
     if (secretEnv) {
@@ -1325,11 +1376,17 @@ export class McpManager {
       await this.disconnect();
       return;
     }
+    const managed = this.customConfigs.find((c) => c.id === id);
+    if (managed?.pluginId) {
+      throw new Error(
+        `MCP server "${id}" is managed by plugin "${managed.pluginId}" — disable or uninstall it in Settings -> Plugins`
+      );
+    }
     await this.closeCustomClient(id);
     this.customRuntimes.delete(id);
     this.removeServerAgentRules(id);
     this.customConfigs = this.customConfigs.filter((c) => c.id !== id);
-    await writeMcpServerConfigs(this.customConfigs);
+    await this.persistCustomConfigs(this.customConfigs);
     await deleteServerSecrets(this.context.secrets, id);
     this.notifyList();
   }
@@ -1346,8 +1403,13 @@ export class McpManager {
     if (!cfg) {
       return;
     }
+    if (cfg.pluginId) {
+      throw new Error(
+        `MCP server "${id}" is managed by plugin "${cfg.pluginId}" — toggle the plugin in Settings -> Plugins`
+      );
+    }
     cfg.enabled = enabled;
-    await writeMcpServerConfigs(this.customConfigs);
+    await this.persistCustomConfigs(this.customConfigs);
     const rt = this.customRuntimes.get(id);
     if (rt) {
       rt.status.enabled = enabled;

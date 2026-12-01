@@ -1,0 +1,53 @@
+{
+  "name": "opencode-deploy",
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "version": "0.1.1",
+  "publisher": "DonkovtsevArthur",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DonkovtsevArthur/vscode-agent-panel"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace",
+    "ui"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "opencodeDeploy.open",
+        "title": "%command.open.title%",
+        "category": "%command.category%",
+        "icon": "$(rocket)"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "tsc -p ./ && node --test \"out/test/*.test.js\"",
+    "vscode:prepublish": "tsc -p ./",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.14"
+  },
+  "devDependencies": {
+    "@types/adm-zip": "^0.5.7",
+    "@types/node": "^20.14.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.2.1",
+    "typescript": "^5.6.3"
+  }
+}

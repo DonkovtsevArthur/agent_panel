@@ -229,6 +229,7 @@ function runGitOnce(
         env: gitEnvWithUtf8Locale(process.env),
         signal,
         stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true,
       });
     } catch (error) {
       settle(false, error instanceof Error ? error.message : String(error));

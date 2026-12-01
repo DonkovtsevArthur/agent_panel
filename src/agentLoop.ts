@@ -41,8 +41,9 @@ export type {
 } from "./agentSteps";
 
 export interface ContextUsageInfo {
-  /** Занято токенов в окне (обычно prompt + completion последнего запроса). */
+  /** Занято токенов в окне (prompt + completion последнего запроса). */
   used: number;
+  /** Полный размер запроса последнего вызова — вместе с кешированными токенами. */
   promptTokens: number;
   completionTokens: number;
   /** Токены кешированного префикса, прочитанные за этот вызов (Anthropic cache_read / OpenAI cached_tokens). */

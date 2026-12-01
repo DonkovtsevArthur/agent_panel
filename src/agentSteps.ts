@@ -41,6 +41,12 @@ export interface AgentStepEvent {
    */
   runDurationMs?: number;
   /**
+   * Выходные токены хода (completion tokens всех вызовов модели за ход).
+   * Хост проставляет вместе с runDurationMs — сводка ленты показывает
+   * скорость генерации («18,6 с · 62 ток/с»).
+   */
+  runOutputTokens?: number;
+  /**
    * Wall-clock duration of this tool call (ms), from content_start to
    * content_end. Shown on the tool card after the human label.
    */

@@ -26,6 +26,7 @@ async function runGit(
     cwd,
     maxBuffer,
     timeout: 12_000,
+    windowsHide: true,
   });
   return String(stdout || "");
 }

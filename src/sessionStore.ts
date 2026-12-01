@@ -32,6 +32,8 @@ export interface UiMessageStep {
   steps?: TodoStepItem[];
   /** Full turn duration (ms), stamped by the host on the last tool step. */
   runDurationMs?: number;
+  /** Output tokens of the turn (sum of per-call completion tokens). */
+  runOutputTokens?: number;
   /** Per-tool wall-clock duration (ms), from runtime TurnTiming. */
   durationMs?: number;
   /** Time-to-first-token (ms) for the turn, stamped with runDurationMs. */
@@ -69,6 +71,12 @@ export interface UiMessage {
    * Stamped with runDurationMs; used in the status line / group summary.
    */
   ttftMs?: number;
+  /**
+   * Выходные токены этого хода (сумма completion tokens всех вызовов модели).
+   * Штампуется вместе с runDurationMs — рядом со временем ответа показывается
+   * скорость генерации («18,6 с · 62 ток/с»).
+   */
+  runOutputTokens?: number;
   /**
    * Когда сообщение появилось (ms). user — отправка, assistant — финал.
    * Подпись под ответом и разделители по времени в ленте.
@@ -1322,6 +1330,9 @@ function cloneUiMessage(msg: UiMessage): UiMessage {
   }
   if (typeof msg.runDurationMs === "number") {
     next.runDurationMs = msg.runDurationMs;
+  }
+  if (typeof msg.runOutputTokens === "number") {
+    next.runOutputTokens = msg.runOutputTokens;
   }
   return next;
 }

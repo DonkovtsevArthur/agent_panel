@@ -64,6 +64,7 @@
           statusUrl: p.statusUrl || "",
           promptCache: typeof p.promptCache === "boolean" ? p.promptCache : true,
           ...(p.protocol ? { protocol: p.protocol } : {}),
+          ...(p.pluginId ? { pluginId: p.pluginId } : {}),
         }))
       : [];
     if (
@@ -97,6 +98,7 @@
               ? m.supportsVision
               : guessModelSupportsVision(m.id),
           requestOptions: cloneRequestOptions(m.requestOptions),
+          ...(m.pluginId ? { pluginId: m.pluginId } : {}),
         }))
       : [];
     settingsDefaultModelId = settings.defaultModel || "";

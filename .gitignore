@@ -13,6 +13,9 @@ jetbrains/build/
 jetbrains/.gradle/
 jetbrains/out/
 jetbrains/.intellijPlatform/
+jetbrains-opencode/build/
+jetbrains-opencode/.gradle/
+jetbrains-opencode/.intellijPlatform/
 
 # Nested Cline lockfiles / build artifacts inside the fork
 vendor/cline/**/node_modules/

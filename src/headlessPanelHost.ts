@@ -124,6 +124,9 @@ import {
   type AgentLineEdits,
 } from "./agentPendingDiff";
 import { discardPaths } from "./discardPaths";
+import { installPlugin, uninstallPlugin } from "./plugins/install";
+import { setPluginEnabled } from "./plugins/loader";
+import { buildPluginsListPayload } from "./plugins/payload";
 import {
   commitAndPushPaths,
   commitStepToUiMessage,
@@ -735,6 +738,23 @@ export class HeadlessPanelHost {
         return { ok: true, deferred: true, type: msg.type };
       case "skillsOpenPath":
         return { ok: true, deferred: true, type: msg.type };
+      case "pluginsRefreshList":
+        this.postPluginsList();
+        return { ok: true };
+      case "pluginsInstall":
+        return this.handlePluginsInstall(
+          String(msg.spec || ""),
+          msg.scope === "workspace" ? "workspace" : "global"
+        );
+      case "pluginsSetEnabled":
+        return this.handlePluginsSetEnabled(
+          String(msg.name || ""),
+          Boolean(msg.enabled)
+        );
+      case "pluginsUninstall":
+        return this.handlePluginsUninstall(String(msg.name || ""));
+      case "pluginsOpenPath":
+        return { ok: true, deferred: true, type: msg.type };
       default:
         return { ok: true, deferred: true, type: msg.type };
     }
@@ -860,6 +880,21 @@ export class HeadlessPanelHost {
   }
 
   private persistUiSettings(settings: Record<string, unknown>): void {
+    // Plugin-contributed providers/models are read-only: they come from the
+    // plugin manifest and must never freeze into the settings file.
+    const sanitized: Record<string, unknown> = { ...settings };
+    for (const key of ["providers", "models"]) {
+      const list = sanitized[key];
+      if (Array.isArray(list)) {
+        sanitized[key] = list.filter(
+          (row) =>
+            !(row &&
+              typeof row === "object" &&
+              String((row as Record<string, unknown>).pluginId || "").trim())
+        );
+      }
+    }
+    settings = sanitized;
     const existing =
       (readJsonFile(this.opts.settingsPath) as Record<string, unknown>) || {};
     const agentPanel: Record<string, unknown> = {
@@ -2806,6 +2841,9 @@ export class HeadlessPanelHost {
      */
     let lastGroupStep: AgentStepEvent | undefined;
     let runTtftMs = 0;
+    // Выходные токены этого хода (сумма completion tokens по вызовам модели) —
+    // для скорости генерации рядом с временем хода в сводке ленты.
+    let runOutputTokens = 0;
     this.setRunStateForChat(runChatId, "running");
     const mode = getModeById(runModeId);
     let activeTurnModel = model;
@@ -3034,6 +3072,9 @@ export class HeadlessPanelHost {
           onUsage: (usage) => {
             if (!runActive()) return;
             runContextTokens = usage.used;
+            // completionTokens — дельта по вызову (в отличие от total*), поэтому
+            // сумма даёт точное число выходных токенов хода.
+            runOutputTokens += Math.max(0, Number(usage.completionTokens) || 0);
             if (usage.breakdown) {
               this.setChatContextBreakdown(runChatId, usage.breakdown);
             }
@@ -3076,6 +3117,7 @@ export class HeadlessPanelHost {
           ...lastGroupStep,
           runDurationMs,
           ...(runTtftMs > 0 ? { ttftMs: runTtftMs } : {}),
+          ...(runOutputTokens > 0 ? { runOutputTokens } : {}),
         } as Record<string, unknown>);
       }
       // Stamp runDurationMs on the persisted uiMessages so that
@@ -3091,6 +3133,7 @@ export class HeadlessPanelHost {
               ...ui.step,
               runDurationMs,
               ...(runTtftMs > 0 ? { ttftMs: runTtftMs } : {}),
+              ...(runOutputTokens > 0 ? { runOutputTokens } : {}),
             };
             break;
           }
@@ -3102,6 +3145,7 @@ export class HeadlessPanelHost {
               ...runUiMessages[i],
               runDurationMs,
               ...(runTtftMs > 0 ? { ttftMs: runTtftMs } : {}),
+              ...(runOutputTokens > 0 ? { runOutputTokens } : {}),
             };
             break;
           }
@@ -3113,6 +3157,7 @@ export class HeadlessPanelHost {
           type: "runDuration",
           runDurationMs,
           ...(runTtftMs > 0 ? { ttftMs: runTtftMs } : {}),
+          ...(runOutputTokens > 0 ? { runOutputTokens } : {}),
         });
       }
 
@@ -3285,6 +3330,73 @@ export class HeadlessPanelHost {
       type: "skillsList",
       ...buildSkillsListPayload(cwd, config),
     });
+  }
+
+  private postPluginsList(): void {
+    const cwd = this.opts.workspaceRoot || process.cwd();
+    this.post({
+      type: "pluginsList",
+      ...buildPluginsListPayload(cwd),
+    });
+  }
+
+  /** Reflect a plugin install / toggle / removal everywhere it is used. */
+  private afterPluginChange(): void {
+    this.postPluginsList();
+    getMcpManager()?.reloadCustomConfigs();
+    this.postMcpServersList();
+  }
+
+  private async handlePluginsInstall(
+    spec: string,
+    scope: "global" | "workspace"
+  ): Promise<unknown> {
+    const source = String(spec || "").trim();
+    if (!source) {
+      return { ok: false };
+    }
+    const cwd = this.opts.workspaceRoot || process.cwd();
+    try {
+      const result = await installPlugin({ spec: source, scope, cwd });
+      this.post({
+        type: "status",
+        text: `Plugin "${result.name}" ${
+          result.replaced ? "updated" : "installed"
+        } → ${result.rootDir}`,
+      });
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      this.post({ type: "status", text: `Plugin install failed: ${text}` });
+    }
+    this.afterPluginChange();
+    return { ok: true };
+  }
+
+  private handlePluginsSetEnabled(name: string, enabled: boolean): unknown {
+    const pluginName = String(name || "").trim();
+    if (!pluginName) {
+      return { ok: false };
+    }
+    setPluginEnabled(pluginName, enabled);
+    this.afterPluginChange();
+    return { ok: true };
+  }
+
+  private handlePluginsUninstall(name: string): unknown {
+    const pluginName = String(name || "").trim();
+    if (!pluginName) {
+      return { ok: false };
+    }
+    const cwd = this.opts.workspaceRoot || process.cwd();
+    try {
+      uninstallPlugin({ name: pluginName, cwd });
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      this.post({ type: "status", text: `Plugin removal failed: ${text}` });
+      return { ok: false };
+    }
+    this.afterPluginChange();
+    return { ok: true };
   }
 
   private handleSkillsSetMasterEnabled(enabled: boolean): unknown {

@@ -182,6 +182,44 @@ export function createHarborGitCommandGuardExtension(): {
   };
 }
 
+/**
+ * Git policy for one tool call, for runtimes whose shell tool is not Cline's
+ * `run_commands` (Pi uses `bash` with `{ command }`). Multi-line scripts are
+ * checked line by line: Pi's bash accepts a whole script in one call.
+ */
+export function harborBlockedToolCallReason(
+  toolName: string,
+  input: unknown
+): string | undefined {
+  const name = String(toolName || "").trim();
+  if (name !== "bash" && name !== "run_commands" && name !== "execute_command") {
+    return undefined;
+  }
+  let commands: string[];
+  try {
+    commands = extractRunCommandLines(input);
+  } catch {
+    return undefined;
+  }
+  const lines: string[] = [];
+  for (const command of commands) {
+    const parts = String(command || "").split(/\r?\n/);
+    lines.push(...parts);
+  }
+  for (const command of lines) {
+    const reason = harborBlockedGitCommandReason(
+      command,
+      harborGitGuardUserTextRef.current,
+      harborGitGuardAllowShellGitRef.current,
+      harborGitGuardChatUserTextsRef.current
+    );
+    if (reason) {
+      return reason;
+    }
+  }
+  return undefined;
+}
+
 /** Merge Harbor git guard into a Cline session `extensions` array (idempotent). */
 export function withHarborGitCommandGuardExtension(
   prior: unknown

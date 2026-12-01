@@ -31,6 +31,7 @@ export function ensureFigmaHostInBackground(extensionPath: string): void {
       cwd: extensionPath,
       detached: true,
       stdio: "ignore",
+      windowsHide: true,
       // Inside the extension host process.execPath is the Electron binary;
       // without this flag it would try to launch a second VS Code window
       // instead of running the script under Node. Inherited by the sidecar.

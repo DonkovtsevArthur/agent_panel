@@ -16,6 +16,26 @@ const path = require("path");
 const root = path.join(__dirname, "..");
 const entry = path.join(__dirname, "pi-entry.mjs");
 const outfile = path.join(root, "out", "pi", "pi.mjs");
+const childProcessShim = path.join(__dirname, "lib", "child-process-hidden.mjs");
+
+/**
+ * Windows: Node gives console children a visible console window unless
+ * `windowsHide: true` is passed, so Pi's spawns (ripgrep / fd / execCommand /
+ * cross-spawn wrappers) flashed one. Route every `child_process` import inside
+ * the Pi chunk through the shim that defaults the flag on.
+ */
+const hiddenWindowsPlugin = {
+  name: "harbor-child-process-hidden",
+  setup(build) {
+    build.onResolve({ filter: /^(node:)?child_process$/ }, (args) => {
+      // The shim loads the real builtin at runtime via createRequire.
+      if (args.importer && path.resolve(args.importer) === childProcessShim) {
+        return null;
+      }
+      return { path: childProcessShim };
+    });
+  },
+};
 
 let esbuild;
 try {
@@ -36,18 +56,38 @@ if (!fs.existsSync(path.join(piDepsDir, "@earendil-works", "pi-coding-agent"))) 
   process.exit(1);
 }
 
-fs.mkdirSync(path.dirname(outfile), { recursive: true });
-esbuild.buildSync({
-  entryPoints: [entry],
-  nodePaths: [piDepsDir],
-  bundle: true,
-  platform: "node",
-  format: "esm",
-  target: "node22",
-  outfile,
-  banner: {
-    js: "import{createRequire as __piCreateRequire}from'node:module';const require=__piCreateRequire(import.meta.url);",
-  },
-  logLevel: "info",
+async function main() {
+  fs.mkdirSync(path.dirname(outfile), { recursive: true });
+  await esbuild.build({
+    entryPoints: [entry],
+    nodePaths: [piDepsDir],
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node22",
+    outfile,
+    plugins: [hiddenWindowsPlugin],
+    banner: {
+      js: "import{createRequire as __piCreateRequire}from'node:module';const require=__piCreateRequire(import.meta.url);",
+    },
+    logLevel: "info",
+  });
+
+  // Every child_process import must be the shim's runtime createRequire call.
+  const bundled = fs.readFileSync(outfile, "utf8");
+  const builtinRefs = bundled.split('"node:child_process"').length - 1;
+  const bareRefs = bundled.split('"child_process"').length - 1;
+  if (builtinRefs !== 1 || bareRefs !== 0) {
+    throw new Error(
+      `bundle-pi: контроль windowsHide сломан — в out/pi/pi.mjs осталось ссылок ` +
+        `"node:child_process": ${builtinRefs}, "child_process": ${bareRefs} (ожидается 1 и 0). ` +
+        `Проверьте плагин harbor-child-process-hidden.`
+    );
+  }
+  console.log(`built ${path.relative(root, outfile)}`);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
 });
-console.log(`built ${path.relative(root, outfile)}`);

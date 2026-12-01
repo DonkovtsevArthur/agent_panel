@@ -92,3 +92,28 @@ export function reasoningOffRequestOptions(
     ? { reasoning_effort: "none" }
     : undefined;
 }
+
+/**
+ * Harbor UI «уровень интеллекта» → Pi `ThinkingLevel`
+ * (`off | minimal | low | medium | high | xhigh | max`, pi-agent-core).
+ * Harbor не использует `minimal` / `max`: пять уровней продукта ложатся на
+ * пять уровней Pi без подмены смысла.
+ */
+export function toPiThinkingLevel(
+  level: string | undefined
+): "off" | "low" | "medium" | "high" | "xhigh" | undefined {
+  switch (normalizeReasoningEffort(level)) {
+    case "none":
+      return "off";
+    case "low":
+      return "low";
+    case "medium":
+      return "medium";
+    case "high":
+      return "high";
+    case "xhigh":
+      return "xhigh";
+    default:
+      return undefined;
+  }
+}

@@ -126,7 +126,7 @@ function run(cmd: string, args: string[]): Promise<string> {
     execFile(
       cmd,
       args,
-      { maxBuffer: 64 * 1024 * 1024, timeout: 20_000 },
+      { maxBuffer: 64 * 1024 * 1024, timeout: 20_000, windowsHide: true },
       (_err, stdout) => resolve(String(stdout || ""))
     );
   });
@@ -245,7 +245,7 @@ export async function installHarborUv(ca: string | string[]): Promise<string> {
       ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe")
       : "tar";
     await new Promise<void>((resolve, reject) =>
-      execFile(tar, ["-xf", archivePath, "-C", work], { timeout: 60_000 }, (err) =>
+      execFile(tar, ["-xf", archivePath, "-C", work], { timeout: 60_000, windowsHide: true }, (err) =>
         err ? reject(err) : resolve()
       )
     );

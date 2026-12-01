@@ -179,6 +179,7 @@ async function runGit(cwd: string, args: string[]): Promise<string> {
     cwd,
     maxBuffer: 8 * 1024 * 1024,
     timeout: 20_000,
+    windowsHide: true,
   });
   return String(stdout || "");
 }

@@ -73,6 +73,11 @@
       providers: "Providers",
       providersNote:
         "Base URL and API key for each OpenAI-compatible API. Select a provider to see its models.",
+      pluginBadge: "Plugin",
+      pluginManagedNote: (name) =>
+        name
+          ? `Provided by the \"${name}\" plugin — change it in Settings → Plugins`
+          : "Provided by a plugin — change it in Settings → Plugins",
       addProvider: "+ Provider",
       models: "Models",
       modelsProviders: "Models & providers",
@@ -155,6 +160,24 @@
       skillsOpen: "Open",
       skillsRemoveFolder: "Remove",
       skillsBuiltinFolder: "Built-in",
+      pluginsSection: "Plugins",
+      pluginsNote:
+        "Plugins extend Harbor with skills, slash commands, rules and MCP servers. Write your own: a folder with harbor-plugin.json plus markdown. Install from a local folder, git repo, tarball or npm package.",
+      pluginsInstall: "Install",
+      pluginsRefresh: "Refresh",
+      pluginsInstallPlaceholder: "Local folder, git URL, .tgz or npm package",
+      pluginsScopeGlobal: "All workspaces",
+      pluginsScopeWorkspace: "This workspace",
+      pluginsEmpty: "No plugins installed.",
+      pluginsStateHint:
+        "A disabled plugin contributes nothing. On/off state is shared between VS Code and WebStorm.",
+      pluginsUninstall: "Remove",
+      pluginsOpen: "Open folder",
+      pluginsProblems: "Problems",
+      pluginsLabelSkills: "skills",
+      pluginsLabelCommands: "commands",
+      pluginsLabelRules: "rules",
+      pluginsLabelMcp: "MCP servers",
       mcpServersOpen: "Open connection list",
       mcpSubtitle: "Manage MCP server configurations used by Harbor Agents.",
       mcpSearchPlaceholder: "Search MCP servers...",
@@ -386,7 +409,7 @@
       gennadiyLoginHint: "Corporate login via Keycloak (gennadiy auth login).",
       providerTitle: "Provider",
       promptCacheLabel: "Prompt cache",
-      promptCacheHint: "Emit Anthropic-style cache_control markers. Only for upstreams that accept them (LiteLLM / OpenRouter / Anthropic-compatible); strict OpenAI rejects with 400.",
+      promptCacheHint: "Emit Anthropic-style cache_control markers — on by default: cached prompt prefixes are cheaper and replies start faster. Turn off for strict OpenAI (it rejects the marker with 400).",
       protocolLabel: "Protocol",
       protocolHint: "Wire format the endpoint speaks. Use \"Anthropic\" for proxies that accept only the Messages API.",
       providerIdRequired: "Enter a provider id.",
@@ -584,6 +607,9 @@
       toolHumanAskQuestion: (q) => (q ? `Ask: ${q}` : "Ask question"),
       toolHumanSubmitExit: "Submit final answer",
       toolHumanSkill: (name) => (name ? `Skill · ${name}` : "Skill"),
+      toolHumanActivate: (names) =>
+        names ? `Activate · ${names}` : "Activate tools",
+      toolHumanActivateList: "Tool catalog",
       toolHumanApplyPatch: "Apply patch",
       toolMetricLines: "lines",
       toolMetricExit: "exit",
@@ -592,6 +618,8 @@
       runDone: "Done",
       /** Tooltip: TTFT → total (e.g. "1.2 → 18.6 s"). Summary shows total only. */
       runTiming: (ttft, total) => `${ttft} → ${total}`,
+      /** Unit for the turn's output-token speed next to the run time. */
+      tokenSpeedUnit: "tok/s",
       toolReading: "Reading…",
       toolListing: "Listing…",
       toolSearching: "Searching…",
@@ -700,6 +728,11 @@
       providers: "Провайдеры",
       providersNote:
         "Base URL и API key для каждого OpenAI-compatible API. Выберите провайдера, чтобы увидеть его модели.",
+      pluginBadge: "Плагин",
+      pluginManagedNote: (name) =>
+        name
+          ? `Даёт плагин «${name}» — меняется в Settings → Plugins`
+          : "Даёт плагин — меняется в Settings → Plugins",
       addProvider: "+ Провайдер",
       models: "Модели",
       modelsProviders: "Модели и провайдеры",
@@ -783,6 +816,24 @@
       skillsOpen: "Открыть",
       skillsRemoveFolder: "Убрать",
       skillsBuiltinFolder: "Встроенная",
+      pluginsSection: "Плагины",
+      pluginsNote:
+        "Плагины расширяют Harbor скиллами, slash-командами, правилами и MCP-серверами. Напишите свой: папка с harbor-plugin.json и markdown-файлами. Установка из локальной папки, git-репозитория, tarball или npm-пакета.",
+      pluginsInstall: "Установить",
+      pluginsRefresh: "Обновить",
+      pluginsInstallPlaceholder: "Папка, git URL, .tgz или npm-пакет",
+      pluginsScopeGlobal: "Все проекты",
+      pluginsScopeWorkspace: "Этот проект",
+      pluginsEmpty: "Плагины не установлены.",
+      pluginsStateHint:
+        "Выключенный плагин ничего не добавляет. Состояние вкл/выкл общее для VS Code и WebStorm.",
+      pluginsUninstall: "Удалить",
+      pluginsOpen: "Открыть папку",
+      pluginsProblems: "Проблемы",
+      pluginsLabelSkills: "скиллов",
+      pluginsLabelCommands: "команд",
+      pluginsLabelRules: "правил",
+      pluginsLabelMcp: "MCP-серверов",
       mcpServersOpen: "Открыть список подключений",
       mcpSubtitle: "Управление конфигурациями MCP-серверов для Harbor Agents.",
       mcpSearchPlaceholder: "Поиск MCP-серверов...",
@@ -1015,7 +1066,7 @@
       gennadiyLoginHint: "Корпоративный вход через Keycloak (gennadiy auth login).",
       providerTitle: "Провайдер",
       promptCacheLabel: "Кеш промпта",
-      promptCacheHint: "Отправлять Anthropic-совместимые кеш-маркеры cache_control. Только для апстримов, которые их принимают (LiteLLM / OpenRouter / Anthropic-совместимые); строгий OpenAI отклоняет с ошибкой 400.",
+      promptCacheHint: "Отправлять Anthropic-совместимые кеш-маркеры cache_control — включено по умолчанию: кэшированный префикс дешевле, ответ начинается быстрее. Выключайте для строгого OpenAI (он отклоняет маркер с ошибкой 400).",
       protocolLabel: "Протокол",
       protocolHint: "Формат эндпоинта. Выберите «Anthropic» для прокси, работающих только через Messages API.",
       providerIdRequired: "Укажите id провайдера.",
@@ -1263,6 +1314,9 @@
       toolHumanAskQuestion: (q) => (q ? `Спросить: ${q}` : "Задать вопрос"),
       toolHumanSubmitExit: "Финальный ответ",
       toolHumanSkill: (name) => (name ? `Скилл · ${name}` : "Скилл"),
+      toolHumanActivate: (names) =>
+        names ? `Активация · ${names}` : "Активация инструментов",
+      toolHumanActivateList: "Каталог инструментов",
       toolHumanApplyPatch: "Применить патч",
       toolMetricLines: "строк",
       toolMetricExit: "exit",
@@ -1271,6 +1325,8 @@
       runDone: "выполнено",
       /** Тултип: TTFT → всего (напр. «1,2 → 18,6 с»). В сводке — только итог. */
       runTiming: (ttft, total) => `${ttft} → ${total}`,
+      /** Единица скорости выходных токенов рядом со временем хода. */
+      tokenSpeedUnit: "ток/с",
       toolReading: "Читаю…",
       toolListing: "Смотрю…",
       toolSearching: "Ищу…",

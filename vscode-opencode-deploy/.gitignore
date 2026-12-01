@@ -1,0 +1,7 @@
+node_modules/
+out/
+# Staged release payload (binaries from jetbrains-opencode/build/releases)
+payload/
+build/
+*.vsix
+.DS_Store

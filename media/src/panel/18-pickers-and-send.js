@@ -671,6 +671,7 @@
       runStartedAtByChat.set(key, startedAt);
       lastRunDurationMs = 0;
       lastTtftMs = 0;
+      lastRunOutputTokens = 0;
       lastRunDurationChatId = "";
     }
     if (!startedAt) {
@@ -678,6 +679,7 @@
       runStartedAtByChat.set(key, startedAt);
       lastRunDurationMs = 0;
       lastTtftMs = 0;
+      lastRunOutputTokens = 0;
       lastRunDurationChatId = "";
     }
     runStartedAt = startedAt;

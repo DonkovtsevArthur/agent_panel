@@ -225,6 +225,11 @@ export type WebviewToHost =
   | { type: "skillsRemoveDirectory"; path: string }
   | { type: "skillsPickDirectory" }
   | { type: "skillsOpenPath"; path: string }
+  | { type: "pluginsRefreshList" }
+  | { type: "pluginsInstall"; spec: string; scope: "global" | "workspace" }
+  | { type: "pluginsSetEnabled"; name: string; enabled: boolean }
+  | { type: "pluginsUninstall"; name: string }
+  | { type: "pluginsOpenPath"; path: string }
   | {
       type: "listProviderModels";
       requestId: string;
@@ -261,6 +266,8 @@ export type HostToWebview =
       runDurationMs: number;
       /** Time-to-first-token (ms), when known. */
       ttftMs?: number;
+      /** Output tokens of the turn (sum of per-call completion tokens). */
+      runOutputTokens?: number;
       chatId?: string;
     }
   | { type: "step"; [key: string]: unknown }
@@ -270,6 +277,7 @@ export type HostToWebview =
   | { type: "mcpServers"; [key: string]: unknown }
   | { type: "mcpNotice"; text: string }
   | { type: "skillsList"; [key: string]: unknown }
+  | { type: "pluginsList"; [key: string]: unknown }
   | { type: "figmaStatus"; [key: string]: unknown }
   | { type: "figmaNeedsConnect"; [key: string]: unknown }
   | { type: "attachmentsAdded"; [key: string]: unknown }

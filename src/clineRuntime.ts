@@ -113,11 +113,20 @@ import {
   type ClineCreateMcpTools,
   type ClineCreateTool,
 } from "./clineMcpTools";
+import { TurnRequestParams, TurnTiming } from "./turnTiming";
+import { logTurnRequestParams, logTurnTiming } from "./turnTimingLog";
+// Retention of live Pi sessions rides the same host chat-lifecycle signals
+// (the panel calls the Cline exports whatever the active core is).
 import {
-  formatTurnRequestParams,
-  TurnRequestParams,
-  TurnTiming,
-} from "./turnTiming";
+  onPiActiveChatChanged,
+  retainPiChatSession,
+  schedulePiChatIdleEvict,
+} from "./runtime/piTurnRunner";
+import {
+  comparePiChatCheckpoint,
+  restorePiChatCheckpoint,
+} from "./piCheckpoints";
+import { agentRuntimeKind } from "./runtime/agentRuntime";
 import {
   activeFileAlreadyInlined,
   buildTurnContextBlock,
@@ -162,6 +171,14 @@ import {
   noteTurnEditedPath,
   withTurnEditedPaths,
 } from "./verifyEditsTool";
+import { loadoutFingerprint } from "./toolLoadout";
+import {
+  createSessionToolLoadout,
+  createToolActivateTool,
+  disposeSessionToolLoadout,
+  listHarborDeferredSystemTools,
+  withHarborToolLoadoutExtension,
+} from "./toolLoadoutExtension";
 import {
   recordToolFailure,
   clearToolFailures,
@@ -327,32 +344,8 @@ export const CLINE_MAX_LIVE_SESSIONS = 12;
 
 const idleEvictTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-let timingChannel: vscode.OutputChannel | undefined;
-
-/** Flush one turn's phase breakdown to the "Harbor Agent Timing" channel. */
-function logTurnTiming(chatId: string, timing: TurnTiming): void {
-  try {
-    timingChannel ??= vscode.window.createOutputChannel("Harbor Agent Timing");
-    const id = chatId ? ` chat=${String(chatId).slice(0, 12)}` : "";
-    timingChannel.appendLine(`[turn]${id} ${timing.summary()}`);
-    for (const line of timing.toolLines()) {
-      timingChannel.appendLine(`[turn]   ${line}`);
-    }
-  } catch {
-    // headless hosts without window — timing is diagnostics, never fatal
-  }
-}
-
-/** Log the effective model request params at turn start (same channel). */
-function logTurnRequestParams(chatId: string, params: TurnRequestParams): void {
-  try {
-    timingChannel ??= vscode.window.createOutputChannel("Harbor Agent Timing");
-    const id = chatId ? ` chat=${String(chatId).slice(0, 12)}` : "";
-    timingChannel.appendLine(`[turn]${id} request ${formatTurnRequestParams(params)}`);
-  } catch {
-    // headless hosts without window — diagnostics only, never fatal
-  }
-}
+// «Harbor Agent Timing» channel helpers live in ./turnTimingLog — shared with
+// the Pi runtime so both write the same `[turn]` lines.
 
 const warnedSkillCatalogDrops = new Set<string>();
 
@@ -629,6 +622,13 @@ function getClineCore(bundle: ClineBundle): Promise<ClineCoreInstance> {
           const systemPrompt = [basePrompt, mcp.systemHint]
             .filter((part) => String(part || "").trim())
             .join("\n\n");
+          // Tool loadout (agentPanel.tools.onDemand): `tools_activate` plus a
+          // beforeModel hook that narrows the declared list per request —
+          // registrations stay untouched, so the session is not recreated.
+          const loadoutEnabled = getConfig().tools.onDemand !== false;
+          const loadoutState = loadoutEnabled
+            ? createSessionToolLoadout(String(input.config.sessionId || ""))
+            : undefined;
           const priorExtra = Array.isArray(input.config.extraTools)
             ? (input.config.extraTools as unknown[])
             : [];
@@ -648,6 +648,9 @@ function getClineCore(bundle: ClineBundle): Promise<ClineCoreInstance> {
               disableMcpSettingsTools: true,
               extraTools: [
                 ...priorExtra,
+                ...(loadoutState
+                  ? [createToolActivateTool(bundle.createTool, loadoutState)]
+                  : []),
                 ...(inspectImages ? [inspectImages] : []),
                 verifyEdits,
                 httpRequest,
@@ -662,11 +665,18 @@ function getClineCore(bundle: ClineBundle): Promise<ClineCoreInstance> {
               // Act (and Plan defense-in-depth): block commit/push/broad add via shell.
               // + update_todo reminder after N tool calls without a plan.
               // + request snapshot for the «Context» popover (read-only).
-              extensions: withHarborContextBreakdownExtension(
-                withHarborTodoReminderExtension(
-                  withHarborGitCommandGuardExtension(input.config.extensions)
-                )
-              ),
+              extensions: (() => {
+                const base = withHarborContextBreakdownExtension(
+                  withHarborTodoReminderExtension(
+                    withHarborGitCommandGuardExtension(input.config.extensions)
+                  )
+                );
+                // Loadout first in the hook chain: the context breakdown must
+                // measure the narrowed list that is actually sent.
+                return loadoutState
+                  ? withHarborToolLoadoutExtension(base, loadoutState)
+                  : base;
+              })(),
             },
           };
         },
@@ -1879,6 +1889,7 @@ function clineSessionFingerprint(parts: {
   reasoning: string;
   mcp: string;
   approvals: string;
+  loadout: string;
   checkpoints: boolean;
   promptCache: boolean;
   prompt: string;
@@ -1895,6 +1906,7 @@ function clineSessionFingerprint(parts: {
     parts.reasoning,
     parts.mcp,
     parts.approvals,
+    parts.loadout,
     parts.checkpoints ? "1" : "0",
     parts.promptCache ? "1" : "0",
     parts.tdd ? "1" : "0",
@@ -1909,6 +1921,18 @@ function isUnusableClineSessionError(error: unknown): boolean {
   );
 }
 
+/**
+ * Activation-time warm-up: create the shared Cline core while the user is
+ * still typing, so the first turn does not pay for it. Best-effort.
+ */
+export function prewarmClineCore(): void {
+  try {
+    void getClineCore(loadClineBundle()).catch(() => undefined);
+  } catch {
+    /* warm-up only */
+  }
+}
+
 async function stopLiveClineSession(live: LiveClineChat): Promise<void> {
   try {
     const bundle = loadClineBundle();
@@ -1920,6 +1944,7 @@ async function stopLiveClineSession(live: LiveClineChat): Promise<void> {
   } catch {
     /* already gone */
   }
+  disposeSessionToolLoadout(live.sessionId);
 }
 
 /** Drop the live Cline session for a Harbor chat (regenerate / edit / delete). */
@@ -1956,6 +1981,8 @@ export async function discardAllClineChatSessions(): Promise<void> {
 
 /** Keep the live session (chat is viewed or about to run). */
 export function retainClineChatSession(chatId: string | undefined): void {
+  // Host-level signal: Pi retains its own live sessions too.
+  retainPiChatSession(chatId);
   const id = String(chatId || "").trim();
   if (!id) {
     return;
@@ -1973,6 +2000,8 @@ export function scheduleClineChatIdleEvict(
   chatId: string | undefined,
   delayMs: number = clineSessionIdleEvictMs()
 ): void {
+  // Host-level signal: Pi retains / evicts its own sessions the same way.
+  schedulePiChatIdleEvict(chatId, delayMs);
   const id = String(chatId || "").trim();
   if (!id || !liveClineByChatId.has(id)) {
     return;
@@ -1999,6 +2028,9 @@ export function onClineActiveChatChanged(input: {
   nextChatId?: string;
   previousStillRunning?: boolean;
 }): void {
+  // Host-level signal (the panel calls this whatever the active core is), so
+  // Pi keeps its own live sessions under the same retention policy.
+  onPiActiveChatChanged(input);
   const prev = String(input.previousChatId || "").trim();
   const next = String(input.nextChatId || "").trim();
   if (prev && prev !== next) {
@@ -2019,6 +2051,13 @@ export async function restoreClineChatCheckpoint(
   chatId: string,
   options?: { checkpointRunCount?: number }
 ): Promise<{ ok: boolean; error?: string }> {
+  // Host-level control: the panel calls this whatever the active core is.
+  if (agentRuntimeKind() === "pi") {
+    return restorePiChatCheckpoint(chatId, {
+      cwd: workspaceCwd(),
+      checkpointRunCount: options?.checkpointRunCount,
+    });
+  }
   const id = String(chatId || "").trim();
   retainClineChatSession(id);
   const live = id ? liveClineByChatId.get(id) : undefined;
@@ -2063,6 +2102,13 @@ export async function compareClineChatCheckpoint(
   diffs?: Array<{ filePath: string; leftContent: string; rightContent: string }>;
   error?: string;
 }> {
+  // Host-level control: the panel calls this whatever the active core is.
+  if (agentRuntimeKind() === "pi") {
+    return comparePiChatCheckpoint(chatId, {
+      cwd: workspaceCwd(),
+      checkpointRunCount: options?.checkpointRunCount,
+    });
+  }
   const id = String(chatId || "").trim();
   retainClineChatSession(id);
   const live = id ? liveClineByChatId.get(id) : undefined;
@@ -2467,12 +2513,9 @@ export async function runClineAgentTurn(options: {
     String(options.userText || "")
   );
 
-  timing.start("history");
-  const historyPromise = harborHistoryToClineMessages(
-    options.history,
-    options.storageUri,
-    options.priorUiMessages
-  );
+  // History → Cline messages is not part of the fan-out: it feeds
+  // `initialMessages` of a (re)started session only, so it starts below once
+  // `reusedSession` is known.
 
   // Await figma and fingerprint — needed for session fingerprint below.
   const figmaResult = await figmaPromise;
@@ -2518,6 +2561,7 @@ export async function runClineAgentTurn(options: {
     reasoning: reasoningKey,
     mcp: mcpFingerprint,
     approvals: harborToolApprovalsFingerprint(),
+    loadout: loadoutFingerprint(config.tools.onDemand !== false),
     checkpoints: enableCheckpoints,
     promptCache: enablePromptCache,
     tdd: tddRulesEnabled,
@@ -2538,6 +2582,27 @@ export async function runClineAgentTurn(options: {
   }
   let sessionId = live?.sessionId || newSessionId();
   let reusedSession = Boolean(live);
+
+  // History messages feed `initialMessages` of core.start only — a reused
+  // session already carries them. Lazy thunk: steady-state turns skip the
+  // image decode entirely, while the core.send → core.start fallback below
+  // still gets the full history when it flips `reusedSession` to false.
+  let initialMessagesPromise: ReturnType<typeof harborHistoryToClineMessages> | undefined;
+  const initialMessagesWhenNeeded = (): ReturnType<typeof harborHistoryToClineMessages> => {
+    initialMessagesPromise ??= harborHistoryToClineMessages(
+      options.history,
+      options.storageUri,
+      options.priorUiMessages
+    );
+    return initialMessagesPromise;
+  };
+  if (!reusedSession) {
+    // Overlap the decode with the rest of the turn setup.
+    timing.start("history");
+    void initialMessagesWhenNeeded()
+      .finally(() => timing.end("history"))
+      .catch(() => undefined);
+  }
 
   const edits: FileEditStat[] = [];
   // verify_edits targets for this turn only (parallel chats keep their own).
@@ -2608,6 +2673,7 @@ export async function runClineAgentTurn(options: {
       skillsText: skillsCatalogRules,
       mcpInstructions: mcpSystemHintBySession.get(sessionId) || "",
       deferredMcpTools: listHarborDeferredMcpTools(clineMode === "plan"),
+      deferredSystemTools: listHarborDeferredSystemTools(sessionId),
       contextWindow: contextWindowTokens,
       compactTriggerTokens,
       rules: contextRuleFiles(sessionId, userInstructionService, cwd),
@@ -3082,13 +3148,16 @@ export async function runClineAgentTurn(options: {
 
   // Await the remaining parallel phases (started above, running during
   // session setup). images + inline must resolve before context; mentions
-  // and history are fully independent — all four run concurrently.
-  const [imageBundle, inlined, specialMentions, initialMessages] =
-    await Promise.all([imagesPromise, inlinePromise, mentionsPromise, historyPromise]);
+  // is fully independent. History is not part of this set — it is decoded
+  // lazily for core.start only (initialMessagesWhenNeeded).
+  const [imageBundle, inlined, specialMentions] = await Promise.all([
+    imagesPromise,
+    inlinePromise,
+    mentionsPromise,
+  ]);
   timing.end("images");
   timing.end("inline");
   timing.end("mentions");
-  timing.end("history");
 
   const currentImageUrls = imageBundle.urls.slice(0, imageBundle.fromCurrent);
   const currentHasImage = currentImageUrls.length > 0;
@@ -3365,6 +3434,8 @@ export async function runClineAgentTurn(options: {
             reasoningEffort: runReasoningEffort,
           }
         );
+        // Fresh session → replay the chat history (decoded lazily above).
+        const initialMessages = await initialMessagesWhenNeeded();
         const startResult = await core.start({
           source: "vscode",
           interactive: persistSession,

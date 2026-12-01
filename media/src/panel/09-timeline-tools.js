@@ -193,9 +193,20 @@
         if (systemPromptMatch) {
           args.systemPrompt = systemPromptMatch[1].replace(/\\"/g, '"');
         }
-        const urlMatch = rawArgs.match(/"url"\s*:\s*"((?:\\.|[^"\\])*)"/);
-        if (urlMatch) {
-          args.url = urlMatch[1].replace(/\\"/g, '"');
+        // tools_activate: {"names":["a","b"...]} (truncated mid-array).
+        if (!args.names) {
+          const namesMatch = rawArgs.match(/"names"\s*:\s*\[([^\]]{0,400})/);
+          if (namesMatch) {
+            const items = [];
+            const re = /"((?:\\.|[^"\\])*)"/g;
+            let nm;
+            while ((nm = re.exec(namesMatch[1])) !== null) {
+              items.push(nm[1].replace(/\\"/g, '"'));
+            }
+            if (items.length) {
+              args.names = items;
+            }
+          }
         }
         // Truncated read_files JSON often still has start_line/end_line as bare numbers.
         const startLineMatch = rawArgs.match(/"start_line"\s*:\s*(\d+)/);
@@ -371,6 +382,28 @@
         return t("toolHumanVisionAttached");
       case "vision_page_url":
         return t("toolHumanVisionPageUrl");
+      case "tools_activate": {
+        let names = Array.isArray(args.names)
+          ? args.names.map((n) => String(n || "").trim()).filter(Boolean)
+          : [];
+        // Result text: "Activated: a, b. Their schemas are…" — when the args
+        // preview lost the array, the outcome still names the tools.
+        if (!names.length && status === "done") {
+          const am = String(resultPreview || "").match(/Activated:\s*([^.]+)/);
+          if (am) {
+            names = am[1].split(",").map((s) => s.trim()).filter(Boolean);
+          }
+        }
+        if (names.length) {
+          const shown = names.slice(0, 3).join(", ");
+          const extra = names.length > 3 ? ` +${names.length - 3}` : "";
+          return t("toolHumanActivate", shown) + extra;
+        }
+        if (args.list === true) {
+          return t("toolHumanActivateList");
+        }
+        return t("toolHumanActivate", "");
+      }
       case "screenshot_plan_explore":
         return t("toolHumanScreenshotExplore");
       default: {
@@ -790,7 +823,7 @@
       lastRunDurationMs > 0 &&
       lastRunDurationChatId === String(activeChatId || "")
     ) {
-      applyRunDurationToTimeline(lastRunDurationMs, lastTtftMs);
+      applyRunDurationToTimeline(lastRunDurationMs, lastTtftMs, lastRunOutputTokens);
     }
   }
 
@@ -1398,13 +1431,25 @@
     return ms > 0 ? ms : 0;
   }
 
+  /** Выходные токены хода, штампованные хостом (0 когда неизвестны). */
+  function groupOutputTokens(group) {
+    const el =
+      (group.matches("[data-output-tokens]") ? group : null) ||
+      group.querySelector("[data-output-tokens]");
+    if (!el) {
+      return 0;
+    }
+    const n = Number(el.getAttribute("data-output-tokens")) || 0;
+    return n > 0 ? n : 0;
+  }
+
   /**
    * Stamp the collapsed timeline of the current turn with the full run
    * duration (host `runDuration` message / late step stamp). Also used when
    * the step-level stamp never landed — otherwise «выполнено» renders
    * without the time.
    */
-  function applyRunDurationToTimeline(runDurationMs, ttftMs) {
+  function applyRunDurationToTimeline(runDurationMs, ttftMs, runOutputTokens) {
     if (!(runDurationMs > 0)) {
       return;
     }
@@ -1426,6 +1471,12 @@
     if (ttftMs > 0 && groupTtftMs(group) <= 0) {
       group.setAttribute("data-ttft-ms", String(Math.round(ttftMs)));
     }
+    if (runOutputTokens > 0 && groupOutputTokens(group) <= 0) {
+      group.setAttribute(
+        "data-output-tokens",
+        String(Math.round(runOutputTokens))
+      );
+    }
     if (!group.dataset.sealed) {
       group.dataset.sealed = "1";
     }
@@ -1443,6 +1494,21 @@
     return seconds >= 90
       ? `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`
       : `${seconds.toFixed(1)} s`;
+  }
+
+  /**
+   * Скорость генерации хода — выходные токены в секунду:
+   * «18,6 с · 62 ток/с». Пусто, когда токены хода неизвестны.
+   */
+  function formatTokenSpeed(outputTokens, ms) {
+    if (!(outputTokens > 0) || !(ms > 0)) {
+      return "";
+    }
+    const speed = outputTokens / (ms / 1000);
+    const value = speed >= 10 ? String(Math.round(speed)) : speed.toFixed(1);
+    return `${UI_LANG === "ru" ? value.replace(".", ",") : value} ${t(
+      "tokenSpeedUnit"
+    )}`;
   }
 
   /**
@@ -1594,7 +1660,13 @@
         runDurationMs > 0
       ) {
         durationEl.hidden = false;
-        durationEl.textContent = formatRunDuration(runDurationMs);
+        const tokenSpeed = formatTokenSpeed(
+          groupOutputTokens(group),
+          runDurationMs
+        );
+        durationEl.textContent = tokenSpeed
+          ? `${formatRunDuration(runDurationMs)} · ${tokenSpeed}`
+          : formatRunDuration(runDurationMs);
         if (timingDetail) {
           durationEl.title = timingDetail;
         } else {
@@ -2078,6 +2150,15 @@
       el.setAttribute("data-run-duration-ms", String(Math.round(step.runDurationMs)));
       if (typeof step.ttftMs === "number" && step.ttftMs > 0) {
         el.setAttribute("data-ttft-ms", String(Math.round(step.ttftMs)));
+      }
+      if (
+        typeof step.runOutputTokens === "number" &&
+        step.runOutputTokens > 0
+      ) {
+        el.setAttribute(
+          "data-output-tokens",
+          String(Math.round(step.runOutputTokens))
+        );
       }
       const ownerGroup = el.closest(".tool-group");
       if (ownerGroup) {

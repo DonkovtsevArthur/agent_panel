@@ -235,7 +235,7 @@ function opensslChainPem(host: string, port: number): Promise<string | undefined
       execFile(
         "openssl",
         ["s_client", "-showcerts", "-connect", `${host}:${port}`, "-servername", host],
-        { timeout: 10_000, maxBuffer: 256 * 1024 },
+        { timeout: 10_000, maxBuffer: 256 * 1024, windowsHide: true },
         (error, stdout) => {
           if (error && !stdout) {
             resolve(undefined);
@@ -257,6 +257,7 @@ function opensslCertSubjectCn(pemCert: string): Promise<string> {
     try {
       const child = spawn("openssl", ["x509", "-noout", "-subject"], {
         stdio: ["pipe", "pipe", "ignore"],
+        windowsHide: true,
       });
       let out = "";
       const timer = setTimeout(() => child.kill(), 5_000);

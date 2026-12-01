@@ -73,6 +73,11 @@
       providers: "Providers",
       providersNote:
         "Base URL and API key for each OpenAI-compatible API. Select a provider to see its models.",
+      pluginBadge: "Plugin",
+      pluginManagedNote: (name) =>
+        name
+          ? `Provided by the \"${name}\" plugin — change it in Settings → Plugins`
+          : "Provided by a plugin — change it in Settings → Plugins",
       addProvider: "+ Provider",
       models: "Models",
       modelsProviders: "Models & providers",
@@ -155,6 +160,24 @@
       skillsOpen: "Open",
       skillsRemoveFolder: "Remove",
       skillsBuiltinFolder: "Built-in",
+      pluginsSection: "Plugins",
+      pluginsNote:
+        "Plugins extend Harbor with skills, slash commands, rules and MCP servers. Write your own: a folder with harbor-plugin.json plus markdown. Install from a local folder, git repo, tarball or npm package.",
+      pluginsInstall: "Install",
+      pluginsRefresh: "Refresh",
+      pluginsInstallPlaceholder: "Local folder, git URL, .tgz or npm package",
+      pluginsScopeGlobal: "All workspaces",
+      pluginsScopeWorkspace: "This workspace",
+      pluginsEmpty: "No plugins installed.",
+      pluginsStateHint:
+        "A disabled plugin contributes nothing. On/off state is shared between VS Code and WebStorm.",
+      pluginsUninstall: "Remove",
+      pluginsOpen: "Open folder",
+      pluginsProblems: "Problems",
+      pluginsLabelSkills: "skills",
+      pluginsLabelCommands: "commands",
+      pluginsLabelRules: "rules",
+      pluginsLabelMcp: "MCP servers",
       mcpServersOpen: "Open connection list",
       mcpSubtitle: "Manage MCP server configurations used by Harbor Agents.",
       mcpSearchPlaceholder: "Search MCP servers...",
@@ -386,7 +409,7 @@
       gennadiyLoginHint: "Corporate login via Keycloak (gennadiy auth login).",
       providerTitle: "Provider",
       promptCacheLabel: "Prompt cache",
-      promptCacheHint: "Emit Anthropic-style cache_control markers. Only for upstreams that accept them (LiteLLM / OpenRouter / Anthropic-compatible); strict OpenAI rejects with 400.",
+      promptCacheHint: "Emit Anthropic-style cache_control markers — on by default: cached prompt prefixes are cheaper and replies start faster. Turn off for strict OpenAI (it rejects the marker with 400).",
       protocolLabel: "Protocol",
       protocolHint: "Wire format the endpoint speaks. Use \"Anthropic\" for proxies that accept only the Messages API.",
       providerIdRequired: "Enter a provider id.",
@@ -584,6 +607,9 @@
       toolHumanAskQuestion: (q) => (q ? `Ask: ${q}` : "Ask question"),
       toolHumanSubmitExit: "Submit final answer",
       toolHumanSkill: (name) => (name ? `Skill · ${name}` : "Skill"),
+      toolHumanActivate: (names) =>
+        names ? `Activate · ${names}` : "Activate tools",
+      toolHumanActivateList: "Tool catalog",
       toolHumanApplyPatch: "Apply patch",
       toolMetricLines: "lines",
       toolMetricExit: "exit",
@@ -592,6 +618,8 @@
       runDone: "Done",
       /** Tooltip: TTFT → total (e.g. "1.2 → 18.6 s"). Summary shows total only. */
       runTiming: (ttft, total) => `${ttft} → ${total}`,
+      /** Unit for the turn's output-token speed next to the run time. */
+      tokenSpeedUnit: "tok/s",
       toolReading: "Reading…",
       toolListing: "Listing…",
       toolSearching: "Searching…",
@@ -700,6 +728,11 @@
       providers: "Провайдеры",
       providersNote:
         "Base URL и API key для каждого OpenAI-compatible API. Выберите провайдера, чтобы увидеть его модели.",
+      pluginBadge: "Плагин",
+      pluginManagedNote: (name) =>
+        name
+          ? `Даёт плагин «${name}» — меняется в Settings → Plugins`
+          : "Даёт плагин — меняется в Settings → Plugins",
       addProvider: "+ Провайдер",
       models: "Модели",
       modelsProviders: "Модели и провайдеры",
@@ -783,6 +816,24 @@
       skillsOpen: "Открыть",
       skillsRemoveFolder: "Убрать",
       skillsBuiltinFolder: "Встроенная",
+      pluginsSection: "Плагины",
+      pluginsNote:
+        "Плагины расширяют Harbor скиллами, slash-командами, правилами и MCP-серверами. Напишите свой: папка с harbor-plugin.json и markdown-файлами. Установка из локальной папки, git-репозитория, tarball или npm-пакета.",
+      pluginsInstall: "Установить",
+      pluginsRefresh: "Обновить",
+      pluginsInstallPlaceholder: "Папка, git URL, .tgz или npm-пакет",
+      pluginsScopeGlobal: "Все проекты",
+      pluginsScopeWorkspace: "Этот проект",
+      pluginsEmpty: "Плагины не установлены.",
+      pluginsStateHint:
+        "Выключенный плагин ничего не добавляет. Состояние вкл/выкл общее для VS Code и WebStorm.",
+      pluginsUninstall: "Удалить",
+      pluginsOpen: "Открыть папку",
+      pluginsProblems: "Проблемы",
+      pluginsLabelSkills: "скиллов",
+      pluginsLabelCommands: "команд",
+      pluginsLabelRules: "правил",
+      pluginsLabelMcp: "MCP-серверов",
       mcpServersOpen: "Открыть список подключений",
       mcpSubtitle: "Управление конфигурациями MCP-серверов для Harbor Agents.",
       mcpSearchPlaceholder: "Поиск MCP-серверов...",
@@ -1015,7 +1066,7 @@
       gennadiyLoginHint: "Корпоративный вход через Keycloak (gennadiy auth login).",
       providerTitle: "Провайдер",
       promptCacheLabel: "Кеш промпта",
-      promptCacheHint: "Отправлять Anthropic-совместимые кеш-маркеры cache_control. Только для апстримов, которые их принимают (LiteLLM / OpenRouter / Anthropic-совместимые); строгий OpenAI отклоняет с ошибкой 400.",
+      promptCacheHint: "Отправлять Anthropic-совместимые кеш-маркеры cache_control — включено по умолчанию: кэшированный префикс дешевле, ответ начинается быстрее. Выключайте для строгого OpenAI (он отклоняет маркер с ошибкой 400).",
       protocolLabel: "Протокол",
       protocolHint: "Формат эндпоинта. Выберите «Anthropic» для прокси, работающих только через Messages API.",
       providerIdRequired: "Укажите id провайдера.",
@@ -1263,6 +1314,9 @@
       toolHumanAskQuestion: (q) => (q ? `Спросить: ${q}` : "Задать вопрос"),
       toolHumanSubmitExit: "Финальный ответ",
       toolHumanSkill: (name) => (name ? `Скилл · ${name}` : "Скилл"),
+      toolHumanActivate: (names) =>
+        names ? `Активация · ${names}` : "Активация инструментов",
+      toolHumanActivateList: "Каталог инструментов",
       toolHumanApplyPatch: "Применить патч",
       toolMetricLines: "строк",
       toolMetricExit: "exit",
@@ -1271,6 +1325,8 @@
       runDone: "выполнено",
       /** Тултип: TTFT → всего (напр. «1,2 → 18,6 с»). В сводке — только итог. */
       runTiming: (ttft, total) => `${ttft} → ${total}`,
+      /** Единица скорости выходных токенов рядом со временем хода. */
+      tokenSpeedUnit: "ток/с",
       toolReading: "Читаю…",
       toolListing: "Смотрю…",
       toolSearching: "Ищу…",
@@ -2522,6 +2578,24 @@ const CORPORATE_PROVIDER_PRESETS = [
     setText("skillsRefreshLabel", "skillsRefresh");
     setText("skillsFoldersTitle", "skillsFoldersTitle");
     setText("skillsFoldersDisabledHint", "skillsFoldersDisabledHint");
+    setText("settingsPluginsTitle", "pluginsSection");
+    const settingsPluginsNote = document.getElementById("settingsPluginsNote");
+    if (settingsPluginsNote) settingsPluginsNote.textContent = t("pluginsNote");
+    setText("pluginsInstallLabel", "pluginsInstall");
+    setText("pluginsRefreshLabel", "pluginsRefresh");
+    const pluginsInstallInput = document.getElementById("pluginsInstallInput");
+    if (pluginsInstallInput) {
+      pluginsInstallInput.placeholder = t("pluginsInstallPlaceholder");
+    }
+    const pluginsScopeSelect = document.getElementById("pluginsScopeSelect");
+    if (pluginsScopeSelect && pluginsScopeSelect.options.length >= 2) {
+      pluginsScopeSelect.options[0].textContent = t("pluginsScopeGlobal");
+      pluginsScopeSelect.options[1].textContent = t("pluginsScopeWorkspace");
+    }
+    const pluginsEmpty = document.getElementById("pluginsEmpty");
+    if (pluginsEmpty) pluginsEmpty.textContent = t("pluginsEmpty");
+    const pluginsStateHint = document.getElementById("pluginsStateHint");
+    if (pluginsStateHint) pluginsStateHint.textContent = t("pluginsStateHint");
     if (mcpConfiguredTitle) mcpConfiguredTitle.textContent = t("mcpConfigured");
     if (mcpSearchInput) {
       mcpSearchInput.placeholder = t("mcpSearchPlaceholder");
@@ -2816,6 +2890,8 @@ const CORPORATE_PROVIDER_PRESETS = [
   let streamingRenderScheduled = false;
   let lastRunDurationMs = 0;
   let lastTtftMs = 0;
+  /** Выходные токены последнего хода — для «62 ток/с» рядом со временем. */
+  let lastRunOutputTokens = 0;
   /** Chat the last runDuration stamp belongs to (guards cross-chat paints). */
   let lastRunDurationChatId = "";
   let composerDragDepth = 0;
@@ -7359,9 +7435,20 @@ const CORPORATE_PROVIDER_PRESETS = [
         if (systemPromptMatch) {
           args.systemPrompt = systemPromptMatch[1].replace(/\\"/g, '"');
         }
-        const urlMatch = rawArgs.match(/"url"\s*:\s*"((?:\\.|[^"\\])*)"/);
-        if (urlMatch) {
-          args.url = urlMatch[1].replace(/\\"/g, '"');
+        // tools_activate: {"names":["a","b"...]} (truncated mid-array).
+        if (!args.names) {
+          const namesMatch = rawArgs.match(/"names"\s*:\s*\[([^\]]{0,400})/);
+          if (namesMatch) {
+            const items = [];
+            const re = /"((?:\\.|[^"\\])*)"/g;
+            let nm;
+            while ((nm = re.exec(namesMatch[1])) !== null) {
+              items.push(nm[1].replace(/\\"/g, '"'));
+            }
+            if (items.length) {
+              args.names = items;
+            }
+          }
         }
         // Truncated read_files JSON often still has start_line/end_line as bare numbers.
         const startLineMatch = rawArgs.match(/"start_line"\s*:\s*(\d+)/);
@@ -7537,6 +7624,28 @@ const CORPORATE_PROVIDER_PRESETS = [
         return t("toolHumanVisionAttached");
       case "vision_page_url":
         return t("toolHumanVisionPageUrl");
+      case "tools_activate": {
+        let names = Array.isArray(args.names)
+          ? args.names.map((n) => String(n || "").trim()).filter(Boolean)
+          : [];
+        // Result text: "Activated: a, b. Their schemas are…" — when the args
+        // preview lost the array, the outcome still names the tools.
+        if (!names.length && status === "done") {
+          const am = String(resultPreview || "").match(/Activated:\s*([^.]+)/);
+          if (am) {
+            names = am[1].split(",").map((s) => s.trim()).filter(Boolean);
+          }
+        }
+        if (names.length) {
+          const shown = names.slice(0, 3).join(", ");
+          const extra = names.length > 3 ? ` +${names.length - 3}` : "";
+          return t("toolHumanActivate", shown) + extra;
+        }
+        if (args.list === true) {
+          return t("toolHumanActivateList");
+        }
+        return t("toolHumanActivate", "");
+      }
       case "screenshot_plan_explore":
         return t("toolHumanScreenshotExplore");
       default: {
@@ -7956,7 +8065,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       lastRunDurationMs > 0 &&
       lastRunDurationChatId === String(activeChatId || "")
     ) {
-      applyRunDurationToTimeline(lastRunDurationMs, lastTtftMs);
+      applyRunDurationToTimeline(lastRunDurationMs, lastTtftMs, lastRunOutputTokens);
     }
   }
 
@@ -8564,13 +8673,25 @@ const CORPORATE_PROVIDER_PRESETS = [
     return ms > 0 ? ms : 0;
   }
 
+  /** Выходные токены хода, штампованные хостом (0 когда неизвестны). */
+  function groupOutputTokens(group) {
+    const el =
+      (group.matches("[data-output-tokens]") ? group : null) ||
+      group.querySelector("[data-output-tokens]");
+    if (!el) {
+      return 0;
+    }
+    const n = Number(el.getAttribute("data-output-tokens")) || 0;
+    return n > 0 ? n : 0;
+  }
+
   /**
    * Stamp the collapsed timeline of the current turn with the full run
    * duration (host `runDuration` message / late step stamp). Also used when
    * the step-level stamp never landed — otherwise «выполнено» renders
    * without the time.
    */
-  function applyRunDurationToTimeline(runDurationMs, ttftMs) {
+  function applyRunDurationToTimeline(runDurationMs, ttftMs, runOutputTokens) {
     if (!(runDurationMs > 0)) {
       return;
     }
@@ -8592,6 +8713,12 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (ttftMs > 0 && groupTtftMs(group) <= 0) {
       group.setAttribute("data-ttft-ms", String(Math.round(ttftMs)));
     }
+    if (runOutputTokens > 0 && groupOutputTokens(group) <= 0) {
+      group.setAttribute(
+        "data-output-tokens",
+        String(Math.round(runOutputTokens))
+      );
+    }
     if (!group.dataset.sealed) {
       group.dataset.sealed = "1";
     }
@@ -8609,6 +8736,21 @@ const CORPORATE_PROVIDER_PRESETS = [
     return seconds >= 90
       ? `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`
       : `${seconds.toFixed(1)} s`;
+  }
+
+  /**
+   * Скорость генерации хода — выходные токены в секунду:
+   * «18,6 с · 62 ток/с». Пусто, когда токены хода неизвестны.
+   */
+  function formatTokenSpeed(outputTokens, ms) {
+    if (!(outputTokens > 0) || !(ms > 0)) {
+      return "";
+    }
+    const speed = outputTokens / (ms / 1000);
+    const value = speed >= 10 ? String(Math.round(speed)) : speed.toFixed(1);
+    return `${UI_LANG === "ru" ? value.replace(".", ",") : value} ${t(
+      "tokenSpeedUnit"
+    )}`;
   }
 
   /**
@@ -8760,7 +8902,13 @@ const CORPORATE_PROVIDER_PRESETS = [
         runDurationMs > 0
       ) {
         durationEl.hidden = false;
-        durationEl.textContent = formatRunDuration(runDurationMs);
+        const tokenSpeed = formatTokenSpeed(
+          groupOutputTokens(group),
+          runDurationMs
+        );
+        durationEl.textContent = tokenSpeed
+          ? `${formatRunDuration(runDurationMs)} · ${tokenSpeed}`
+          : formatRunDuration(runDurationMs);
         if (timingDetail) {
           durationEl.title = timingDetail;
         } else {
@@ -9244,6 +9392,15 @@ const CORPORATE_PROVIDER_PRESETS = [
       el.setAttribute("data-run-duration-ms", String(Math.round(step.runDurationMs)));
       if (typeof step.ttftMs === "number" && step.ttftMs > 0) {
         el.setAttribute("data-ttft-ms", String(Math.round(step.ttftMs)));
+      }
+      if (
+        typeof step.runOutputTokens === "number" &&
+        step.runOutputTokens > 0
+      ) {
+        el.setAttribute(
+          "data-output-tokens",
+          String(Math.round(step.runOutputTokens))
+        );
       }
       const ownerGroup = el.closest(".tool-group");
       if (ownerGroup) {
@@ -10115,6 +10272,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       "commit",
       "mcp",
       "skills",
+      "plugins",
       "agent",
       "advanced",
     ];
@@ -10152,6 +10310,10 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (cat === "skills") {
       renderSkillsSettings();
       host.postMessage({ type: "skillsRefreshList" });
+    }
+    if (cat === "plugins") {
+      renderPluginsSettings();
+      host.postMessage({ type: "pluginsRefreshList" });
     }
     if (settingsBody) {
       settingsBody.scrollTop = 0;
@@ -10732,26 +10894,11 @@ const CORPORATE_PROVIDER_PRESETS = [
     settingsProvidersHint.classList.toggle("is-error", Boolean(isError));
   }
 
-  // Mirror of src/config.ts baseUrlSuggestsPromptCache — used to pre-check the
-  // per-provider prompt-cache checkbox for newly added providers whose baseUrl
-  // looks like an upstream that accepts Anthropic-style cache_control markers
-  // (LiteLLM / OpenRouter / Anthropic-compatible). Conservative: plain OpenAI
-  // stays off to avoid 400s.
+  // Mirror of src/config.ts baseUrlSuggestsPromptCache — prompt cache is on by
+  // default for new providers; only strict OpenAI endpoints start with the
+  // checkbox off (they reject cache_control markers with 400).
   function baseUrlSuggestsPromptCache(baseUrl) {
-    const url = String(baseUrl || "").toLowerCase();
-    if (!url) {
-      return false;
-    }
-    if (/api\.openai\.com/.test(url)) {
-      return false;
-    }
-    return (
-      /litellm/.test(url) ||
-      /openrouter\.ai/.test(url) ||
-      /anthropic\.com/.test(url) ||
-      /claude\.ai/.test(url) ||
-      /aihubmix|sapaicore|vertex|ai-sdk/.test(url)
-    );
+    return !/api\.openai\.com/i.test(String(baseUrl || ""));
   }
 
   function providerLabel(providerId) {
@@ -10923,9 +11070,9 @@ const CORPORATE_PROVIDER_PRESETS = [
       providerEditApiKey.value = provider.apiKey || "";
     }
     if (providerEditPromptCache) {
-      // Existing provider: honor its stored flag. New provider: smart default
-      // based on the baseUrl (litellm / openrouter / anthropic → on, plain
-      // OpenAI → off). User can always toggle. Re-evaluated on base URL change
+      // Existing provider: honor its stored flag. New provider: on by default
+      // (prompt cache is the default everywhere) — only strict OpenAI hosts
+      // start off. User can always toggle. Re-evaluated on base URL change
       // while the provider is still unset (isNew && no explicit prior value).
       const stored = provider.promptCache;
       if (typeof stored === "boolean") {
@@ -11118,6 +11265,26 @@ const CORPORATE_PROVIDER_PRESETS = [
     }
     const title = provider.name || provider.id || t("providerTitle");
     const modelCount = modelsForProviderKey(selectionKey).length;
+    // Plugin-contributed providers are read-only — no fetch/edit/delete;
+    // the badge points at Settings -> Plugins where they are managed.
+    const pluginId = String(provider.pluginId || "").trim();
+    const tail = pluginId
+      ? `<span class="settings-plugin-badge" title="${t(
+          "pluginManagedNote",
+          pluginId
+        )}">${t("pluginBadge")}</span>`
+      : (gennadiy
+          ? `<button type="button" class="text-btn settings-provider-login" data-index="${index}" title="${t("gennadiyLogin")}" aria-label="${t("gennadiyLogin")}">${t("gennadiyLogin")}</button>`
+          : "") +
+        `<button type="button" class="icon-btn settings-provider-fetch" data-index="${index}" title="${t("fetchModels")}" aria-label="${t("fetchModels")}">` +
+        CLOUD_DOWNLOAD_ICON +
+        `</button>` +
+        `<button type="button" class="icon-btn settings-provider-edit" data-index="${index}" title="${t("settings")}" aria-label="${t("settings")}">` +
+        SETTINGS_ICON +
+        `</button>` +
+        `<button type="button" class="icon-btn settings-provider-remove" data-index="${index}" title="${t("delete")}" aria-label="${t("delete")}">` +
+        DELETE_ICON +
+        `</button>`;
     row.innerHTML =
       `<div class="settings-model-info">` +
       `<div class="settings-model-name">` +
@@ -11128,18 +11295,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       `<div class="settings-model-id"></div>` +
       `</div>` +
       `<span class="settings-provider-count" aria-hidden="true"></span>` +
-      (gennadiy
-        ? `<button type="button" class="text-btn settings-provider-login" data-index="${index}" title="${t("gennadiyLogin")}" aria-label="${t("gennadiyLogin")}">${t("gennadiyLogin")}</button>`
-        : "") +
-      `<button type="button" class="icon-btn settings-provider-fetch" data-index="${index}" title="${t("fetchModels")}" aria-label="${t("fetchModels")}">` +
-      CLOUD_DOWNLOAD_ICON +
-      `</button>` +
-      `<button type="button" class="icon-btn settings-provider-edit" data-index="${index}" title="${t("settings")}" aria-label="${t("settings")}">` +
-      SETTINGS_ICON +
-      `</button>` +
-      `<button type="button" class="icon-btn settings-provider-remove" data-index="${index}" title="${t("delete")}" aria-label="${t("delete")}">` +
-      DELETE_ICON +
-      `</button>`;
+      tail;
     row.querySelector(".provider-status-title").textContent = title;
     row.querySelector(".settings-model-id").textContent =
       provider.baseUrl || provider.id || "";
@@ -11224,37 +11380,55 @@ const CORPORATE_PROVIDER_PRESETS = [
       parts.push(providerLabel(model.providerId));
     }
     const subtitle = parts.join(" · ");
+    // Plugin-contributed models are read-only: no toggle, params, favorite,
+    // edit or delete — the badge points at Settings -> Plugins.
+    const pluginId = String(model.pluginId || "").trim();
+    const badge = `<span class="settings-plugin-badge" title="${t(
+      "pluginManagedNote",
+      pluginId
+    )}">${t("pluginBadge")}</span>`;
+    const toggleHtml = pluginId
+      ? ""
+      : `<label class="settings-model-switch" title="${
+          enabled ? t("disable") : t("enable")
+        }">` +
+        `<input type="checkbox" class="settings-model-toggle" data-index="${index}" ${
+          enabled ? "checked" : ""
+        } />` +
+        `<span class="settings-model-switch-ui" aria-hidden="true"></span>` +
+        `</label>`;
+    const titleControls = pluginId
+      ? badge
+      : `<button type="button" class="icon-btn settings-model-info-btn" data-index="${index}" title="${t("modelParameters")}" aria-label="${t("modelParameters")}">` +
+        INFO_ICON +
+        `</button>`;
+    const rowControls = pluginId
+      ? ""
+      : `<button type="button" class="icon-btn settings-model-fav${
+          favorite ? " is-on" : ""
+        }" data-index="${index}" title="${
+          favorite ? t("removeFromFavorites") : t("addToFavorites")
+        }" aria-label="${
+          favorite ? t("removeFromFavorites") : t("addToFavorites")
+        }" aria-pressed="${favorite ? "true" : "false"}">` +
+        HEART_ICON +
+        `</button>` +
+        `<button type="button" class="icon-btn settings-model-edit" data-index="${index}" title="${t("settings")}" aria-label="${t("settings")}">` +
+        SETTINGS_ICON +
+        `</button>` +
+        `<button type="button" class="icon-btn settings-model-remove" data-index="${index}" title="${t("delete")}" aria-label="${t("delete")}">` +
+        DELETE_ICON +
+        `</button>`;
     row.innerHTML =
-      `<label class="settings-model-switch" title="${enabled ? t("disable") : t("enable")}">` +
-      `<input type="checkbox" class="settings-model-toggle" data-index="${index}" ${
-        enabled ? "checked" : ""
-      } />` +
-      `<span class="settings-model-switch-ui" aria-hidden="true"></span>` +
-      `</label>` +
+      toggleHtml +
       `<div class="settings-model-info">` +
       `<div class="settings-model-title">` +
       `<div class="settings-model-name"></div>` +
-      `<button type="button" class="icon-btn settings-model-info-btn" data-index="${index}" title="${t("modelParameters")}" aria-label="${t("modelParameters")}">` +
-      INFO_ICON +
-      `</button>` +
+      titleControls +
       `</div>` +
       `<div class="settings-model-id"></div>` +
       `</div>` +
-      `<button type="button" class="icon-btn settings-model-fav${
-        favorite ? " is-on" : ""
-      }" data-index="${index}" title="${
-        favorite ? t("removeFromFavorites") : t("addToFavorites")
-      }" aria-label="${
-        favorite ? t("removeFromFavorites") : t("addToFavorites")
-      }" aria-pressed="${favorite ? "true" : "false"}">` +
-      HEART_ICON +
-      `</button>` +
-      `<button type="button" class="icon-btn settings-model-edit" data-index="${index}" title="${t("settings")}" aria-label="${t("settings")}">` +
-      SETTINGS_ICON +
-      `</button>` +
-      `<button type="button" class="icon-btn settings-model-remove" data-index="${index}" title="${t("delete")}" aria-label="${t("delete")}">` +
-      DELETE_ICON +
-      `</button>`;
+      rowControls;
     row.querySelector(".settings-model-name").textContent = title;
     row.querySelector(".settings-model-id").textContent = subtitle;
     listEl.appendChild(row);
@@ -13779,6 +13953,182 @@ const CORPORATE_PROVIDER_PRESETS = [
     closeMcpCustomEditModal();
   }
 
+  /** Settings -> Plugins: installed plugins list with enable/disable toggles. */
+  let pluginsCache = { plugins: [], stateFile: "" };
+
+  function pluginSourceLabel(source) {
+    return source === "workspace"
+      ? t("pluginsScopeWorkspace")
+      : t("pluginsScopeGlobal");
+  }
+
+  function renderPluginsSettings() {
+    const list = document.getElementById("pluginsList");
+    const empty = document.getElementById("pluginsEmpty");
+    const plugins = Array.isArray(pluginsCache.plugins)
+      ? pluginsCache.plugins
+      : [];
+    if (empty) {
+      empty.hidden = plugins.length > 0;
+    }
+    if (!list) {
+      return;
+    }
+    list.innerHTML = "";
+    for (const plugin of plugins) {
+      const card = document.createElement("article");
+      card.className =
+        "mcp-server-card plugin-card" +
+        (plugin.enabled ? "" : " plugin-card--off");
+      card.dataset.name = plugin.name;
+
+      const contributes = [];
+      const contrib = plugin.contributes || {};
+      if (contrib.skills) {
+        contributes.push(`${contrib.skills} ${t("pluginsLabelSkills")}`);
+      }
+      if (contrib.commands) {
+        contributes.push(`${contrib.commands} ${t("pluginsLabelCommands")}`);
+      }
+      if (contrib.rules) {
+        contributes.push(`${contrib.rules} ${t("pluginsLabelRules")}`);
+      }
+      if (Array.isArray(contrib.mcpServers) && contrib.mcpServers.length) {
+        contributes.push(
+          `${contrib.mcpServers.length} ${t("pluginsLabelMcp")}`
+        );
+      }
+
+      card.innerHTML =
+        `<div class="mcp-server-icon"><span class="material-symbols-outlined" aria-hidden="true">extension</span></div>` +
+        `<div class="mcp-server-main">` +
+        `<div class="mcp-server-title-row">` +
+        `<span class="mcp-server-name"></span>` +
+        `<span class="mcp-badge"></span>` +
+        `<span class="mcp-badge mcp-badge-tools"></span>` +
+        `</div>` +
+        `<p class="mcp-server-meta"></p>` +
+        `<p class="plugin-error" hidden></p>` +
+        `</div>` +
+        `<div class="mcp-server-actions">` +
+        `<label class="mcp-switch" title="${escapeHtml(t("pluginsSection"))}">` +
+        `<input type="checkbox" class="plugin-enable-toggle" data-name="${escapeHtml(
+          plugin.name
+        )}" ${plugin.enabled ? "checked" : ""} />` +
+        `<span class="mcp-switch-track"></span>` +
+        `</label>` +
+        `<button type="button" class="icon-btn plugin-open-btn" data-name="${escapeHtml(
+          plugin.name
+        )}" title="${escapeHtml(
+          t("pluginsOpen")
+        )}" aria-label="${escapeHtml(t("pluginsOpen"))}">` +
+        `<span class="material-symbols-outlined" aria-hidden="true">folder_open</span>` +
+        `</button>` +
+        `<button type="button" class="icon-btn plugin-delete-btn" data-name="${escapeHtml(
+          plugin.name
+        )}" title="${escapeHtml(
+          t("pluginsUninstall")
+        )}" aria-label="${escapeHtml(t("pluginsUninstall"))}">` +
+        `<span class="material-symbols-outlined" aria-hidden="true">delete</span>` +
+        `</button>` +
+        `</div>`;
+
+      card.querySelector(".mcp-server-name").textContent =
+        plugin.displayName || plugin.name;
+      const badges = card.querySelectorAll(".mcp-badge");
+      if (badges[0]) badges[0].textContent = pluginSourceLabel(plugin.source);
+      if (badges[1]) badges[1].textContent = `v${plugin.version || "0.0.0"}`;
+      card.querySelector(".mcp-server-meta").textContent =
+        contributes.join(" · ");
+      const errEl = card.querySelector(".plugin-error");
+      const errors = Array.isArray(plugin.errors) ? plugin.errors : [];
+      if (errors.length) {
+        errEl.hidden = false;
+        errEl.textContent = `${t("pluginsProblems")}: ${errors.join("; ")}`;
+      }
+      list.appendChild(card);
+    }
+  }
+
+  function initPluginsSettings() {
+    const installBtn = document.getElementById("pluginsInstallBtn");
+    const installInput = document.getElementById("pluginsInstallInput");
+    const scopeSelect = document.getElementById("pluginsScopeSelect");
+    const refreshBtn = document.getElementById("pluginsRefreshBtn");
+    const list = document.getElementById("pluginsList");
+
+    const sendInstall = () => {
+      const spec = installInput ? installInput.value.trim() : "";
+      if (!spec) {
+        return;
+      }
+      host.postMessage({
+        type: "pluginsInstall",
+        spec,
+        scope:
+          scopeSelect && scopeSelect.value === "workspace"
+            ? "workspace"
+            : "global",
+      });
+      if (installInput) {
+        installInput.value = "";
+      }
+    };
+    if (installBtn) {
+      installBtn.addEventListener("click", sendInstall);
+    }
+    if (installInput) {
+      installInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          sendInstall();
+        }
+      });
+    }
+    if (refreshBtn) {
+      refreshBtn.addEventListener("click", () => {
+        host.postMessage({ type: "pluginsRefreshList" });
+      });
+    }
+    if (!list) {
+      return;
+    }
+    list.addEventListener("click", (event) => {
+      const openBtn = event.target.closest(".plugin-open-btn");
+      if (openBtn) {
+        const name = openBtn.getAttribute("data-name") || "";
+        const plugin = (pluginsCache.plugins || []).find(
+          (p) => p.name === name
+        );
+        if (plugin && plugin.rootDir) {
+          host.postMessage({
+            type: "pluginsOpenPath",
+            path: plugin.rootDir,
+          });
+        }
+        return;
+      }
+      const deleteBtn = event.target.closest(".plugin-delete-btn");
+      if (deleteBtn) {
+        const name = deleteBtn.getAttribute("data-name") || "";
+        if (name) {
+          host.postMessage({ type: "pluginsUninstall", name });
+        }
+      }
+    });
+    list.addEventListener("change", (event) => {
+      const toggle = event.target.closest(".plugin-enable-toggle");
+      if (toggle) {
+        host.postMessage({
+          type: "pluginsSetEnabled",
+          name: toggle.getAttribute("data-name") || "",
+          enabled: Boolean(toggle.checked),
+        });
+      }
+    });
+  }
+
+  initPluginsSettings();
   function persistSettingsNow() {
     if (settingsHydrating) {
       return;
@@ -13845,6 +14195,7 @@ const CORPORATE_PROVIDER_PRESETS = [
           statusUrl: p.statusUrl || "",
           promptCache: typeof p.promptCache === "boolean" ? p.promptCache : true,
           ...(p.protocol ? { protocol: p.protocol } : {}),
+          ...(p.pluginId ? { pluginId: p.pluginId } : {}),
         }))
       : [];
     if (
@@ -13878,6 +14229,7 @@ const CORPORATE_PROVIDER_PRESETS = [
               ? m.supportsVision
               : guessModelSupportsVision(m.id),
           requestOptions: cloneRequestOptions(m.requestOptions),
+          ...(m.pluginId ? { pluginId: m.pluginId } : {}),
         }))
       : [];
     settingsDefaultModelId = settings.defaultModel || "";
@@ -18276,7 +18628,21 @@ const CORPORATE_PROVIDER_PRESETS = [
           item.step.ttftMs > 0
             ? item.step.ttftMs
             : 0);
-        applyRunDurationToTimeline(runMs, ttft || undefined);
+        // Выходные токены хода — для «62 ток/с» рядом со временем.
+        const runTokens =
+          (typeof item.runOutputTokens === "number" && item.runOutputTokens > 0
+            ? item.runOutputTokens
+            : 0) ||
+          (item.step &&
+          typeof item.step.runOutputTokens === "number" &&
+          item.step.runOutputTokens > 0
+            ? item.step.runOutputTokens
+            : 0);
+        applyRunDurationToTimeline(
+          runMs,
+          ttft || undefined,
+          runTokens || undefined
+        );
       }
     }
     restoreAgentStatus();
@@ -18969,6 +19335,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       runStartedAtByChat.set(key, startedAt);
       lastRunDurationMs = 0;
       lastTtftMs = 0;
+      lastRunOutputTokens = 0;
       lastRunDurationChatId = "";
     }
     if (!startedAt) {
@@ -18976,6 +19343,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       runStartedAtByChat.set(key, startedAt);
       lastRunDurationMs = 0;
       lastTtftMs = 0;
+      lastRunOutputTokens = 0;
       lastRunDurationChatId = "";
     }
     runStartedAt = startedAt;
@@ -22775,6 +23143,13 @@ const CORPORATE_PROVIDER_PRESETS = [
         };
         renderSkillsSettings();
         break;
+      case "pluginsList":
+        pluginsCache = {
+          plugins: Array.isArray(msg.plugins) ? msg.plugins : [],
+          stateFile: String(msg.stateFile || ""),
+        };
+        renderPluginsSettings();
+        break;
       case "slashCommandsList":
         userSlashCommands = Array.isArray(msg.commands) ? msg.commands : [];
         break;
@@ -23090,6 +23465,10 @@ const CORPORATE_PROVIDER_PRESETS = [
                 ...(typeof msg.ttftMs === "number" && msg.ttftMs > 0
                   ? { ttftMs: msg.ttftMs }
                   : {}),
+                ...(typeof msg.runOutputTokens === "number" &&
+                msg.runOutputTokens > 0
+                  ? { runOutputTokens: msg.runOutputTokens }
+                  : {}),
                 ...(typeof msg.durationMs === "number" && msg.durationMs >= 0
                   ? { durationMs: msg.durationMs }
                   : {}),
@@ -23305,6 +23684,12 @@ const CORPORATE_PROVIDER_PRESETS = [
           if (typeof msg.ttftMs === "number" && msg.ttftMs > 0) {
             lastTtftMs = msg.ttftMs;
           }
+          if (
+            typeof msg.runOutputTokens === "number" &&
+            msg.runOutputTokens > 0
+          ) {
+            lastRunOutputTokens = msg.runOutputTokens;
+          }
           // Update the cached assistant message.
           for (let i = uiMessagesCache.length - 1; i >= 0; i -= 1) {
             if (uiMessagesCache[i]?.role === "assistant") {
@@ -23314,13 +23699,21 @@ const CORPORATE_PROVIDER_PRESETS = [
                 ...(typeof msg.ttftMs === "number" && msg.ttftMs > 0
                   ? { ttftMs: msg.ttftMs }
                   : {}),
+                ...(typeof msg.runOutputTokens === "number" &&
+                msg.runOutputTokens > 0
+                  ? { runOutputTokens: msg.runOutputTokens }
+                  : {}),
               };
               break;
             }
           }
           // Paint «выполнено · … · 18,6 с» on the timeline even when the
           // step-level stamp never landed (or arrived before the DOM group).
-          applyRunDurationToTimeline(msg.runDurationMs, msg.ttftMs);
+          applyRunDurationToTimeline(
+            msg.runDurationMs,
+            msg.ttftMs,
+            msg.runOutputTokens
+          );
           paintLatestAssistantMeta();
           // Terminal message right before `idle` — arm the drain fallback in
           // case the idle message is lost on the webview bridge.

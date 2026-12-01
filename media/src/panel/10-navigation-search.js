@@ -17,6 +17,7 @@
       "commit",
       "mcp",
       "skills",
+      "plugins",
       "agent",
       "advanced",
     ];
@@ -54,6 +55,10 @@
     if (cat === "skills") {
       renderSkillsSettings();
       host.postMessage({ type: "skillsRefreshList" });
+    }
+    if (cat === "plugins") {
+      renderPluginsSettings();
+      host.postMessage({ type: "pluginsRefreshList" });
     }
     if (settingsBody) {
       settingsBody.scrollTop = 0;

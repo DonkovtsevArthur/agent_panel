@@ -218,6 +218,13 @@
         };
         renderSkillsSettings();
         break;
+      case "pluginsList":
+        pluginsCache = {
+          plugins: Array.isArray(msg.plugins) ? msg.plugins : [],
+          stateFile: String(msg.stateFile || ""),
+        };
+        renderPluginsSettings();
+        break;
       case "slashCommandsList":
         userSlashCommands = Array.isArray(msg.commands) ? msg.commands : [];
         break;
@@ -533,6 +540,10 @@
                 ...(typeof msg.ttftMs === "number" && msg.ttftMs > 0
                   ? { ttftMs: msg.ttftMs }
                   : {}),
+                ...(typeof msg.runOutputTokens === "number" &&
+                msg.runOutputTokens > 0
+                  ? { runOutputTokens: msg.runOutputTokens }
+                  : {}),
                 ...(typeof msg.durationMs === "number" && msg.durationMs >= 0
                   ? { durationMs: msg.durationMs }
                   : {}),
@@ -748,6 +759,12 @@
           if (typeof msg.ttftMs === "number" && msg.ttftMs > 0) {
             lastTtftMs = msg.ttftMs;
           }
+          if (
+            typeof msg.runOutputTokens === "number" &&
+            msg.runOutputTokens > 0
+          ) {
+            lastRunOutputTokens = msg.runOutputTokens;
+          }
           // Update the cached assistant message.
           for (let i = uiMessagesCache.length - 1; i >= 0; i -= 1) {
             if (uiMessagesCache[i]?.role === "assistant") {
@@ -757,13 +774,21 @@
                 ...(typeof msg.ttftMs === "number" && msg.ttftMs > 0
                   ? { ttftMs: msg.ttftMs }
                   : {}),
+                ...(typeof msg.runOutputTokens === "number" &&
+                msg.runOutputTokens > 0
+                  ? { runOutputTokens: msg.runOutputTokens }
+                  : {}),
               };
               break;
             }
           }
           // Paint «выполнено · … · 18,6 с» on the timeline even when the
           // step-level stamp never landed (or arrived before the DOM group).
-          applyRunDurationToTimeline(msg.runDurationMs, msg.ttftMs);
+          applyRunDurationToTimeline(
+            msg.runDurationMs,
+            msg.ttftMs,
+            msg.runOutputTokens
+          );
           paintLatestAssistantMeta();
           // Terminal message right before `idle` — arm the drain fallback in
           // case the idle message is lost on the webview bridge.

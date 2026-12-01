@@ -43,6 +43,7 @@ import {
 import { HarborHeadless } from "./vscodeHeadlessStub";
 import { applyHarborTlsPolicy } from "./tlsPolicy";
 import { initMcpManager } from "./mcpBundle";
+import { warmUpAgentRuntime } from "./runtimeWarmup";
 import { composeCommitMessageText } from "./commitMessage";
 import type * as vscode from "vscode";
 import {
@@ -234,6 +235,9 @@ function main(): void {
   void mcp.refreshSecretFlags().then(() => {
     void mcp.tryQuietReconnect();
   });
+  // One-time startup costs (MCP connects, runtime import) while the user
+  // types — same warm-up the VS Code activation does.
+  warmUpAgentRuntime();
 
   const ports: HarborHostPorts = {
     secrets: createMemorySecrets(),

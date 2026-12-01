@@ -2,7 +2,7 @@
   "name": "vscode-agent-panel",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "2.9.141",
+  "version": "2.9.152",
   "publisher": "DonkovtsevArthur",
   "license": "MIT",
   "repository": {
@@ -29,7 +29,18 @@
     "onStartupFinished"
   ],
   "main": "./out/extension.js",
+  "capabilities": {
+    "agentsWindow": {
+      "supported": true
+    }
+  },
   "contributes": {
+    "languageModelChatProviders": [
+      {
+        "vendor": "harbor-agents",
+        "displayName": "%languageModelChatProviders.harbor.displayName%"
+      }
+    ],
     "viewsContainers": {
       "activitybar": [
         {
@@ -566,6 +577,11 @@
           "type": "boolean",
           "default": true,
           "description": "%config.tools.autoApprove.description%"
+        },
+        "agentPanel.tools.onDemand": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.tools.onDemand.description%"
         },
         "agentPanel.db.schemaGlobs": {
           "type": "array",

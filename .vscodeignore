@@ -36,7 +36,11 @@ docs/**
 vendor/**
 packages/**
 jetbrains/**
+jetbrains-opencode/**
 figma/**
 .tmp-harbor-qa/**
 .claude/**
 .delta/**
+
+# Отдельный VS Code-плагин OpenCode Deploy — свой package.json и vsix
+vscode-opencode-deploy/**

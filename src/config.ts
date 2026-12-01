@@ -29,6 +29,12 @@ import {
   isGennadiyProvider,
   resolveGennadiyApiKey,
 } from "./gennadiyAuth";
+import {
+  listHarborPlugins,
+  mergePluginContributions,
+  pluginModels,
+  pluginProviders,
+} from "./plugins/loader";
 
 export type { AgentModeDef } from "./modes";
 export { mergeModes, resolveMode } from "./modes";
@@ -89,30 +95,21 @@ export interface AgentProvider {
    * - `"anthropic"` — Anthropic Messages API (`/v1/messages`).
    */
   protocol?: "openai-compatible" | "anthropic";
+  /** Set for providers contributed by an enabled Harbor plugin (read-only in Settings; managed in Settings -> Plugins). */
+  pluginId?: string;
 }
 
 /**
- * Heuristic for the Settings "smart default": flip the per-provider promptCache
- * checkbox on by default when the baseUrl is one of the upstreams known to
- * accept Anthropic-style `cache_control` on OpenAI-format bodies.
- * Intentionally conservative — misses are fine (the user can still toggle on),
- * false positives would 400 every request on that provider.
+ * Prompt cache is ON by default: `agentPanel.promptCache.enabled` defaults to
+ * true and a new provider follows it. This helper only names the hosts that
+ * must opt out — strict OpenAI rejects `cache_control` markers with 400, so its
+ * endpoints (and only they) start with the checkbox off. Everything else
+ * (LiteLLM, OpenRouter, corporate gateways, Anthropic-compatible endpoints)
+ * accepts the markers and benefits from them: cached prompt prefixes are
+ * several times cheaper and replies start faster.
  */
 export function baseUrlSuggestsPromptCache(baseUrl: string): boolean {
-  const url = String(baseUrl || "").toLowerCase();
-  if (!url) {
-    return false;
-  }
-  if (/api\.openai\.com/.test(url)) {
-    return false;
-  }
-  return (
-    /litellm/.test(url) ||
-    /openrouter\.ai/.test(url) ||
-    /anthropic\.com/.test(url) ||
-    /claude\.ai/.test(url) ||
-    /aihubmix|sapaicore|vertex|ai-sdk/.test(url)
-  );
+  return !/api\.openai\.com/i.test(String(baseUrl || ""));
 }
 
 export interface AgentModel {
@@ -126,6 +123,8 @@ export interface AgentModel {
   apiModelId?: string;
   /** id провайдера из agentPanel.providers */
   providerId?: string;
+  /** Set for models contributed by an enabled Harbor plugin (read-only in Settings; managed in Settings -> Plugins). */
+  pluginId?: string;
   /** Размер контекстного окна модели в токенах (max input) */
   contextWindow?: number;
   /** Лимит выходных токенов модели */
@@ -310,6 +309,12 @@ export interface AgentPanelConfig {
   tools: {
     autoApprove: boolean;
     approvals: ToolApprovalsConfig;
+    /**
+     * Tool loadout on demand (`agentPanel.tools.onDemand`, default on): the
+     * situational tool tail stays off until the model turns it on via
+     * `tools_activate` (src/toolLoadout.ts).
+     */
+    onDemand: boolean;
   };
   /**
    * `@db` mention: workspace globs for DB schema files (Prisma schema, SQL
@@ -394,6 +399,57 @@ export interface AgentPanelConfig {
 
 function normalizeBaseUrl(raw: string): string {
   return String(raw || "").trim().replace(/\/$/, "");
+}
+
+/**
+ * Workspace root for Harbor plugin discovery — same rule as the MCP manager:
+ * first workspace folder, falling back to the process cwd (headless host).
+ */
+function pluginsCwd(): string {
+  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd();
+}
+
+/** Providers contributed by enabled plugins, as `AgentProvider` rows. */
+function pluginProviderRows(cwd: string): AgentProvider[] {
+  return pluginProviders(cwd).map((row) => {
+    const provider: AgentProvider = {
+      id: row.id,
+      baseUrl: row.baseUrl,
+      pluginId: row.pluginId,
+    };
+    if (row.name) provider.name = row.name;
+    if (row.statusUrl) provider.statusUrl = row.statusUrl;
+    if (typeof row.promptCache === "boolean") {
+      provider.promptCache = row.promptCache;
+    }
+    if (row.protocol) provider.protocol = row.protocol;
+    // Secrets stay out of the manifest: apiKeyEnv wins over an inline apiKey.
+    const apiKey =
+      (row.apiKeyEnv ? process.env[row.apiKeyEnv] : undefined) || row.apiKey;
+    if (apiKey) provider.apiKey = apiKey;
+    return provider;
+  });
+}
+
+/** Models contributed by enabled plugins, as `AgentModel` rows. */
+function pluginModelRows(cwd: string): AgentModel[] {
+  return pluginModels(cwd).map((row) => {
+    const model: AgentModel = {
+      id: row.id,
+      providerId: row.providerId,
+      pluginId: row.pluginId,
+    };
+    if (row.label) model.label = row.label;
+    if (row.apiModelId) model.apiModelId = row.apiModelId;
+    if (row.contextWindow) model.contextWindow = row.contextWindow;
+    if (row.maxOutputTokens) model.maxOutputTokens = row.maxOutputTokens;
+    if (typeof row.enabled === "boolean") model.enabled = row.enabled;
+    if (typeof row.favorite === "boolean") model.favorite = row.favorite;
+    if (typeof row.supportsVision === "boolean") {
+      model.supportsVision = row.supportsVision;
+    }
+    return model;
+  });
 }
 
 function readProviders(cfg: vscode.WorkspaceConfiguration): AgentProvider[] {
@@ -734,13 +790,22 @@ export function getConfig(): AgentPanelConfig {
       : cfg.get<"auto" | "en" | "ru">("language") === "en"
         ? "en"
         : "auto";
-  const providers = ensureProviders(
+  const userProviders = ensureProviders(
     readProviders(cfg),
     legacyBaseUrl,
     legacyApiKey,
     language
   );
-  const models = assignMissingProviderIds(readModels(cfg), providers);
+  // Plugin providers merge after the legacy fallback: user rows (and the
+  // legacy baseUrl/apiKey provider) always shadow plugin defaults by id.
+  const providers = mergePluginContributions(
+    userProviders,
+    pluginProviderRows(pluginsCwd())
+  );
+  const models = assignMissingProviderIds(
+    mergePluginContributions(readModels(cfg), pluginModelRows(pluginsCwd())),
+    providers
+  );
   const modes = parseCustomModes(cfg.get<unknown>("modes"));
   const primary = primaryProvider(providers);
   const defaultContextWindowRaw = cfg.get<number>("defaultContextWindow");
@@ -822,6 +887,7 @@ export function getConfig(): AgentPanelConfig {
       return {
         autoApprove: cfg.get<boolean>("tools.autoApprove") !== false,
         approvals,
+        onDemand: cfg.get<boolean>("tools.onDemand") !== false,
       };
     })(),
     db: {
@@ -1084,7 +1150,26 @@ function enabledModelsSettingsKey(
     cfg.get<unknown>("providers"),
     cfg.get<unknown>("baseUrl"),
     cfg.get<unknown>("apiKey"),
+    // Plugin installs/toggles do not touch settings — include the plugin
+    // state so a new contributed provider/model invalidates this cache
+    // (listHarborPlugins is itself cached with a short TTL).
+    pluginContributionsStateKey(),
   ]);
+}
+
+function pluginContributionsStateKey(): string {
+  try {
+    return JSON.stringify(
+      listHarborPlugins(pluginsCwd()).map((p) => [
+        p.name,
+        p.version,
+        p.enabled,
+        p.errors.length,
+      ])
+    );
+  } catch {
+    return "";
+  }
 }
 
 /**

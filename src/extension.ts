@@ -23,6 +23,8 @@ import {
   registerGennadiyRefreshHooks,
   startGennadiyTokenKeepAlive,
 } from "./gennadiyAuthLogin";
+import { warmUpAgentRuntime } from "./runtimeWarmup";
+import { registerHarborLanguageModelProvider } from "./lmProvider";
 
 export function activate(context: vscode.ExtensionContext): void {
   applyFigmaTlsCaFromSettings();
@@ -46,6 +48,9 @@ export function activate(context: vscode.ExtensionContext): void {
     /* ignore seed failures — skills remain optional */
   }
   registerFigmaHostAutoStart(context);
+  // Harbor providers/models → VS Code language model picker (chat + agent
+  // sessions can use Harbor gateways as BYOK-style models).
+  context.subscriptions.push(registerHarborLanguageModelProvider());
   const mcpManager = initMcpManager(context);
 
   // Create the HarborCore facade — session persistence, settings, workspace,
@@ -190,6 +195,10 @@ export function activate(context: vscode.ExtensionContext): void {
   void mcpManager.refreshSecretFlags().then(() => {
     void mcpManager.tryQuietReconnect();
   });
+  // Pay the one-time startup costs (MCP connects, runtime import/creation)
+  // now, while the user is still typing — the first turn of the window stays
+  // fast.
+  warmUpAgentRuntime();
 }
 
 export function deactivate(): void {}
