@@ -33,7 +33,7 @@ const {
 const {
   harborToolApprovalGroup,
   isToolAutoApproved,
-  harborClineToolPolicies,
+  harborToolPolicies,
 } = require("../out/toolApproval.js");
 
 const root = path.join(__dirname, "..");
@@ -86,7 +86,7 @@ test("subagents: spawn_agent uses the subagents approval group", () => {
   // explicit override wins over master
   withSettings({ "tools.approvals": { subagents: false } }, () => {
     assert.equal(isToolAutoApproved("spawn_agent"), false);
-    assert.deepEqual(harborClineToolPolicies().spawn_agent, {
+    assert.deepEqual(harborToolPolicies().spawn_agent, {
       enabled: true,
       autoApprove: false,
     });
@@ -100,22 +100,17 @@ test("subagents: spawn_agent uses the subagents approval group", () => {
   );
 });
 
-test("subagents: clineRuntime wires the setting into Cline config", () => {
-  const js = read("out/clineRuntime.js");
-  assert.match(js, /enableSpawnAgent\s*=\s*config\.subagents\.enabled\s*!==\s*false/);
-  assert.match(js, /enableSpawnAgent,\s*\n?\s*enableAgentTeams:/);
-  assert.match(js, /harborSubagentsRulesForLanguage\)?\s*\(/);
-  assert.match(js, /appendSubagentsRuntimeNudge\)?\s*\(/);
+test("subagents: the Pi runner wires the setting into the turn", () => {
+  const src = read("src/runtime/piTurnRunner.ts");
+  assert.match(src, /enableSpawnAgent\s*=\s*config\.subagents\?\.enabled\s*!==\s*false/);
+  assert.match(src, /enableSpawnAgent\s*\?\s*harborSubagentsRulesForLanguage\(lang\)/);
+  const prompt = read("src/piTurnPrompt.ts");
+  assert.match(prompt, /appendSubagentsRuntimeNudge\(/);
 });
 
-test("subagents: bundled Cline ships spawn_agent with Harbor extraTools patch", () => {
-  const bundle = read("out/clineBundle.js");
-  assert.match(bundle, /["']spawn_agent["']/);
-  assert.match(bundle, /onSubAgentEvent/);
-  // Harbor patch: children get host extraTools (MCP, Figma) concatenated.
-  assert.match(
-    bundle,
-    /Array\.isArray\(\w+\.extraTools\)\s*\?\s*\w+\.extraTools\s*:\s*\[\]/,
-    "spawn-tool extraTools patch missing — rebuild after vendor/cline update?"
-  );
+test("subagents: the Pi runner registers spawn_agent with a one-level cap", () => {
+  const src = read("src/runtime/piTurnRunner.ts");
+  assert.match(src, /TOOL_SPAWN_AGENT\s*=\s*["']spawn_agent["']/);
+  // One level deep: a child session never spawns grandchildren.
+  assert.match(src, /spawnDepth === 0 && config\.subagents\?\.enabled !== false/);
 });

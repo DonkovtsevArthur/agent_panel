@@ -1,5 +1,5 @@
 /**
- * Cline `beforeModel` extension that hands the real model request (system
+ * `beforeModel` extension that hands the real model request (system
  * prompt, tool definitions, messages) to the current Harbor turn, so the
  * «Context» popover measures what is actually sent (contextBreakdown.ts).
  * Read-only: never changes the request. Spawned sub-agents are skipped —
@@ -25,6 +25,71 @@ export function withContextBreakdownSink<T>(
   fn: () => Promise<T>
 ): Promise<T> {
   return sinkScope.run(sink, fn);
+}
+
+/**
+ * Push a request captured by a runtime extension (Pi's `context` handler)
+ * into the current turn's sink. No-op outside a turn — diagnostics only,
+ * never breaks the model call.
+ */
+export function pushCapturedContextRequest(
+  request: CapturedModelRequest
+): void {
+  const sink = sinkScope.get();
+  if (!sink) {
+    return;
+  }
+  try {
+    sink(request);
+  } catch {
+    /* diagnostics only */
+  }
+}
+
+/**
+ * Pi inline extension (registered in the session's `extensionFactories`):
+ * hands the real request of every root LLM call — system prompt, declared
+ * tool schemas, transcript — to the current turn's sink, so the «Context»
+ * popover measures what is actually sent. Read-only: never changes the
+ * request. Registered for root sessions only — a spawned child's request is
+ * not this chat's context window (the legacy `parentAgentId` guard).
+ */
+export function createPiContextBreakdownInlineExtension(): {
+  name: string;
+  hidden: boolean;
+  replaceable: boolean;
+  factory: (pi: any) => void;
+} {
+  return {
+    name: HARBOR_CONTEXT_BREAKDOWN_EXTENSION_NAME,
+    hidden: true,
+    replaceable: true,
+    factory: (pi: any) => {
+      pi.on("context_with_system", (event: any, ctx: any) => {
+        try {
+          const active = new Set<string>(pi.getActiveTools?.() ?? []);
+          const tools = (pi.getAllTools?.() ?? [])
+            .filter((tool: any) => active.has(String(tool?.name ?? "")))
+            .map((tool: any) => ({
+              name: String(tool?.name ?? ""),
+              description: tool?.description,
+              inputSchema: tool?.parameters,
+            }));
+          const messages = (Array.isArray(event?.messages)
+            ? event.messages
+            : []
+          ).filter((message: any) => message?.role !== "system");
+          pushCapturedContextRequest({
+            systemPrompt: String(ctx?.getSystemPrompt?.() ?? ""),
+            tools,
+            messages,
+          });
+        } catch {
+          // Diagnostics only — never break the model call.
+        }
+      });
+    },
+  };
 }
 
 type BeforeModelContext = {
@@ -73,7 +138,7 @@ export function createHarborContextBreakdownExtension(): {
   };
 }
 
-/** Merge the extension into a Cline session `extensions` array (idempotent). */
+/** Merge the extension into a session `extensions` array (idempotent). */
 export function withHarborContextBreakdownExtension(prior: unknown): unknown[] {
   const list = Array.isArray(prior) ? [...prior] : [];
   const filtered = list.filter(

@@ -9,7 +9,7 @@ description: Batch tool calls and multi-step edits in Harbor Figma plugin. Load 
 
 - Each tool call = one Figma plugin RPC. 20 separate calls = 20 roundtrips.
 - Figma groups `figma.commitUndo()` per batch — one Undo step undoes the whole batch.
-- Canvas tools support **up to 8 parallel** Cline tool calls per turn.
+- Canvas tools support **up to 8 parallel** agent tool calls per turn.
 
 ## Three batching mechanisms
 
@@ -61,7 +61,7 @@ Best for: common layout operations.
 
 ## Parallel tool calls
 
-Cline sends up to **8 tool calls simultaneously**. Structure work so independent edits run in parallel:
+The agent sends up to **8 tool calls simultaneously**. Structure work so independent edits run in parallel:
 
 ```
 Turn: "Make all cards 320px wide and change title color to blue"

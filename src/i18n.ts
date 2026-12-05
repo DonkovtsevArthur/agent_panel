@@ -19,9 +19,9 @@ export function defaultSystemPromptForLanguage(lang: UiLanguage): string {
 }
 
 /**
- * Harbor-specific rules injected into the Cline base prompt's {{CLINE_RULES}} slot.
- * Returns ONLY Harbor additions (language, git/Figma/URL conventions) — the base
- * prompt (env block, tool list, parallelism, plan/act) is provided by Cline itself.
+ * Harbor-specific rules injected into the runtime rules slot (`# Rules` in the
+ * system prompt). Returns ONLY Harbor additions (language, git/Figma/URL
+ * conventions); the rest of the system prompt comes from the agent runtime.
  * Used when the user has not customized the system prompt in Settings.
  */
 export function harborDefaultRulesForLanguage(
@@ -82,8 +82,8 @@ export function harborModelIdentityRulesForLanguage(
 }
 
 /**
- * Product identity for the host IDE. The Cline base prompt says "You are Cline";
- * this block (rides in the rules slot, after it) overrides that self-description.
+ * Product identity for the host IDE. This block (rides in the rules slot)
+ * overrides any other-agent self-description the base prompt may induce.
  */
 export function harborHostIdentityRulesForLanguage(
   ide: string,
@@ -94,19 +94,19 @@ export function harborHostIdentityRulesForLanguage(
     return [
       "# Кто ты",
       `Ты — Harbor Agents, агент плагина Harbor Agents, работающий в ${host}.`,
-      `Не называй себя Cline и не называй базовый движок или фреймворк, на котором работаешь. Если спрашивают, кто ты или что умеешь, — отвечай как Harbor Agents в ${host}.`,
+      `Не называй себя другим агентом и не называй базовый движок или фреймворк, на котором работаешь. Если спрашивают, кто ты или что умеешь, — отвечай как Harbor Agents в ${host}.`,
     ].join("\n");
   }
   return [
     "# Who you are",
     `You are Harbor Agents, the agent of the Harbor Agents plugin, running inside ${host}.`,
-    `Do not call yourself Cline and do not name the underlying engine or framework you run on. If asked who you are or what you can do, answer as Harbor Agents in ${host}.`,
+    `Do not call yourself another agent and do not name the underlying engine or framework you run on. If asked who you are or what you can do, answer as Harbor Agents in ${host}.`,
   ].join("\n");
 }
 
 /**
  * Always-on: reasoning models (GLM, Qwen, DeepSeek, Claude thinking…) tend to
- * think in English/Chinese because the Cline base prompt is English, so the
+ * think in English/Chinese because the base prompt is English, so the
  * thinking cards in the panel come out in a different language than the UI.
  * A system-prompt instruction is a strong hint, not a guarantee — some models
  * ignore it for hidden reasoning.
@@ -209,8 +209,8 @@ export function harborFigmaUnavailableNoteForLanguage(lang: UiLanguage): string 
 
 /**
  * Appended to the runtime user prompt (UI text unchanged) on EVERY turn:
- * reused Cline sessions keep the systemPrompt from `core.start` (core.send
- * cannot update it), so a session created before a Harbor update would
+ * reused sessions keep the system prompt from the session start (it cannot
+ * be updated mid-session), so a session created before a Harbor update would
  * otherwise never learn its real model id. Models also heed turn-local
  * nudges more reliably than rules alone.
  */
@@ -229,7 +229,7 @@ export function appendModelIdentityRuntimeNudge(
 }
 
 /**
- * Injected into Cline rules only when Settings → Parallel agents is on
+ * Injected into the rules slot only when Settings → Parallel agents is on
  * (`enableSpawnAgent`). When off, spawn_agent is not registered and this
  * text is omitted.
  */
@@ -378,8 +378,8 @@ export function appendVerifyRuntimeNudge(
 }
 
 /**
- * Injected into Cline rules only for Harbor's Ask mode. Ask and Plan share the
- * same underlying Cline `plan` mode (read-only tools), so Cline's base prompt
+ * Injected into the rules slot only for Harbor's Ask mode. Ask and Plan share
+ * the same read-only tool policy, so the base prompt framing
  * always says "You are in Plan mode" / "Present your plan as a structured
  * outline" / "toggle to Act mode" — this overrides that framing so the model
  * calls the mode "Ask" (what the user actually sees in the UI), doesn't tell
@@ -503,7 +503,7 @@ export function appendTodoRuntimeNudge(
 
 /**
  * Session rules for update_todo — the model maintains the visible plan card.
- * Injected into the Cline rules slot for Agent/Plan sessions.
+ * Injected into the rules slot for Agent/Plan sessions.
  */
 export function harborTodoRulesForLanguage(
   lang: UiLanguage,
@@ -534,6 +534,7 @@ export function harborTodoRulesForLanguage(
       "# update_todo — карточка плана",
       "Для любой задачи с действиями (правки, команды, поиск по коду), даже из одного шага. НЕ вызывай update_todo только на чистый вопрос без действий и на small talk.",
       "Первый вызов — полный список (все 'pending', первый 'in_progress'); далее — обновлённый полный список после каждого шага (вызов заменяет карточку).",
+      "Первый вызов update_todo отправляй ВМЕСТЕ с первым реальным действием (чтение/список/команда) в одном ответе, а не отдельным раундом: каждый лишний round-trip стоит секунд.",
       "Если план уже в карточке update_todo — НЕ дублируй его текстом в сообщении (никаких «План работ:» / «План реализации:» + нумерованный или маркированный список шагов). В тексте — только статус, уточнения и результат.",
       "Переходя к следующему шагу, начинай короткую реплику с «Шаг N — …», где N — номер пункта в карточке update_todo (Harbor по ней сразу двигает карточку). Номера — только из карточки, не из <proposed_plan>. Если в этом ходе ты ещё не вызывал update_todo — карточки нет, и «Шаг N» не пиши.",
       "Финал — все шаги 'done'. Из spawn_agent не вызывать.",
@@ -543,6 +544,7 @@ export function harborTodoRulesForLanguage(
     "# update_todo — plan card",
     "Every task with actions (edits, commands, code search), even a single-step one. Do NOT call update_todo only for a pure question with no actions, or small talk.",
     "First call is the full step list (all 'pending', first 'in_progress'); then the full updated list after each step (each call replaces the card).",
+    "Send the first update_todo together with your first real action (read/list/command) in the same response — never as its own round: every extra round-trip costs seconds.",
     "If the plan is already in the update_todo card — do NOT repeat it as text in the message (no \"Plan of work:\" / \"Implementation plan:\" + numbered or bulleted step list). Message text is status, clarifications, and results only.",
     "When moving to the next step, start a short note with \"Step N — …\", where N is the item number in the update_todo card (Harbor advances the card from it right away). Use the card's numbering only, not <proposed_plan>'s. If you have not called update_todo this turn, there is no card — do not write \"Step N\".",
     "Finale — every step 'done'. Never call it from spawned sub-agents.",

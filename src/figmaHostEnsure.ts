@@ -1,8 +1,8 @@
 /**
- * Ensure the Figma Cline sidecar host is running (background, non-blocking).
- * Spawns `scripts/figma-host-ensure.js` as a detached child so the extension
- * activation is not delayed. The script itself is idempotent — it checks
- * health first and only starts/restarts when needed.
+ * Ensure the Figma sidecar host (Pi turns) is running (background,
+ * non-blocking). Spawns `scripts/figma-host-ensure.js` as a detached child so
+ * the extension activation is not delayed. The script itself is idempotent —
+ * it checks health first and only starts/restarts when needed.
  *
  * Opt-in via `agentPanel.figma.hostAutoStart`: the host only serves the
  * Harbor Figma plugin, so it should not run for every VS Code user.

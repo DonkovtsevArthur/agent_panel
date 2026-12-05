@@ -45,6 +45,7 @@
   "config.models.reasoningEffort.description": "Уровень reasoning по умолчанию для thinking-моделей (low, medium, high, xhigh). Пусто — из возможностей модели.",
   "config.defaultModel.description": "Модель по умолчанию (должна совпадать с id из agentPanel.models)",
   "config.defaultContextWindow.description": "Контекстное окно по умолчанию (токены), если у модели не задан contextWindow",
+  "config.maxTokens.description": "Максимум output-токенов на один запрос модели (0 — лимит самой модели)",
   "config.systemPrompt.description": "Системный промпт агента",
   "config.modes.description": "Пользовательские режимы composer (Агент/План/Спросить встроены). Каждый: { id, label, description?, tools: \"agent\"|\"readonly\", prompt?, enabled? }",
   "config.visionRouting.preferredModelIds.description": "Предпочитаемые vision-модели, если выбранная модель чата не видит картинки или слаба в vision (flash/mini), и для скриншотов Figma. Берётся первая включённая.",

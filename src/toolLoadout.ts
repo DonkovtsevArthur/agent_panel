@@ -11,8 +11,8 @@
  *   catalog of the optional tools (name — one line), so the model knows what it
  *   can turn on. Activation is sticky for the session, so after the one-time
  *   activation the request (and the prompt cache prefix) stays stable.
- * - Cline: declarations are narrowed per request by the `harbor.tool-loadout`
- *   `beforeModel` extension (`src/toolLoadoutExtension.ts`); the registered
+ * - Host request rewrite: declarations are narrowed per request by the
+ *   `harbor.tool-loadout` `beforeModel` extension (`src/toolLoadoutExtension.ts`); the registered
  *   tool set never changes, so the session is not recreated and approvals keep
  *   running on the real tool names.
  * - Pi: `session.setActiveToolsByName()` toggles the active set
@@ -24,7 +24,8 @@
 /** The meta tool the model uses to turn optional tools on. */
 export const TOOL_ACTIVATE_TOOL = "tools_activate";
 
-export type LoadoutRuntime = "cline" | "pi";
+/** Which optional-tools table a loadout state uses: `harbor` (legacy host tool set) or `pi`. */
+export type LoadoutRuntime = "harbor" | "pi";
 
 export interface LoadoutToolInfo {
   name: string;
@@ -40,13 +41,13 @@ export interface LoadoutToolInfo {
 }
 
 /**
- * Cline tools hidden until `tools_activate` turns them on. Hot path
+ * Optional host tools hidden until `tools_activate` turns them on. Hot path
  * (`read_files`, `search_codebase`, `run_commands`, `editor`, `apply_patch`),
  * UX tools (`ask_question`, `submit_and_exit`, `skills`) and the finish
  * protocol (`update_todo`, `verify_edits`) stay core — only the situational
  * tail is opt-in.
  */
-export const CLINE_OPTIONAL_TOOLS: readonly LoadoutToolInfo[] = [
+export const HARBOR_OPTIONAL_TOOLS: readonly LoadoutToolInfo[] = [
   {
     name: "fetch_web_content",
     description: "fetch a public web page as markdown",
@@ -144,7 +145,7 @@ export function optionalToolsFor(
   runtime: LoadoutRuntime,
   platform: string = process.platform
 ): LoadoutToolInfo[] {
-  const table = runtime === "pi" ? PI_OPTIONAL_TOOLS : CLINE_OPTIONAL_TOOLS;
+  const table = runtime === "pi" ? PI_OPTIONAL_TOOLS : HARBOR_OPTIONAL_TOOLS;
   return table.filter((tool) => tool.name !== "powershell" || platform === "win32");
 }
 
@@ -189,7 +190,7 @@ const WRITE_TOOL_NAMES = new Set([
   "write",
   "bash",
   "powershell",
-  // Cline built-ins and host tools.
+  // Legacy host tool names (kept so isWriteToolName stays safe for old cards).
   "editor",
   "apply_patch",
   "rename_symbol",
@@ -364,7 +365,7 @@ export function describeLoadoutCatalog(state: ToolLoadoutState): string {
 }
 
 /**
- * Cline request rewrite: hide optional tools that are not activated and give
+ * Request rewrite: hide optional tools that are not activated and give
  * `tools_activate` its catalog description. The registered set never changes —
  * only the declarations of this request do.
  */

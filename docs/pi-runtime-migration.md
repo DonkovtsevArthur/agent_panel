@@ -1,10 +1,16 @@
 # Миграция ядра Harbor с Cline на Pi — план
 
-Статус: **Pi — ядро по умолчанию в сборке** (`agentPanel.runtime` default `pi`: VS Code и WebStorm-сайдкар);
-если чанк Pi недоступен, ход молча падает на Cline (`PiRuntimeUnavailableError` → `runClineAgentTurn`).
-Этапы 0–5 реализованы (см. §13: guardrails, MCP-запись, ретенция живых сессий, компакция, checkpoints и sub-agents на Pi); этап 6 (WebStorm / Figma / выпиливание форка) впереди. Документ описывает этапы, объём,
-гейты и критерии отката для замены runtime-ядра Harbor Agents (`@cline/sdk` 0.0.75 + форк
-`vendor/cline`) на Pi (`@earendil-works/pi-coding-agent`). Результаты этапа 0 — в [pi-runtime-spike.md](pi-runtime-spike.md).
+Статус: **этап 6 закрыт — Pi единственное ядро.** Переключателя `agentPanel.runtime` больше нет: настройка
+удалена из `package.json`, `src/config.ts`, webview и `media/panel.shell.html`; stale-значение
+`runtime: "cline"` в пользовательских settings игнорируется. При недоступном Pi-чанке `runAgentTurn` кидает
+`PiUnavailableError` с диагностикой («npm run compile, шаг bundle-pi») — тихого отката на Cline нет, откат
+только через git-тег / release. Cline-рантайм удалён (`src/clineRuntime.ts`, `src/clineMcpTools.ts`,
+`src/figmaClineTurn.ts` → `src/figmaPiTurn.ts`); артефакты форка (`vendor/cline`, `@cline/sdk`,
+`out/clineBundle.js`) уходят волной 2 того же этапа.
+Этапы 0–6 реализованы (см. §13: guardrails, MCP-запись, ретенция живых сессий, компакция, checkpoints и
+sub-agents на Pi). Документ — исторический план замены runtime-ядра Harbor Agents (`@cline/sdk` 0.0.75 +
+форк `vendor/cline`) на Pi (`@earendil-works/pi-coding-agent`); актуальное состояние — `docs/architecture.md`
+и `AGENTS.md`. Результаты этапа 0 — в [pi-runtime-spike.md](pi-runtime-spike.md).
 
 Источники: [docs.pi.dev](https://docs.pi.dev/latest) (SDK, sessions, compaction, MCP, skills, extensions,
 custom providers, RPC, security), `npm view @earendil-works/pi-coding-agent` (1.5.2, MIT, 24 МБ unpacked),
@@ -103,8 +109,8 @@ export interface AgentRuntime {
 }
 ```
 
-Настройка `agentPanel.runtime`: `"cline" | "pi"`, по умолчанию `"cline"` до прохождения гейтов этапа 5.
-Оба адаптера живут в одной сборке, пока не закрыт этап 6 — это же и есть механизм отката.
+Настройка `agentPanel.runtime` (`"cline" | "pi"`) была механизмом отката до этапа 6; сейчас её нет —
+ядро одно (Pi), см. §7. До закрытия этапа 6 оба адаптера жили в одной сборке — это и был откат флагом.
 
 ## 5. Этапы
 
@@ -178,6 +184,12 @@ export interface AgentRuntime {
   prompt cache (результат этапа 0).
 
 ### Этап 6 — WebStorm, Figma, упаковка, выпиливание форка (5–8 дней)
+✅ **Статус: этап выполнен (закрыт).** JetBrains-сайдкар и Figma-хост бегут на Pi (`src/figmaPiTurn.ts` →
+`out/figmaSidecar.js`), дефолт переключён, `agentPanel.runtime` и Cline-адаптер (`src/clineRuntime.ts`)
+сняты; `agentLoop.ts` при недоступном Pi-чанке кидает `PiUnavailableError`. Удаление артефактов форка
+(`vendor/cline`, `@cline/sdk`, `scripts/bundle-cline.js`, `out/clineBundle.js`, `.harbor/skills/cline-sdk`)
+и переезд архива патчей в `docs/cline-fork-patches.md` — волна 2 этапа. Гейт: `npm run lint` чистый,
+522/522 тестов; полный регресс-гейт / WebStorm / Figma smoke — см. «Не проверялось» в §6.
 
 - JetBrains: Pi по RPC-режиму (или тот же in-process путь, что на этапе 0) → `packages/harbor-core` /
   `out/harborSidecar.js`; зеркалить host-only фиксы по [jetbrains-port.md](jetbrains-port.md).
@@ -190,30 +202,39 @@ export interface AgentRuntime {
 
 ## 6. Критерии паритета (Definition of Done)
 
-- [ ] Agent / Plan / Ask: режимы, стрим, Stop, ошибки, повтор, regenerate/edit
-- [ ] Approvals: master-флаг + 6 групп, модал/диалог, отказ не ломает turn
-- [ ] Checkpoints: снапшот на run, restore, compare, карточка
-- [ ] Skills: каталог, per-source тоглы, usage-log, лимит 40 + предупреждение
-- [ ] MCP: Jira/Confluence native (чтение + запись + Tempo), Figma, custom, lazy/on-demand
-- [ ] Компакция: срабатывает на 1M-окнах по нашему порогу, карточка в UI
-- [ ] Prompt cache: cache-hit не хуже текущего на корпоративном шлюзе
-- [ ] `code_nav` / `rename_symbol` / `http_request` / `@`-mentions / vision-fallback
-- [ ] Под-агенты (`spawn_agent`) с наследованием режима и MCP-тулов
-- [ ] Ретенция сессий: `CLINE_MAX_LIVE_SESSIONS`-эквивалент, idle-evict, память процесса
-- [ ] VS Code нативный путь без sidecar-процесса (обязательное условие регресс-гейта)
+- [x] Agent / Plan / Ask: режимы, стрим, Stop, ошибки, повтор, regenerate/edit — host-смоки §13 + `npm test`
+- [x] Approvals: master-флаг + 6 групп, модал/диалог (`tool_call` → `requestHarborToolApproval`, §13)
+- [x] Checkpoints: снапшот на run, restore, compare, карточка (`src/piCheckpoints.ts`, §13)
+- [x] Skills: каталог и per-source тоглы на Pi (`additionalSkillPaths`); JSONL usage-log больше не пишется (легаси-хелпер)
+- [x] MCP: Jira/Confluence native (чтение + запись + Tempo), Figma, custom, lazy/on-demand (`tests/piMcpExposure.test.js`)
+- [x] Компакция: порог на нашем trigger (`reserveTokens`), карточка в UI (§13)
+- [x] Prompt cache: маркеры принимает шлюз, cache-hit у Pi и Cline одинаковый (spike, `docs/pi-runtime-spike.md`)
+- [x] `code_nav` / `rename_symbol` / `http_request` / `@`-mentions / vision-fallback (§13)
+- [x] Под-агенты (`spawn_agent`) с наследованием режима и MCP-тулов (§13)
+- [x] Ретенция сессий: `HARBOR_MAX_LIVE_SESSIONS` (env-алиас `CLINE_MAX_LIVE_SESSIONS` сохранён), idle-evict
+- [x] VS Code нативный путь без sidecar-процесса (`src/harborCoreInProcess.ts`)
+
+Не проверялось в этом документе: полный регресс-гейт VS Code + WebStorm acceptance checklist + Figma smoke
+после снятия флага (гейт этапа 6 в §5), замер памяти процесса, поведение `steer` при активной компакции.
 
 ## 7. Откат
 
-- Флаг `agentPanel.runtime` остаётся на весь срок миграции; Cline-адаптер и `vendor/cline` живут до этапа 6.
-- Дефолт флага — `pi` (сборка без `out/pi/pi.mjs` не выпускается: `@earendil-works/pi-coding-agent` —
-  обязательная зависимость, `bundle-pi` падает при её отсутствии). Отсутствующий/битый чанк в рантайме
-  не ломает чат: `runAgentTurn` логирует причину и вызывает `runClineAgentTurn`.
-- Откат = `agentPanel.runtime: "cline"`, без отката кода. Начиная с этапа 6 (удаление форка) откат — только
-  через тег/release.
-- Стоп-условие миграции (считаем эксперимент неудачным): этап 3 или 4 выходит за 2× оценку,
-  либо prompt cache / компакция деградируют более чем на 10 % на реальных сессиях.
+- Флага `agentPanel.runtime` больше нет: настройка удалена из `package.json`, `src/config.ts`, webview и
+  `media/panel.shell.html`; stale-значение `runtime: "cline"` в пользовательских settings игнорируется.
+- **Откат — только через git-тег / release.** Cline-рантайм из репозитория удалён (`src/clineRuntime.ts`,
+  `@cline/sdk`, форк `vendor/cline`, `out/clineBundle.js`), отката настройкой нет.
+- Если Pi-чанк недоступен, `runAgentTurn` кидает `PiUnavailableError` с диагностикой и подсказкой
+  «Выполните `npm run compile` (шаг bundle-pi)» — чат не «тихо» уходит в другой рантайм.
+- Стоп-условие миграции (считаем эксперимент неудачным): этап 3 или 4 выходит за 2× оценку, либо prompt
+  cache / компакция деградируют более чем на 10 % на реальных сессиях. *(Условие осталось историческим:
+  этапы закрыты.)*
 
 ## 8. Риски и открытые вопросы
+
+Статус рисков (этап 6 закрыт): ESM в extension host, in-process MCP-клиенты, checkpoint-паритет, компакция
+и prompt cache закрыты на практике (§13). Открытые количественные вопросы: память процесса на живых
+сессиях, поведение `steer` при активной компакции, повторные порты при обновлении Pi. Экспертиза по форку:
+архив патчей должен переехать из `vendor/README.md` в `docs/cline-fork-patches.md` (волна 2 этапа 6).
 
 | Риск | Влияние | Проверка |
 |---|---|---|
@@ -264,14 +285,15 @@ plan-mode и subagents в Pi — примеры-расширения, а не я
   поэтому при бандлинге Pi в VSIX обязан появиться notice с текстом из репозитория.
 - Сервисы Pi (`radius.pi.dev`: `/share`, `/bug`, OAuth-логин Radius) — не код и нами не используются.
 - 22 runtime-зависимости (`pi-mcp`, `pi-codemode`, `quickjs-wasi`, `typebox`, `undici`, `diff`, `minimatch`, …) —
-  обычный OSS (MIT / Apache-2.0 / ISC), их notices собираем так же, как сейчас для `@cline/*`.
+  обычный OSS (MIT / Apache-2.0 / ISC), их notices собраны в `THIRD-PARTY-NOTICES` (корень репозитория).
 
-Задача этапа 6 (не забыть): добавить Pi и его зависимости в `THIRD-PARTY-NOTICES` / раздел лицензий VSIX
-и JetBrains-плагина, с полным текстом MIT и copyright-строкой.
+✅ **Сделано (этап 6):** Pi и его runtime-зависимости описаны в `THIRD-PARTY-NOTICES` в корне репозитория —
+полный текст MIT + copyright-строка; в npm-тарболе `@earendil-works/*` файла LICENSE нет (нюанс выше),
+поэтому текст взят из репозитория github.com/earendil-works/pi. Файл — источник для раздела лицензий VSIX / плагина.
 
 ## 12. С чего начинается новая сессия
 
-Стартовая задача для агента в новой сессии (этап 0 из §5):
+_Исторический раздел: этап 0 уже выполнен (спайк закрыт, результаты — `docs/pi-runtime-spike.md`); как стартовую инструкцию его использовать нельзя._ Стартовая задача для агента в новой сессии (этап 0 из §5):
 
 > Реализуем [docs/pi-runtime-migration.md](pi-runtime-migration.md), этап 0 — спайк. Нужно ответить на три
 > вопроса: (1) грузится ли ESM-пакет `@earendil-works/pi-coding-agent` в VS Code extension host 1.101
@@ -283,9 +305,9 @@ plan-mode и subagents в Pi — примеры-расширения, а не я
 
 ## 13. Первый срез Pi-адаптера (реализовано)
 
-Переключение ядра: `agentPanel.runtime` — `cline` (по умолчанию) или `pi`.
-Шов — `runAgentTurn` в `src/agentLoop.ts`: через него идут и VS Code-панель, и headless-хост,
-поэтому флаг переключает чат целиком, без правок UI.
+Переключение ядра (исторически): до этапа 6 ядро выбиралось настройкой `agentPanel.runtime` (`cline` / `pi`);
+сейчас переключателя нет — `runAgentTurn` в `src/agentLoop.ts` всегда идёт в `runPiAgentTurn`, через него
+ходят и VS Code-панель, и headless-хост. Stale-значение `runtime: "cline"` в settings игнорируется.
 
 Что уже работает на Pi (проверено в extension host VS Code 1.101, Node 22.15.1):
 
@@ -306,7 +328,7 @@ plan-mode и subagents в Pi — примеры-расширения, а не я
 Сборка и проверка:
 
 ```bash
-npm i @earendil-works/pi-coding-agent@1.5.2   # опционально, dev-only
+npm i @earendil-works/pi-coding-agent@1.5.2   # теперь — обязательная зависимость package.json
 npm run build:pi                              # out/pi/pi.mjs (14 МБ)
 npm run lint && npm test                      # tsc + 350 тестов
 ```
@@ -338,7 +360,7 @@ Host-прогоны (VS Code 1.101):
   (`mcp`-группа) — `tests/piMcpExposure.test.js`;
 - **Ретенция живых сессий**: LRU-кап `PI_MAX_LIVE_SESSIONS = 12` + idle-evict по
   `agentPanel.sessions.idleEvictMinutes` (`src/runtime/piSessionRetention.ts`); host-сигналы
-  жизненного цикла чата приходят через Cline-экспорты и форвардятся в Pi;
+  жизненного цикла чата приходят через фасад `src/runtime/chatSessions.ts` и форвардятся в Pi;
 - **Компакция**: порог `agentPanel.autoCompact` выражен как `reserveTokens` в
   `~/.harbor/pi-agent/settings.json` (`compaction.modelOverrides`, `src/compactionBudget.ts`),
   карточки «⚙ Compact context…» / «⚙ Context compacted» в ленте;
@@ -353,23 +375,23 @@ Host-прогоны (VS Code 1.101):
   git status, диагностика) с режимом `agentPanel.turnContext.followUps` на follow-up-ходах;
 - **Vision**: картинки уходят в Pi как `ImageContent` (пиксели), для flash-моделей — описание
   vision-хелпером с отбрасыванием пикселей; тулы `inspect_images` и `ask_question`;
-- **Extra-тулы Cline на Pi** (`src/piTools.ts` — адаптер `createTool` → Pi custom tool):
+- **Extra-тулы хоста на Pi** (`src/piTools.ts` — адаптер `createTool` → Pi custom tool):
   `update_todo` (план-карточка через `withTodoStepEmitter`), `verify_edits`, `http_request`,
   `remember`, `code_nav` / `rename_symbol`, `inspect_images`, `fetch_web_content`, `ask_question`
   (диалог с пользователем через QuickPick / InputBox);
-- **Prompt-правила**: полный набор как у Cline — full paths, batch reads, output tokens, verify +
+- **Prompt-правила**: полный набор (сохранён из прежнего рантайма) — full paths, batch reads, output tokens, verify + 
   evidence, TDD, sub-agents, todo-нарратив, vision inspect, Plan (`<proposed_plan>`), Ask и
   кастомные read-only режимы (`buildPiAppendPrompt`).
 
-Откат: `agentPanel.runtime = "cline"` — без пересборки и без изменения кода.
+- Откат флагом (`agentPanel.runtime = "cline"`) недоступен: настройка удалена, откат только через git-тег / release (см. §7).
 
 ### Как проверить, что включён Pi
 
-0. **Статус-бар VS Code**, справа: `Harbor: Pi` или `Harbor: Cline` (клик — подробности).
-1. **Command Palette → «Harbor Agents: Show agent core»** (`agentPanel.showRuntime`) — показывает
-   ядро (`Pi (@earendil-works/pi-coding-agent)` или Cline), число провайдеров/моделей и наличие
-   собранного Pi-чанка.
-2. **Busy-line панели** в начале хода: у Pi — `Pi · <model>`, у Cline — фазы `thinking/reading/…`.
-3. **Settings → `agentPanel.runtime`** — значение `pi` (дефолт) или `cline` (откат).
+0. **Статус-бар VS Code**, справа: `Harbor: Pi` (жёлтый фон, пока чанк `out/pi/pi.mjs` не собран; клик — подробности).
+1. **Command Palette → «Harbor Agents: Show agent core»** (`agentPanel.showRuntime`) — показывает ядро
+   (`Pi (@earendil-works/pi-coding-agent)`), число провайдеров/моделей и наличие собранного Pi-чанка.
+2. **Busy-line панели** в начале хода: `Pi · <model>`.
+3. Настройки `agentPanel.runtime` больше нет: переключателя ядра в Settings нет, stale-значение
+   `runtime: "cline"` в settings.json игнорируется.
 4. Косвенно: после первого Pi-хода появляется `~/.harbor/pi-agent/models.json` (и `probe`-подобный
-   loopback-прокси в процессе хоста), а в чате доступны только read-only инструменты.
+   loopback-прокси в процессе хоста), а в режимах Plan / Ask в чате доступны только read-only инструменты.

@@ -208,15 +208,14 @@ test("startGennadiyKeepAlive skips when there is no refresh token", async () => 
   assert.equal(calls, 0);
 });
 
-test("clineRuntime: session fetch is the wrapped providerConfig fetch", () => {
+test("piTurnRunner: Gennadiy key is resolved per context with a refresh fallback", () => {
   const root = path.join(__dirname, "..");
-  const runtime = fs.readFileSync(path.join(root, "out/clineRuntime.js"), "utf8");
-  const bundle = fs.readFileSync(path.join(root, "out/clineBundle.js"), "utf8");
-  // Cline prefers config.fetch over providerConfig.fetch — so config.fetch
-  // must carry the Gennadiy wrapper, otherwise an old chat keeps its expired
-  // start-time token and every request fails with 401 Unauthorized.
-  assert.match(bundle, /let \w+=\w+\.fetch\?\?\w+\.fetch\?\?\w+;return \w+&&\(\w+\.fetch=\w+\)/);
-  assert.match(runtime, /fetch: providerConfig\.fetch,/);
-  assert.match(runtime, /providerConfig,\s*\n\s*\},\s*\n\s*\}\);/);
-  assert.doesNotMatch(runtime, /fetch: \(?(\w+\.)?harborFetch\)?,/);
+  const src = fs.readFileSync(path.join(root, "src/runtime/piTurnRunner.ts"), "utf8");
+  // The Pi context resolves the live Gennadiy key when it is built and
+  // refreshes an expired CLI session instead of baking a start-time token
+  // into a long-lived session (the old providerConfig.fetch wrapper left
+  // with the previous runtime).
+  assert.match(src, /isGennadiyProvider\(provider\)/);
+  assert.match(src, /resolveGennadiyApiKey\(provider\.apiKey\)/);
+  assert.match(src, /refreshGennadiyAccessToken\(\{ force: true \}\)/);
 });

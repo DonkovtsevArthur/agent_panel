@@ -190,14 +190,14 @@ test("reasoning none: only where listed, sent as reasoning_effort none", () => {
     clampReasoningEffortToLevels,
     normalizeReasoningEffort,
     reasoningOffRequestOptions,
-    toClineReasoningOptions,
+    toRuntimeReasoningOptions,
   } = require("../out/reasoningEffort.js");
   assert.equal(normalizeReasoningEffort("off"), "none");
   assert.equal(clampReasoningEffortToLevels("none", ["none", "low", "high"]), "none");
   assert.equal(clampReasoningEffortToLevels("none", ["low", "high"]), "low");
   assert.equal(clampReasoningEffortToLevels("none", undefined), "low");
-  assert.deepEqual(toClineReasoningOptions("none"), {});
-  assert.deepEqual(toClineReasoningOptions("low"), { thinking: true, reasoningEffort: "low" });
+  assert.deepEqual(toRuntimeReasoningOptions("none"), {});
+  assert.deepEqual(toRuntimeReasoningOptions("low"), { thinking: true, reasoningEffort: "low" });
   assert.deepEqual(reasoningOffRequestOptions("none"), { reasoning_effort: "none" });
   assert.equal(reasoningOffRequestOptions("low"), undefined);
 });

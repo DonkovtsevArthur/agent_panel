@@ -2,13 +2,13 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
-  CLINE_COMPACTION_TRIGGER_RATIO,
+  HARBOR_COMPACTION_TRIGGER_RATIO,
   harborCompactionInputBudget,
 } = require("../out/compactionBudget.js");
 
-/** Request size at which Cline compacts for a given budget. */
+/** Request size at which the host compacts for a given budget. */
 function trigger(budget) {
-  return Math.floor(budget * CLINE_COMPACTION_TRIGGER_RATIO);
+  return Math.floor(budget * HARBOR_COMPACTION_TRIGGER_RATIO);
 }
 
 test("compaction budget: defaults to 75% of the model window", () => {

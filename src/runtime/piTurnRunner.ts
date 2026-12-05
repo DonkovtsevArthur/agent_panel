@@ -1,6 +1,6 @@
 /**
- * Pi adapter (first slice): a Harbor turn executed by @earendil-works/pi-coding-agent
- * instead of the Cline core.
+ * Pi adapter: a Harbor turn executed by @earendil-works/pi-coding-agent —
+ * the only Harbor agent core.
  *
  * Scope of this slice: streaming text, read-only tools with tool cards, Stop,
  * usage/timing, live session per chat. Edits, shell, approvals, skills,
@@ -8,11 +8,11 @@
  * docs/pi-runtime-migration.md §5, stages 3–5) — they are intentionally off.
  */
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import { pathToFileURL } from "url";
 import {
   getConfig,
+  getContextWindow,
   getModeById,
   resolveApiModelId,
   resolveModelReasoningEffortLevels,
@@ -56,6 +56,12 @@ import { harborPlanModeRulesForLanguage } from "../planImplement";
 import { harborTddModeRulesForLanguage } from "../tddMode";
 import { resolveSkillDirectories } from "../harborSkills";
 import {
+  discoverAppendSystemPromptFile,
+  harborPiAgentDir,
+  instructionFingerprint,
+  workspaceIsTrusted,
+} from "../piInstructions";
+import {
   isGennadiyProvider,
   readGennadiyAccessTokenAllowExpired,
   readGennadiyRefreshToken,
@@ -74,6 +80,7 @@ import { toPiThinkingLevel } from "../reasoningEffort";
 import { PiSessionRetention } from "./piSessionRetention";
 import {
   PI_COMPACTION_KEEP_RECENT_TOKENS,
+  harborCompactionTriggerTokens,
   harborPiCompactionSettings,
 } from "../compactionBudget";
 import { savePiCheckpoint } from "../piCheckpoints";
@@ -90,6 +97,27 @@ import { withInspectableImages } from "../inspectImagesContext";
 import { withTodoStepEmitter } from "../todoStepContext";
 import { buildPiTurnPrompt } from "../piTurnPrompt";
 import { getMcpManager } from "../mcpBundle";
+import {
+  ensureHarborFigmaConnected,
+  harborMcpToolFingerprint,
+  listHarborDeferredMcpTools,
+  messageHasFigmaUrl,
+  shouldNotifyFigmaNeedsConnect,
+} from "../mcp/harborTools";
+import {
+  computeContextBreakdown,
+  type ContextBreakdown,
+} from "../contextBreakdown";
+import {
+  createPiContextBreakdownInlineExtension,
+  withContextBreakdownSink,
+  type CapturedModelRequest,
+} from "../contextBreakdownExtension";
+import {
+  disposeSessionToolLoadout,
+  listHarborDeferredSystemTools,
+  setSessionToolLoadout,
+} from "../toolLoadoutExtension";
 import { parseQualifiedToolName, qualifyMcpToolName } from "../mcp/types";
 import {
   TOOL_ACTIVATE_TOOL,
@@ -105,7 +133,8 @@ import {
   type ToolLoadoutState,
 } from "../toolLoadout";
 import { TurnTiming } from "../turnTiming";
-import { logTurnRequestParams, logTurnTiming } from "../turnTimingLog";
+import { logTimingLine, logTurnRequestParams, logTurnTiming } from "../turnTimingLog";
+import { createTurnScopedValue } from "../turnScopedValue";
 
 /** Read-only Pi tools available in this slice. */
 // `find` is omitted: Pi's find tool shells out to `fd`, which is not present on
@@ -113,7 +142,7 @@ import { logTurnRequestParams, logTurnTiming } from "../turnTimingLog";
 // search and `ls` covers directory listing.
 const READ_ONLY_TOOLS = ["read", "grep", "ls"];
 const AGENT_TOOLS = ["read", "grep", "ls", "edit", "write", "bash"];
-/** Sub-agent tool name (parity with Cline's `spawn_agent`). */
+/** Sub-agent tool name (same name the previous host tool used). */
 const TOOL_SPAWN_AGENT = "spawn_agent";
 
 let piModule: unknown;
@@ -122,6 +151,13 @@ const importEsm = new Function("s", "return import(s)") as (specifier: string) =
 
 const proxies = new Map<string, ProviderProxy>();
 const sessions = new Map<string, LiveSession>();
+
+/**
+ * The pre-run workspace snapshot of the turn that is in flight. It starts at
+ * turn start but is only awaited by write tools (and at turn end), so its
+ * ~1 s never delays the first token — a read-only turn never waits at all.
+ */
+const checkpointBarrier = createTurnScopedValue<Promise<void>>();
 
 interface PiContext {
   pi: any;
@@ -149,7 +185,7 @@ function piChunkCandidates(): string[] {
 
 /**
  * Thrown only when Pi cannot be loaded at all (chunk missing / import failed).
- * The runtime seam treats it as "fall back to Cline silently" — see
+ * The runtime seam rethrows it as `PiUnavailableError` with a rebuild hint —
  * `runAgentTurn` in `src/agentLoop.ts`.
  */
 export class PiRuntimeUnavailableError extends Error {
@@ -267,20 +303,29 @@ export function piProviderCompat(
   };
 }
 
-export function modelsForProvider(provider: AgentProvider, models: AgentModel[], fallbackContext: number): any[] {
+export function modelsForProvider(
+  provider: AgentProvider,
+  models: AgentModel[],
+  fallbackContext: number,
+  /** `agentPanel.maxTokens` (0 = no cap) — clamps the per-model output limit. */
+  outputCap?: number
+): any[] {
   return models
     .filter((model) => (model.providerId || "") === provider.id)
     .map((model) => {
       const supportsReasoning = resolveModelSupportsReasoningEffort(model);
       const levels = resolveModelReasoningEffortLevels(model.id) || [];
+      const modelMax =
+        model.maxOutputTokens && model.maxOutputTokens > 0 ? model.maxOutputTokens : 8192;
       return {
         id: resolveApiModelId(model.id),
         name: model.label || model.id,
         contextWindow: model.contextWindow && model.contextWindow > 0 ? model.contextWindow : fallbackContext,
-        maxTokens: model.maxOutputTokens && model.maxOutputTokens > 0 ? model.maxOutputTokens : 8192,
+        maxTokens:
+          outputCap && outputCap > 0 ? Math.min(modelMax, outputCap) : modelMax,
         // Pi drops every reasoning parameter unless the model declares it, and
         // `off` must reach the wire as `reasoning_effort: "none"` — the same
-        // thing `reasoningOffRequestOptions` does on the Cline path.
+        // thing `reasoningOffRequestOptions` produces.
         reasoning: supportsReasoning,
         ...(supportsReasoning && levels.includes("none")
           ? { thinkingLevelMap: { off: "none" } }
@@ -295,8 +340,8 @@ export function modelsForProvider(provider: AgentProvider, models: AgentModel[],
  * declares `cacheControlFormat: "anthropic"`; the native `anthropic-messages`
  * transport already marks the system prompt, the last tool and the last
  * message on its own. Markerless is the safe default: strict OpenAI upstreams
- * reject the field with 400, so this follows the same opt-in flag as the Cline
- * runtime (`agentPanel.promptCache.enabled` / per-provider `promptCache`).
+ * reject the field with 400, so this follows the same opt-in flag
+ * (`agentPanel.promptCache.enabled` / per-provider `promptCache`).
  */
 export function piPromptCacheCompat(
   protocol: string | undefined,
@@ -318,7 +363,7 @@ export function piPromptCacheCompat(
 /**
  * Everything `createContext` bakes into `models.json`. A change here means the
  * cached model runtime (and its sessions) must be rebuilt, otherwise a settings
- * toggle would only take effect after a window reload — the Cline runtime gets
+ * toggle would only take effect after a window reload — the previous runtime got
  * this for free through its session fingerprint.
  */
 export function piContextFingerprint(cfg: {
@@ -382,6 +427,38 @@ export function piUsageToContextUsage(usage: {
     cacheReadTokens: cacheRead,
     cacheWriteTokens: cacheWrite,
   };
+}
+
+/**
+ * «Context» popover breakdown for one captured root request on the Pi path:
+ * the real request snapshot + the deferred tool lists (tools-on-demand MCP
+ * dispatchers and the session's hidden loadout tools) + the model window and
+ * auto-compact trigger. `skillsText` / `rules` / `mcpInstructions` stay unset —
+ * they are bound to the previous runtime's session ids and are not available here.
+ */
+export function buildPiContextBreakdown(
+  request: CapturedModelRequest,
+  options: {
+    model: string;
+    readonlyMode: boolean;
+    sessionId: string;
+    autoCompact: { enabled: boolean; thresholdTokens: number };
+    usage: { promptTokens: number; completionTokens: number };
+  }
+): ContextBreakdown {
+  const contextWindow = getContextWindow(options.model);
+  const compactTriggerTokens =
+    options.autoCompact.enabled !== false
+      ? harborCompactionTriggerTokens(contextWindow, options.autoCompact)
+      : 0;
+  return computeContextBreakdown({
+    ...request,
+    deferredMcpTools: listHarborDeferredMcpTools(options.readonlyMode),
+    deferredSystemTools: listHarborDeferredSystemTools(options.sessionId),
+    contextWindow,
+    compactTriggerTokens,
+    usage: options.usage,
+  });
 }
 
 let contextPromise: Promise<PiContext> | undefined;
@@ -479,7 +556,7 @@ async function createContext(): Promise<PiContext> {
   if (!cfg.providers.length) {
     throw new Error("Pi runtime: не настроен ни один провайдер (Settings → Models).");
   }
-  const agentDir = path.join(os.homedir(), ".harbor", "pi-agent");
+  const agentDir = harborPiAgentDir();
   fs.mkdirSync(agentDir, { recursive: true });
 
   const providers: Record<string, unknown> = {};
@@ -490,10 +567,13 @@ async function createContext(): Promise<PiContext> {
       proxy = await startProviderProxy({
         targetBase: provider.baseUrl,
         getKey: keyResolver(provider),
+        log: logTimingLine,
+        caBundlePath: cfg.caBundlePath,
+        rejectUnauthorized: cfg.rejectUnauthorized,
       });
       proxies.set(provider.id, proxy);
     }
-    const models = modelsForProvider(provider, cfg.models, cfg.defaultContextWindow);
+    const models = modelsForProvider(provider, cfg.models, cfg.defaultContextWindow, cfg.maxTokens);
     if (!models.length) continue;
     const protocol = provider.protocol === "anthropic" ? "anthropic-messages" : "openai-completions";
     const cacheCompat = piPromptCacheCompat(provider.protocol, resolveProviderPromptCache(provider.id));
@@ -599,11 +679,12 @@ interface HarborMcpServer {
 
 /**
  * Harbor MCP servers exposed to Pi: enabled, and either connected with a real
- * tool list, or a native Atlassian server whose tool list is static
- * (`McpManager.serversWithStaticTools`). Filtering strictly by
- * `state === "connected"` used to hide Jira / Confluence for the whole turn —
- * a native server only connects on the first tool call, so its tools never
- * reached Pi at all.
+ * tool list, a server still connecting (its transport exists from turn start,
+ * the tools are announced when it lands), or a native Atlassian server whose
+ * tool list is static (`McpManager.serversWithStaticTools`). Filtering
+ * strictly by `state === "connected"` used to hide Jira / Confluence for the
+ * whole turn — a native server only connects on the first tool call, so its
+ * tools never reached Pi at all.
  */
 export function pickExposedMcpServers(
   statuses: ReadonlyArray<{
@@ -621,6 +702,7 @@ export function pickExposedMcpServers(
     .filter(
       (server) =>
         (server.state === "connected" && (server.toolCount ?? 0) > 0) ||
+        server.state === "connecting" ||
         statics.has(server.id)
     )
     .map((server) => ({ id: server.id, name: server.name || server.id }));
@@ -636,6 +718,80 @@ export function harborMcpServers(): HarborMcpServer[] {
     );
   } catch {
     return [];
+  }
+}
+
+/**
+ * Enabled servers whose tools are not in the turn yet — still connecting
+ * (a cold `uvx` start is seconds). The prompt mentions them, so the model does
+ * not tell the user «Jira is not connected»: the tools land mid-turn
+ * (`notifications/tools/list_changed`) and the next request can call them.
+ * Servers with a static tool list are already usable and never appear here.
+ */
+export function pendingMcpServerNames(
+  statuses: ReadonlyArray<{
+    id: string;
+    name?: string;
+    enabled: boolean;
+    state: string;
+    toolCount?: number;
+  }>,
+  staticIds: Iterable<string>
+): string[] {
+  const statics = new Set(staticIds);
+  return statuses
+    .filter((server) => server.enabled && !statics.has(server.id))
+    .filter((server) => server.state === "connecting")
+    .map((server) => server.name || server.id);
+}
+
+/** {@link pendingMcpServerNames} against the live MCP manager. */
+export function pendingMcpServers(): string[] {
+  const manager = getMcpManager();
+  if (!manager) return [];
+  try {
+    return pendingMcpServerNames(
+      manager.listServerStatuses(),
+      manager.serversWithStaticTools()
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Что сейчас ждёт ход — текст для статуса панели. Без него медленный первый
+ * токен, зависший git и подключение MCP выглядят одинаково: «зависло».
+ * Чистая функция — проверяется тестами без рантайма.
+ */
+export type TurnWaitKind =
+  | "context"
+  | "mcp"
+  | "model"
+  | "answering"
+  | "checkpoint";
+
+export function turnWaitLabel(
+  kind: TurnWaitKind,
+  lang: string = "ru",
+  detail = ""
+): string {
+  const ru = lang === "ru";
+  switch (kind) {
+    case "context":
+      return ru ? "Готовлю контекст…" : "Preparing context…";
+    case "mcp":
+      return ru
+        ? `Подключаю MCP: ${detail} — инструменты появятся в этом ходе`
+        : `Connecting MCP: ${detail} — tools land during this turn`;
+    case "model":
+      return ru ? "Ждём ответ модели…" : "Waiting for the model…";
+    case "answering":
+      return ru ? "Модель отвечает…" : "The model is answering…";
+    case "checkpoint":
+      return ru
+        ? "Сохраняю снимок рабочей папки…"
+        : "Saving a workspace snapshot…";
   }
 }
 
@@ -666,6 +822,40 @@ export function createHarborMcpTransport(serverId: string, readOnlyOnly: boolean
   const closeListeners = new Set<() => void>();
   let closed = false;
   let protocolVersion = "2025-06-18";
+  // Tool changes of this server arrive asynchronously: a cold server (a `uvx`
+  // start) connects seconds after the turn started. Pi re-lists on this
+  // notification and registers the new tools in the session (`refreshTools`),
+  // so they are declared on the model's next request instead of never.
+  let toolSignal = "";
+  let stopWatching: (() => void) | undefined;
+  const readToolSignal = (): string | undefined => {
+    const manager = getMcpManager() as any;
+    const statuses = manager?.listServerStatuses?.() as
+      | Array<{ id: string; state?: string; toolCount?: number }>
+      | undefined;
+    const status = statuses?.find((server) => server.id === serverId);
+    return status ? `${status.state}:${status.toolCount ?? 0}` : undefined;
+  };
+  const watchToolChanges = (): void => {
+    if (stopWatching) return;
+    const manager = getMcpManager() as any;
+    const onServersChanged = manager?.onServersChanged?.bind(manager);
+    if (typeof onServersChanged !== "function") return;
+    toolSignal = readToolSignal() ?? "";
+    const disposable = onServersChanged(() => {
+      const next = readToolSignal();
+      if (next === undefined || next === toolSignal || closed) return;
+      toolSignal = next;
+      emit({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+    });
+    stopWatching = () => {
+      try {
+        disposable?.dispose?.();
+      } catch {
+        /* already disposed */
+      }
+    };
+  };
 
   const emit = (message: any): void => {
     for (const listener of messageListeners) listener(message);
@@ -680,6 +870,7 @@ export function createHarborMcpTransport(serverId: string, readOnlyOnly: boolean
   return {
     async start(): Promise<void> {
       if (closed) throw new Error("transport closed");
+      watchToolChanges();
     },
     async send(message: any): Promise<void> {
       if (closed) throw new Error("transport closed");
@@ -692,7 +883,7 @@ export function createHarborMcpTransport(serverId: string, readOnlyOnly: boolean
             protocolVersion = params?.protocolVersion ?? protocolVersion;
             return respond(id, {
               protocolVersion,
-              capabilities: { tools: { listChanged: false } },
+              capabilities: { tools: { listChanged: true } },
               serverInfo: { name: `harbor-${serverId}`, version: "1.0.0" },
             });
           case "ping":
@@ -711,6 +902,8 @@ export function createHarborMcpTransport(serverId: string, readOnlyOnly: boolean
                 inputSchema: tool.function?.parameters || { type: "object", properties: {} },
               });
             }
+            watchToolChanges();
+            toolSignal = readToolSignal() ?? toolSignal;
             return respond(id, { tools: out });
           }
           case "tools/call": {
@@ -740,6 +933,7 @@ export function createHarborMcpTransport(serverId: string, readOnlyOnly: boolean
     async close(): Promise<void> {
       if (closed) return;
       closed = true;
+      stopWatching?.();
       for (const listener of closeListeners) listener();
     },
     onMessage(listener: (message: any) => void): () => void {
@@ -761,7 +955,7 @@ export function createHarborMcpTransport(serverId: string, readOnlyOnly: boolean
 
 
 /**
- * Harbor settings that Cline receives through its rules slot: custom system
+ * Harbor settings appended to the rules slot: custom system
  * prompt, product/model identity, reasoning language, mode prompt, skills.
  * Pi's own base prompt (tool protocol) stays intact — this is appended to it.
  */
@@ -826,25 +1020,58 @@ function buildPiAppendPrompt(options: AgentTurnOptions, readonlyMode: boolean): 
       : "",
     toolsLine,
   ];
-  return parts.map((part) => String(part || "").trim()).filter(Boolean);
+  const ruleParts = parts.map((part) => String(part || "").trim()).filter(Boolean);
+  // PI-Desktop semantics: one instruction file (project `.pi/APPEND_SYSTEM.md`
+  // for a trusted workspace, else the agent-dir copy) rides first. pi-SDK reads
+  // existing paths as files (`resolvePromptInput`), so the addendum keeps its
+  // content and Harbor's rule texts follow it.
+  const instructionFile = discoverAppendSystemPromptFile({
+    workspaceRoot: workspaceCwd(options),
+    isTrusted: workspaceIsTrusted(),
+  });
+  return instructionFile ? [instructionFile, ...ruleParts] : ruleParts;
 }
 /**
  * Per-session fingerprint: provider / model / mode + the tool loadout setting
- * (toggling it must recreate the session — the declared set comes from it).
+ * (toggling it must recreate the session — the declared set comes from it) +
+ * the instruction payload (PI-Desktop `projectInstructions`: an edit to the
+ * instruction file, custom system prompt or mode prompt rebuilds the session) +
+ * the connected MCP tool set (adding/removing a server must recreate the
+ * session — the previous runtime's fingerprint behaved the same way).
  * Runtime activation never lands here on purpose: it must not reset the chat.
  */
 function piSessionFingerprint(
   providerId: string,
   apiId: string,
   agentMode: string | undefined,
-  loadoutEnabled: boolean
+  loadoutEnabled: boolean,
+  instructionsHash: string,
+  mcpFingerprint: string
 ): string {
   return [
     providerId,
     apiId,
     agentMode || "agent",
     `loadout:${loadoutFingerprint(loadoutEnabled)}`,
+    `instructions:${instructionsHash}`,
+    `mcp:${mcpFingerprint}`,
   ].join("|");
+}
+
+/** Same readonly derivation `createLiveSession` uses, for the fingerprint. */
+function piTurnReadonlyMode(options: AgentTurnOptions): boolean {
+  return isReadonlyPolicy(getModeById(options.agentMode).tools);
+}
+
+/**
+ * Instruction payload hash: the combined addendum (instruction file + Harbor
+ * rule texts) is what the session was built with, so any change to it must
+ * recreate the session.
+ */
+function piInstructionsFingerprint(options: AgentTurnOptions): string {
+  return instructionFingerprint(
+    buildPiAppendPrompt(options, piTurnReadonlyMode(options))
+  );
 }
 
 /**
@@ -863,10 +1090,14 @@ function createPiActivateTool(
     execute: async (
       _toolCallId: string,
       params: unknown
-    ): Promise<{ output: string }> => {
+    ): Promise<{
+      content: Array<{ type: "text"; text: string }>;
+      details: unknown;
+    }> => {
       const input = (params || {}) as { names?: unknown; list?: unknown };
       if (input.list === true) {
-        return { output: describeLoadoutCatalog(state) };
+        const catalog = describeLoadoutCatalog(state);
+        return { content: [{ type: "text", text: catalog }], details: catalog };
       }
       const result = activateTools(state, input.names);
       if (result.activated.length) {
@@ -878,7 +1109,8 @@ function createPiActivateTool(
           // Activation is best-effort — the tool list stays as it was.
         }
       }
-      return { output: describeActivation(result) };
+      const activated = describeActivation(result);
+      return { content: [{ type: "text", text: activated }], details: result };
     },
   };
 }
@@ -921,11 +1153,17 @@ export function createPiSpawnAgentTool(
       _toolCallId: string,
       params: unknown,
       signal?: AbortSignal
-    ): Promise<{ output: string }> => {
+    ): Promise<{
+      content: Array<{ type: "text"; text: string }>;
+      details: unknown;
+    }> => {
       const task = String((params as { task?: unknown })?.task || "").trim();
       if (!task) {
+        const message =
+          "spawn_agent: не передано описание задачи (поле `task`).";
         return {
-          output: "spawn_agent: не передано описание задачи (поле `task`).",
+          content: [{ type: "text", text: message }],
+          details: message,
         };
       }
       const childOptions: AgentTurnOptions = {
@@ -976,7 +1214,8 @@ export function createPiSpawnAgentTool(
           /* ignore */
         }
       }
-      return { output: text || "(sub-agent returned no text)" };
+      const finalText = text || "(sub-agent returned no text)";
+      return { content: [{ type: "text", text: finalText }], details: finalText };
     },
   };
 }
@@ -987,9 +1226,13 @@ async function createLiveSession(
   providerId: string,
   apiId: string,
   model: any,
-  spawnDepth = 0
+  spawnDepth = 0,
+  // Same MCP tool fingerprint the caller used to decide the reuse — the
+  // stored fingerprint must match the computed one or the session would be
+  // recreated every turn. Child (spawn) sessions are never reused: "".
+  mcpFingerprint = ""
 ): Promise<LiveSession> {
-  const cwd = options.storageUri?.fsPath || process.cwd();
+  const cwd = workspaceCwd(options);
   const sessionManager = ctx.pi.SessionManager.inMemory(cwd);
   for (const message of options.history) {
     const piMessage = toPiMessage(message, providerId, apiId);
@@ -1008,7 +1251,7 @@ async function createLiveSession(
   // powershell) are registered but stay undeclared until `tools_activate` turns
   // them on — the catalog rides in the meta tool's description.
   const loadoutEnabled = config.tools.onDemand !== false;
-  // Sub-agents (parity with Cline's spawn_agent): one level deep — a child
+  // Sub-agents (`spawn_agent`): one level deep — a child
   // session never spawns grandchildren.
   const spawnAgentEnabled =
     spawnDepth === 0 && config.subagents?.enabled !== false;
@@ -1018,11 +1261,23 @@ async function createLiveSession(
         exclude: spawnAgentEnabled ? undefined : [TOOL_SPAWN_AGENT],
       })
     : undefined;
+  // Register the state under the chat's session key so the «Context» popover
+  // (`listHarborDeferredSystemTools`) sees the hidden loadout tools. Root
+  // sessions only: a spawned child shares the parent's chatId and must not
+  // overwrite the parent's registration.
+  if (spawnDepth === 0) {
+    const sessionKey = String(options.chatId || "default");
+    if (loadoutState) {
+      setSessionToolLoadout(sessionKey, loadoutState);
+    } else {
+      disposeSessionToolLoadout(sessionKey);
+    }
+  }
   const loadoutOptionalNames = loadoutState
     ? loadoutState.optional.map((tool) => tool.name)
     : [];
   const coreToolNames = readonlyMode ? READ_ONLY_TOOLS : AGENT_TOOLS;
-  // Harbor extra tools (parity with Cline `extraTools`): plan card, verify
+  // Harbor extra tools: plan card, verify
   // edits, http_request, project memory, code intelligence, vision inspect.
   // Implementations are registered below — here only the names join the list.
   const harborModeId = String(options.agentMode || "agent").toLowerCase();
@@ -1088,10 +1343,29 @@ async function createLiveSession(
                 return { block: true, reason: roReason };
               }
               // Harbor git policy first: blocked commands never reach approval
-              // (same order as Cline's `beforeTool` guard).
+              // (same order as the host `beforeTool` guard).
               const gitReason = harborBlockedToolCallReason(toolName, event?.input);
               if (gitReason) {
                 return { block: true, reason: gitReason };
+              }
+              // The pre-run workspace snapshot must land before anything that
+              // can touch files. Reads / todo / MCP metadata never wait for it.
+              if (isWriteToolName(toolName)) {
+                const pendingCheckpoint = checkpointBarrier.get();
+                if (pendingCheckpoint) {
+                  // Status: the write tool waits on the snapshot, not on the
+                  // model. Sub-agents leave the parent's status alone.
+                  if (spawnDepth === 0) {
+                    options.callbacks.onPhase?.(
+                      "thinking",
+                      turnWaitLabel(
+                        "checkpoint",
+                        resolveUiLanguage(getConfig().language)
+                      )
+                    );
+                  }
+                  await pendingCheckpoint.catch(() => undefined);
+                }
               }
               const decision = await requestHarborToolApproval({
                 toolName,
@@ -1104,6 +1378,10 @@ async function createLiveSession(
             });
           },
         },
+        // «Context» popover: capture the real request of every root LLM call.
+        // Child (spawn) sessions never register it — their requests are not
+        // this chat's context window (legacy runtime skipped them too).
+        ...(spawnDepth === 0 ? [createPiContextBreakdownInlineExtension()] : []),
         ...(mcpServers.length
         ? [
               {
@@ -1125,7 +1403,10 @@ async function createLiveSession(
                     errors: [],
                   }),
                   createTransport: (entry: any) => createHarborMcpTransport(String(entry?.name || ""), readonlyMode),
-                  startupWaitMs: 5000,
+                  // Bound the pre-prompt wait for direct MCP servers: a slow
+                  // server must not hold the first round trip (its tools
+                  // become available once connected).
+                  startupWaitMs: 2000,
                 }),
               },
             ]
@@ -1192,7 +1473,9 @@ async function createLiveSession(
       providerId,
       apiId,
       options.agentMode,
-      loadoutEnabled
+      loadoutEnabled,
+      piInstructionsFingerprint(options),
+      mcpFingerprint
     ),
   };
 }
@@ -1210,7 +1493,7 @@ const PI_TO_CARD_NAME: Record<string, string> = {
   write: "editor",
 };
 
-/** Reshape Pi arguments into the Cline shapes the timeline labels read. */
+/** Reshape Pi arguments into the shapes the timeline labels read. */
 function cardArgs(name: string, args: Record<string, unknown>): Record<string, unknown> {
   const path = String(args.path || args.file_path || args.relativePath || "").trim();
   if (name === "read") return { files: [{ path }] };
@@ -1298,9 +1581,85 @@ export async function prewarmPiRuntime(): Promise<void> {
   }
 }
 
+/**
+ * Working directory of a Pi turn: the first workspace folder (the same rule
+ * the MCP manager uses). `options.storageUri` is the extension's own storage
+ * dir — as a session cwd it would run shell/file tools out of
+ * `User/workspaceStorage/<hash>`, hide `.harbor/skills` and `AGENTS.md` (the
+ * resource loader reads context files from cwd; turn context deliberately
+ * omits AGENTS.md), and point project memory at the wrong root. Lazy require
+ * so unit tests can load this module through the headless stub.
+ */
+export function workspaceCwd(options: AgentTurnOptions): string {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const vscode = require("vscode") as typeof import("vscode");
+    const folder = vscode.workspace?.workspaceFolders?.[0]?.uri.fsPath;
+    if (folder) return folder;
+  } catch {
+    /* no workspace folder (empty window / headless): fall back below */
+  }
+  return options.storageUri?.fsPath || process.cwd();
+}
+
+/** What a trivial turn may skip. */
+export interface TrivialTurnPlan {
+  /** No IDE snapshot (git / diagnostics / active file) in the prompt. */
+  skipContext: boolean;
+  /**
+   * No tools this turn: one round trip instead of a tool-driven exploration.
+   * Session history is kept, so the answer still follows the conversation.
+   */
+  noTools: boolean;
+}
+
+const TRIVIAL_NONE: TrivialTurnPlan = { skipContext: false, noTools: false };
+
+/** Never needs tools or context: greetings, thanks, presence checks, small talk. */
+const TRIVIAL_NO_TOOL_PATTERNS: RegExp[] = [
+  /^(привет|приветик|здравствуй|здравствуйте|здрасте|хай|hello|hi|hey|добрый день|доброе утро|добрый вечер|доброй ночи|ку|алло)$/u,
+  /^(пока|до свидания|прощай|bye|goodbye|спасибо|благодарю|спс|thanks|thank you)$/u,
+  /^(тут|здесь|на месте|я тут|ты тут|ты здесь|на связи|ты меня слышишь)$/u,
+  /^(как дела|как ты|как жизнь|что нового|как настроение|как поживаешь)$/u,
+];
+
+/**
+ * Short acknowledgements: no IDE context either — but the model may still need
+ * a tool («да» answers «запустить тесты?»), so tools stay.
+ */
+const TRIVIAL_ACK_PATTERNS: RegExp[] = [
+  /^(ок|окей|ага|угу|понял|поняла|понятно|ясно|хорошо|ладно|да|нет|неа|жду|готово|отлично|супер)$/u,
+];
+
+/**
+ * Trivial-turn detector for the fast path (greeting / «тут?» → one round trip
+ * instead of five). Deliberately conservative: an anchored full-match
+ * whitelist, so anything code-, file- or task-shaped — «посмотри в файл»,
+ * «да, и запусти тесты» — takes the normal path. Attachments are excluded by
+ * the caller.
+ */
+export function trivialTurnPlan(raw: string): TrivialTurnPlan {
+  const text = String(raw || "");
+  if (!text.trim() || /[\r\n]/.test(text)) return TRIVIAL_NONE;
+  const normalized = text
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase()
+    .replace(/[!?.,:;…]+$/u, "")
+    .trim();
+  if (!normalized || normalized.length > 80) return TRIVIAL_NONE;
+  if (TRIVIAL_NO_TOOL_PATTERNS.some((re) => re.test(normalized))) {
+    return { skipContext: true, noTools: true };
+  }
+  if (TRIVIAL_ACK_PATTERNS.some((re) => re.test(normalized))) {
+    return { skipContext: true, noTools: false };
+  }
+  return TRIVIAL_NONE;
+}
+
 export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMessage[]> {
   // Git policy state for this turn (read by the `tool_call` guard) — the same
-  // three values the Cline path sets in `runClineAgentTurn`.
+  // three values every Harbor turn sets.
   setHarborGitGuardUserText(options.userText || "");
   setHarborGitGuardChatUserTexts(
     (options.priorUiMessages || [])
@@ -1308,8 +1667,29 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
       .map((m) => String(m.text || ""))
   );
   setHarborGitGuardAllowShellGit(isToolGroupAutoApproved("commands"));
-  // Same phase breakdown the Cline path logs to «Harbor Agent Timing».
+  // A pasted Figma URL with Harbor Figma MCP disconnected → surface the
+  // «connect in Settings» toast first, before anything else touches the turn
+  // (same gate and priority the legacy runtime used: right after the guards).
+  if (shouldNotifyFigmaNeedsConnect(options.userText)) {
+    options.callbacks.onFigmaNeedsConnect?.();
+  }
+  // Same phase breakdown the «Harbor Agent Timing» log expects.
   const timing = new TurnTiming();
+  // Lazy Figma connect + MCP tool fingerprint, started in parallel (the legacy
+  // runtime fanned these out the same way): both settle before the session
+  // fingerprint below — a turn without a Figma URL resolves immediately, a
+  // Figma turn pays the bounded connect here so the session picks the tools up.
+  timing.start("figma");
+  const figmaConnectPromise = (async () => {
+    if (!messageHasFigmaUrl(String(options.userText || ""))) {
+      return false;
+    }
+    return !(await ensureHarborFigmaConnected());
+  })();
+  timing.start("fingerprint");
+  const mcpFingerprintPromise = harborMcpToolFingerprint(
+    piTurnReadonlyMode(options)
+  );
   timing.start("context");
   const ctx = await ensureContext();
   timing.end("context");
@@ -1333,16 +1713,30 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
   }
 
   const chatId = options.chatId || "default";
-  // UI «уровень интеллекта» → Pi thinking level. Cline gets the same value as
-  // `reasoningEffort`; Pi clamps it to what the model supports.
+  // UI «уровень интеллекта» → Pi thinking level: resolve the run's
+  // `reasoningEffort`, then Pi clamps it to what the model supports.
   const thinkingLevel = toPiThinkingLevel(
     resolveReasoningEffortForRun(options.model, options.reasoningEffort)
+  );
+  // Await the parallel phases: the session fingerprint must see the MCP tool
+  // set (a Figma connect changes it), and the prompt needs the connect result
+  // for the unavailable note. Neither promise can reject — both helpers
+  // swallow their own errors.
+  const figmaUnavailable = await figmaConnectPromise;
+  timing.end("figma");
+  const mcpFingerprint = await mcpFingerprintPromise;
+  timing.end("fingerprint");
+  timing.note(
+    "mcpTools",
+    mcpFingerprint ? mcpFingerprint.split(",").filter(Boolean).length : 0
   );
   const fingerprint = piSessionFingerprint(
     providerId,
     apiId,
     options.agentMode,
-    getConfig().tools.onDemand !== false
+    getConfig().tools.onDemand !== false,
+    piInstructionsFingerprint(options),
+    mcpFingerprint
   );
   let live = sessions.get(chatId);
   const reusedSession = Boolean(
@@ -1355,7 +1749,15 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
     } catch {
       /* ignore */
     }
-    live = await createLiveSession(ctx, options, providerId, apiId, model);
+    live = await createLiveSession(
+      ctx,
+      options,
+      providerId,
+      apiId,
+      model,
+      0,
+      mcpFingerprint
+    );
     sessions.set(chatId, live);
     enforcePiSessionCap(chatId);
     timing.end("session");
@@ -1374,29 +1776,58 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
   const toolArgsById = new Map<string, { raw: Record<string, unknown>; preview: string }>();
   let compactionSeq = 0;
 
-  // Workspace checkpoint before the run (parity with Cline's git checkpoint):
+  // Trivial-turn fast path («тут?», «привет»): the answer comes from chat
+  // history in one round trip — no IDE snapshot, no tools. Attachments always
+  // take the normal path; see `trivialTurnPlan`.
+  const trivial = options.attachments?.length
+    ? { skipContext: false, noTools: false }
+    : trivialTurnPlan(options.userText);
+
+  // Root request captured for the «Context» popover (by the session's
+  // `harbor.context-breakdown` extension) — consumed by the usage event that
+  // answers it, exactly like the legacy runtime paired request → first usage.
+  let pendingBreakdownRequest: CapturedModelRequest | undefined;
+
+  // Workspace checkpoint before the run:
   // the card restores files, «Compare» opens the diffs. Best-effort — the turn
-  // runs even when the snapshot fails.
-  if (!isReadonlyPolicy(getModeById(options.agentMode).tools)) {
-    try {
-      const manifest = await savePiCheckpoint({
-        cwd: options.storageUri?.fsPath || process.cwd(),
-        chatId,
-      });
-      if (manifest) {
-        callbacks.onStep?.({
-          stepId: `checkpoint-${manifest.runCount}`,
-          kind: "checkpoint",
-          text: "Workspace checkpoint saved — click to restore files",
-          checkpointRunCount: manifest.runCount,
-        } as AgentStepEvent);
-      }
-    } catch {
-      /* snapshot failure must not block the turn */
-    }
-  }
+  // runs even when the snapshot fails — and gated by
+  // `agentPanel.checkpoints.enabled`. Started here and awaited
+  // right before the prompt, so it overlaps the prompt/context build instead
+  // of adding its own delay. Skipped for tool-less trivial turns: nothing can
+  // edit the workspace then.
+  const checkpointPromise =
+    !trivial.noTools &&
+    getConfig().checkpoints.enabled !== false &&
+    !isReadonlyPolicy(getModeById(options.agentMode).tools)
+      ? (async (): Promise<void> => {
+          timing.start("checkpoint");
+          try {
+            const manifest = await savePiCheckpoint({
+              cwd: workspaceCwd(options),
+              chatId,
+            });
+            if (manifest) {
+              callbacks.onStep?.({
+                stepId: `checkpoint-${manifest.runCount}`,
+                kind: "checkpoint",
+                text: "Workspace checkpoint saved — click to restore files",
+                checkpointRunCount: manifest.runCount,
+              } as AgentStepEvent);
+            }
+          } catch {
+            /* snapshot failure must not block the turn */
+          } finally {
+            timing.end("checkpoint");
+          }
+        })()
+      : Promise.resolve();
 
   retention.setBusy(chatId, true);
+  // Status text for the panel: «what are we waiting for» — without it a slow
+  // first token, a hung git and a connecting MCP server look exactly the same.
+  const waitLabel = (kind: TurnWaitKind, detail = ""): string =>
+    turnWaitLabel(kind, resolveUiLanguage(getConfig().language), detail);
+
   const unsubscribe = live.session.subscribe((event: any) => {
     switch (event.type) {
       case "message_start":
@@ -1412,6 +1843,8 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
             ttftMs = Date.now() - startedAt;
             timing.end("ttft");
             callbacks.onTiming?.({ ttftMs });
+            // Status: the first token is in — the model is answering, not stuck.
+            callbacks.onPhase?.("thinking", waitLabel("answering"));
           }
           callbacks.onAssistantDelta?.(delta);
         }
@@ -1428,7 +1861,28 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
         }
         const usage = event.message.usage;
         if (usage) {
-          callbacks.onUsage?.(piUsageToContextUsage(usage));
+          const info = piUsageToContextUsage(usage);
+          // The captured request is consumed by the usage that answers it
+          // (legacy runtime paired them the same way).
+          const captured = pendingBreakdownRequest;
+          pendingBreakdownRequest = undefined;
+          callbacks.onUsage?.({
+            ...info,
+            ...(captured
+              ? {
+                  breakdown: buildPiContextBreakdown(captured, {
+                    model: options.model,
+                    readonlyMode: piTurnReadonlyMode(options),
+                    sessionId: chatId,
+                    autoCompact: getConfig().autoCompact,
+                    usage: {
+                      promptTokens: info.promptTokens,
+                      completionTokens: info.completionTokens,
+                    },
+                  }),
+                }
+              : {}),
+          });
         }
         break;
       }
@@ -1505,13 +1959,31 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
     void live?.session?.abort?.();
   };
   options.signal?.addEventListener("abort", abortHandler);
-  callbacks.onPhase?.("cline", `Pi · ${apiId}`);
+  callbacks.onPhase?.("running", `Pi · ${apiId}`);
   activePrompts += 1;
+  // Trivial turn: declare no tools to the model for this turn only — the
+  // previous loadout comes back in `finally`, so the next turn is unaffected.
+  let restoreActiveTools: string[] | undefined;
+  if (trivial.noTools) {
+    try {
+      const active = live.session.getActiveToolNames() || [];
+      if (active.length) {
+        restoreActiveTools = active;
+        live.session.setActiveToolsByName([]);
+      }
+    } catch {
+      restoreActiveTools = undefined;
+    }
+  }
   try {
     applyThinkingLevel(live.session, thinkingLevel);
     // Full turn prompt: inlined attachment files, @-mentions, IDE context
     // (active file, open tabs, git status, diagnostics) and images — the same
-    // blocks the Cline path assembles (src/piTurnPrompt.ts).
+    // blocks `src/piTurnPrompt.ts` assembles. Trivial turns
+    // skip the IDE snapshot block.
+    callbacks.onPhase?.("thinking", waitLabel("context"));
+    const pendingMcp = trivial.noTools ? [] : pendingMcpServers();
+    timing.start("prompt");
     const turnPrompt = await buildPiTurnPrompt({
       userText: options.userText,
       attachments: options.attachments,
@@ -1522,23 +1994,63 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
       agentMode: options.agentMode,
       lastAgentEditedPaths: options.lastAgentEditedPaths,
       reusedSession,
+      skipTurnContext: trivial.skipContext,
+      // Tools of a still-connecting MCP server land mid-turn — say so, or the
+      // model reports «нет доступа» and gives up. Trivial turns have no tools.
+      pendingMcpServers: pendingMcp,
+      // The turn referenced a Figma URL and the lazy connect failed — the
+      // prompt tells the model how to get access (legacy runtime note).
+      figmaConnectFailed: figmaUnavailable,
       signal: options.signal,
       onStep: (event) => callbacks.onStep?.(event),
     });
+    timing.end("prompt");
+    timing.note("promptChars", turnPrompt.prompt.length, true);
     const turnEditedPaths = new Set<string>();
-    await withTurnEditedPaths(turnEditedPaths, () =>
-      withTodoStepEmitter(
-        (step) => callbacks.onStep?.(step),
-        () =>
-          withInspectableImages(turnPrompt.imageDataUrls, () =>
-            live.session.prompt(turnPrompt.prompt, {
-              images: turnPrompt.images,
-            })
-          )
+    // The checkpoint runs in parallel with the prompt build and is NOT awaited
+    // here: holding it back would add its ~1 s to every first token. Write
+    // tools wait for it instead (the `tool_call` hook below), so the snapshot
+    // still lands before any file can change.
+    // Status: a slow first token and a hang look the same without it.
+    callbacks.onPhase?.(
+      "thinking",
+      pendingMcp.length
+        ? waitLabel("mcp", pendingMcp.join(", "))
+        : waitLabel("model")
+    );
+    await checkpointBarrier.run(checkpointPromise, () =>
+      withTurnEditedPaths(turnEditedPaths, () =>
+        withTodoStepEmitter(
+          (step) => callbacks.onStep?.(step),
+          () =>
+            withInspectableImages(turnPrompt.imageDataUrls, () =>
+              // ALS scope: the session's `harbor.context-breakdown` extension
+              // pushes the real request of this prompt into the turn's sink.
+              withContextBreakdownSink(
+                (request) => {
+                  pendingBreakdownRequest = request;
+                },
+                () =>
+                  live.session.prompt(turnPrompt.prompt, {
+                    images: turnPrompt.images,
+                  })
+              )
+            )
+        )
       )
     );
   } finally {
+    // The snapshot finished during the turn in the normal case; this catch-up
+    // await only matters for fast read-only turns (and never rejects).
+    await checkpointPromise;
     activePrompts -= 1;
+    if (restoreActiveTools) {
+      try {
+        live.session.setActiveToolsByName(restoreActiveTools);
+      } catch {
+        /* tools stay as they are */
+      }
+    }
     retention.setBusy(chatId, false);
     schedulePiChatIdleEvict(chatId);
     options.signal?.removeEventListener("abort", abortHandler);
@@ -1569,8 +2081,8 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
 /**
  * Live-session retention: LRU cap + idle-evict of live Pi sessions. The policy
  * lives in src/runtime/piSessionRetention.ts (unit-tested there); host
- * chat-lifecycle signals arrive through the Cline exports
- * (`retainClineChatSession` & co in src/clineRuntime.ts forward here).
+ * chat-lifecycle signals arrive through the host facade
+ * (`retainChatSession` & co in src/runtime/chatSessions.ts forward here).
  */
 export { PI_MAX_LIVE_SESSIONS } from "./piSessionRetention";
 
@@ -1616,6 +2128,9 @@ export function enforcePiSessionCap(protectedChatId: string): void {
 export function disposePiChatSession(chatId: string | undefined): void {
   if (!chatId) return;
   retention.noteDisposed(chatId);
+  // Release the registered tool-loadout state — it lives in a module-level
+  // map keyed by the same chat id (see createLiveSession).
+  disposeSessionToolLoadout(chatId);
   const live = sessions.get(chatId);
   sessions.delete(chatId);
   try {
@@ -1623,6 +2138,10 @@ export function disposePiChatSession(chatId: string | undefined): void {
   } catch {
     /* ignore */
   }
+}
+/** Drop every live Pi session (chat list reset / workspace switch). */
+export function disposeAllPiChatSessions(): void {
+  for (const chatId of [...sessions.keys()]) disposePiChatSession(chatId);
 }
 
 /** Release every Pi session and loopback proxy (extension deactivate). */

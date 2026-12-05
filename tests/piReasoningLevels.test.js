@@ -27,7 +27,7 @@ test("Harbor reasoning levels map onto Pi thinking levels", () => {
   assert.equal(toPiThinkingLevel("xhigh"), "xhigh");
 });
 
-test("UI aliases map like the Cline path", () => {
+test("UI aliases map like the legacy host", () => {
   assert.equal(toPiThinkingLevel("off"), "off", "«Off» в UI — это none");
   assert.equal(toPiThinkingLevel("max"), "xhigh");
   assert.equal(toPiThinkingLevel("extra-high"), "xhigh");

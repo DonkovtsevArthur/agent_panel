@@ -176,7 +176,7 @@
       byId[c.id] = Math.max(0, Number(c.tokens) || 0);
     }
     // Percentages are of the auto-compact budget: the chat never grows past
-    // it (Cline compacts there), so «11 % of 256k» would overstate the room.
+    // it (compaction kicks in there), so «11 % of 256k» would overstate the room.
     const trigger = data ? contextCompactTrigger(data, byId) : 0;
     const max = trigger > 0 ? trigger : windowTokens;
     const head =

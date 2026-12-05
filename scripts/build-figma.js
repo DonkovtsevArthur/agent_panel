@@ -89,7 +89,7 @@ function copyManifest() {
       "Harbor Figma UI cut list (not in ui.js):",
       "- media/src/panel/* IDE modules",
       "- JetBrains polyfills, MCP/Skills, SCM/commit UI",
-      "- Cline / sidecar",
+      "- Host sidecar (runs outside the plugin)",
       "",
       "Runtime: ui.html + chunked __HTML_UI__ fallback in code.js (Dev Mode).",
       "",

@@ -315,30 +315,34 @@ export async function loadWorkspaceRules(
 }
 
 /**
- * Cline loads the workspace AGENTS.md into the session rules (system prompt)
- * with no size limit, so a huge file is re-sent with every request. Above this
- * cap Harbor takes AGENTS.md out of Cline's rule search paths and injects a
+ * The workspace AGENTS.md is loaded into the session rules (system prompt)
+ * with no size limit, so a huge file would be re-sent with every request. Above
+ * this cap Harbor takes AGENTS.md out of the rule search paths and injects a
  * truncated copy itself (see `loadOversizedWorkspaceAgentsMd`).
  */
 export const SESSION_AGENTS_MD_CHAR_CAP = 12_000;
 
 /**
- * Cline's default rule search paths (`resolveRulesConfigSearchPaths` in
- * vendor/cline/sdk/packages/shared/src/storage/paths.ts) minus the workspace
- * AGENTS.md. Keep in sync on re-fork. `<workspace>/.cline` is appended by
- * Cline itself when `workspacePath` is passed.
+ * Legacy host rule search paths (the pre-Pi runtime's
+ * `resolveRulesConfigSearchPaths`) minus the workspace AGENTS.md. Kept because
+ * they point at the user's own rule folders — `.clinerules`,
+ * `<workspace>/.cline/rules`, `~/.cline/rules`, `~/Documents/Cline/Rules` —
+ * which Harbor still reads for user rules/skills.
  */
-export function clineRuleSearchPathsWithoutWorkspaceAgentsMd(
+export function legacyRuleSearchPathsWithoutWorkspaceAgentsMd(
   workspacePath: string,
   homeDir: string = os.homedir()
 ): string[] {
-  const clineDir = String(process.env.CLINE_DIR || "").trim() ||
+  // Legacy user skills/rules dir: env override `CLINE_DIR` (kept — existing
+  // user setting) or `~/.cline`. The `.cline` path stays so user-owned
+  // skills/rules keep loading.
+  const LEGACY_CLINE_SKILLS_DIR = String(process.env.CLINE_DIR || "").trim() ||
     path.join(homeDir, ".cline");
   return [
     path.join(workspacePath, ".clinerules"),
     path.join(workspacePath, ".cline", "rules"),
     path.join(homeDir, ".agents", "AGENTS.md"),
-    path.join(clineDir, "rules"),
+    path.join(LEGACY_CLINE_SKILLS_DIR, "rules"),
     path.join(homeDir, "Documents", "Cline", "Rules"),
   ];
 }
@@ -379,8 +383,7 @@ export function formatOversizedWorkspaceAgentsMdRule(
 
 /**
  * Returns the truncated AGENTS.md rule when the workspace AGENTS.md is larger
- * than the cap; undefined when it is missing or small enough for Cline to load
- * as usual.
+ * than the cap; undefined when it is missing or small enough to load as usual.
  */
 export async function loadOversizedWorkspaceAgentsMd(
   workspacePath: string,

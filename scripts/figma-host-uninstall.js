@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Remove auto-start for Harbor Figma Cline host (macOS LaunchAgent / Windows registry). */
+/** Remove auto-start for Harbor Figma host (macOS LaunchAgent / Windows registry). */
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -25,7 +25,7 @@ if (process.platform === "darwin") {
   if (fs.existsSync(plist)) {
     fs.unlinkSync(plist);
   }
-  console.log("Harbor Figma Cline host uninstalled (macOS LaunchAgent removed).");
+  console.log("Harbor Figma host uninstalled (macOS LaunchAgent removed).");
 } else if (process.platform === "win32") {
   const regKey = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
   const regName = "HarborFigmaHost";
@@ -40,7 +40,7 @@ if (process.platform === "darwin") {
   } catch {
     /* ignore */
   }
-  console.log("Harbor Figma Cline host uninstalled (Windows startup entry removed).");
+  console.log("Harbor Figma host uninstalled (Windows startup entry removed).");
 } else {
   console.log("Auto-start uninstall not supported on this OS. Kill the host process manually.");
 }

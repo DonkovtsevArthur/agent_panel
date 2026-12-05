@@ -1,5 +1,5 @@
 /**
- * Cline wiring for the tool loadout (`src/toolLoadout.ts`):
+ * Host wiring for the tool loadout (`src/toolLoadout.ts`):
  *
  * - `tools_activate` — extraTool that turns optional tools on for the session;
  * - `harbor.tool-loadout` — a `beforeModel` extension that narrows the tool
@@ -35,11 +35,11 @@ type CreateTool = (config: {
 
 export const HARBOR_TOOL_LOADOUT_EXTENSION_NAME = "harbor.tool-loadout";
 
-/** One loadout state per Cline session (created at `core.start`). */
+/** One loadout state per session (created at session start). */
 const statesBySession = new Map<string, ToolLoadoutState>();
 
 export function createSessionToolLoadout(sessionId: string): ToolLoadoutState {
-  const state = createToolLoadoutState("cline");
+  const state = createToolLoadoutState("harbor");
   const key = String(sessionId || "").trim();
   if (key) {
     statesBySession.set(key, state);
@@ -58,6 +58,17 @@ export function getSessionToolLoadout(
   sessionId: string
 ): ToolLoadoutState | undefined {
   return statesBySession.get(String(sessionId || "").trim());
+}
+
+/** Register a loadout state the runtime built itself (the Pi runner does). */
+export function setSessionToolLoadout(
+  sessionId: string,
+  state: ToolLoadoutState
+): void {
+  const key = String(sessionId || "").trim();
+  if (key) {
+    statesBySession.set(key, state);
+  }
 }
 
 /** Schemas the loadout keeps out of the request (Context popover input). */
@@ -103,7 +114,7 @@ export function createHarborToolLoadoutExtension(state: ToolLoadoutState): {
 }
 
 /**
- * Merge the extension into a Cline session `extensions` array (idempotent).
+ * Merge the extension into a session `extensions` array (idempotent).
  * Prepended on purpose: it must run before `harbor.context-breakdown`, so the
  * «Context» popover measures the narrowed list that is actually sent.
  */

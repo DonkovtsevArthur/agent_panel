@@ -1,5 +1,5 @@
 /**
- * Harbor Skills discovery for the Figma Cline sidecar.
+ * Harbor Skills discovery for the Figma host (Pi sidecar).
  * Scans ~/.harbor/skills, bundled out/figma-skills, and repo .harbor/skills.
  */
 import * as fs from "fs";
@@ -27,29 +27,3 @@ export function resolveFigmaSkillDirectories(): string[] {
   return [...new Set(dirs)];
 }
 
-export function buildFigmaUserInstructionService(
-  bundle: {
-    createUserInstructionConfigService?: (options: {
-      skills?: { directories: string[]; includePluginSkills?: boolean };
-      rules?: { workspacePath: string };
-      workflows?: { workspacePath: string };
-    }) => unknown;
-  },
-  cwd: string
-): unknown | undefined {
-  if (typeof bundle.createUserInstructionConfigService !== "function") {
-    return undefined;
-  }
-  const directories = resolveFigmaSkillDirectories();
-  if (!directories.length) {
-    return undefined;
-  }
-  return bundle.createUserInstructionConfigService({
-    skills: {
-      directories,
-      includePluginSkills: false,
-    },
-    rules: { workspacePath: cwd },
-    workflows: { workspacePath: cwd },
-  });
-}

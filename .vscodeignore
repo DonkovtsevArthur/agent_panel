@@ -33,7 +33,6 @@ media/src/**
 tests/**
 AGENTS.md
 docs/**
-vendor/**
 packages/**
 jetbrains/**
 jetbrains-opencode/**
@@ -41,6 +40,14 @@ figma/**
 .tmp-harbor-qa/**
 .claude/**
 .delta/**
+.mimocode/**
+.harbor-figma-dev/**
 
 # Отдельный VS Code-плагин OpenCode Deploy — свой package.json и vsix
 vscode-opencode-deploy/**
+
+# Внутренние материалы репозитория — не должны уезжать в публичный VSIX
+# (Marketplace): планы задач, корпоративные dsh-провайдеры с внутренними
+# хостами и debug.log. В репозитории файлы остаются.
+.pi/**
+dsh-plugins/**

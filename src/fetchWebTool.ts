@@ -1,6 +1,6 @@
 /**
  * Harbor extraTool: `fetch_web_content` — fetch a public web page and return it
- * as plain text (parity with Cline's built-in of the same name).
+ * as plain text (same contract as the previous host's built-in of the same name).
  *
  * Uses `harborFetch` so corporate TLS policy applies; SSRF guard mirrors
  * `http_request`: only http(s) URLs, no credentials in the URL, size-capped

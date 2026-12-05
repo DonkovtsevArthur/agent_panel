@@ -1,6 +1,6 @@
 /**
- * Turn prompt for the Pi runtime — parity with the prompt the Cline path
- * assembles in `runClineAgentTurn`:
+ * Turn prompt for the Pi runtime — the full per-turn prompt assembly
+ * (attachments, mentions, IDE context, nudges):
  *
  * - inlined attachment files (`buildInlinedAttachmentsPrompt`);
  * - special @-mentions (@problems / @terminal / @url live snapshots);
@@ -12,9 +12,9 @@
  * - per-turn nudges: verify edits, sub-agents, vision inspect, todo plan card,
  *   history-images reminder, Figma runtime note.
  *
- * Pure turn assembly — the runtime owns session/tools. The Cline path keeps its
- * own inline version (it interleaves ALS sinks and timing phases); both call
- * the same primitives, so the blocks cannot drift in content.
+ * Pure turn assembly — the runtime owns session/tools. The turn runner keeps
+ * its own inline version (it interleaves ALS sinks and timing phases); both
+ * call the same primitives, so the blocks cannot drift in content.
  */
 import type * as vscode from "vscode";
 import {
@@ -27,7 +27,7 @@ import {
 } from "./attachments";
 import type { AgentStepEvent } from "./agentSteps";
 import { needsPlanCard, needsVerifyNudge } from "./autoMode";
-import { appendFigmaRuntimeNudge } from "./clineMcpTools";
+import { appendFigmaRuntimeNudge } from "./mcp/harborTools";
 import {
   getConfig,
   getModeById,
@@ -40,6 +40,7 @@ import {
   appendTodoRuntimeNudge,
   appendVerifyRuntimeNudge,
   appendVisionInspectRuntimeNudge,
+  harborFigmaUnavailableNoteForLanguage,
   resolveUiLanguage,
 } from "./i18n";
 import { buildSpecialMentionsPrompt } from "./mentions";
@@ -50,7 +51,7 @@ import {
   buildTurnContextBlock,
 } from "./turnContext";
 
-/** Image data URL limits — same budget as the Cline path. */
+/** Image data URL limits — same budget as before. */
 const MAX_TURN_IMAGES = MAX_ATTACHMENTS;
 const MAX_IMAGE_CHARS = Math.ceil(MAX_IMAGE_BYTES * (4 / 3)) + 128;
 
@@ -73,11 +74,23 @@ export interface PiTurnPromptInput {
   lastAgentEditedPaths?: string[];
   /** A live session is reused — follow-up turns may slim the IDE context. */
   reusedSession: boolean;
+  /**
+   * Trivial turn (greeting / «тут?»): skip the IDE snapshot block entirely —
+   * the turn answers from chat history in one round trip.
+   */
+  skipTurnContext?: boolean;
+  /** MCP servers still connecting — the prompt tells the model they are coming. */
+  pendingMcpServers?: string[];
+  /**
+   * The turn referenced a Figma URL but the lazy Harbor Figma MCP connect
+   * failed — the prompt tells the model how to get access instead of letting
+   * it claim Figma is impossible (same note the legacy runtime appended).
+   */
+  figmaConnectFailed?: boolean;
   signal?: AbortSignal;
   /** Vision-helper cards land in the same timeline as tool cards. */
   onStep?: (event: AgentStepEvent) => void;
 }
-
 export interface PiTurnPromptResult {
   /** User prompt text (already carries context blocks and nudges). */
   prompt: string;
@@ -194,6 +207,25 @@ function isReadonlyModeId(modeId: string): boolean {
   return isReadonlyPolicy(getModeById(modeId).tools);
 }
 
+/** One line about MCP servers that are still connecting (`pendingMcpServers`). */
+export function buildPendingMcpNote(
+  serverNames: string[],
+  lang: string = "ru"
+): string {
+  const names = [
+    ...new Set(
+      serverNames.map((name) => String(name || "").trim()).filter(Boolean)
+    ),
+  ];
+  if (!names.length) {
+    return "";
+  }
+  const list = names.join(", ");
+  return lang === "ru"
+    ? `# MCP-серверы подключаются\nЕщё подключаются: ${list}. Их инструменты появятся прямо в этом ходе — если задача их требует, дождись их и вызови, а не сообщай, что доступа нет.`
+    : `# MCP servers still connecting\nStill connecting: ${list}. Their tools land during this turn — if the task needs them, wait and call them rather than reporting them unavailable.`;
+}
+
 export async function buildPiTurnPrompt(
   input: PiTurnPromptInput
 ): Promise<PiTurnPromptResult> {
@@ -232,12 +264,15 @@ export async function buildPiTurnPrompt(
   }
 
   // IDE context (active file, tabs, git status, diagnostics) — skip when the
-  // turn is about images, and slim it on follow-ups of a live session.
+  // turn is about images, when the message is trivial («тут?»), and slim it on
+  // follow-ups of a live session.
   const followUpContextMode = input.reusedSession
     ? config.turnContext.followUps
     : "full";
   const turnContext =
-    currentHasImage || followUpContextMode === "none"
+    currentHasImage ||
+    input.skipTurnContext ||
+    followUpContextMode === "none"
       ? ""
       : await buildTurnContextBlock({
           skipActiveFilePrefetch: activeFileAlreadyInlined(inlined.paths),
@@ -247,6 +282,13 @@ export async function buildPiTurnPrompt(
         });
   if (turnContext) {
     prompt = prompt ? `${prompt}\n\n${turnContext}` : turnContext;
+  }
+  // MCP servers that are still connecting: their tools land mid-turn (the
+  // transport announces them). Without this line the model reports the server
+  // as unavailable and gives up instead of waiting for the tools.
+  const mcpNote = buildPendingMcpNote(input.pendingMcpServers || [], lang);
+  if (mcpNote) {
+    prompt = prompt ? `${prompt}\n\n${mcpNote}` : mcpNote;
   }
   if (!prompt) {
     prompt = "Look at the attached image(s) and answer.";
@@ -313,8 +355,11 @@ export async function buildPiTurnPrompt(
   }
 
   prompt = appendFigmaRuntimeNudge(prompt);
-
-  // Per-turn nudges — same gates as the Cline path.
+  if (input.figmaConnectFailed) {
+    const note = harborFigmaUnavailableNoteForLanguage(lang);
+    prompt = prompt ? `${prompt}\n\n${note}` : note;
+  }
+  // Per-turn nudges — same gates as the host rules.
   const harborModeId = String(input.agentMode || "agent").toLowerCase();
   const enableTodoTool = harborModeId !== "ask";
   const verifyRulesEnabled =

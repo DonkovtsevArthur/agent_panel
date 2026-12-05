@@ -1,8 +1,8 @@
 /**
  * Harbor Advanced → "Validate TLS certificate" (`agentPanel.rejectUnauthorized`,
- * default **true**). Cline chat uses undici/`fetch`, not openaiClient's
+ * default **true**). Chat turns use undici/`fetch`, not openaiClient's
  * https.Agent — so we apply an insecure fetch dispatcher and patch
- * globalThis.fetch so every Cline path honors the setting. The process-wide
+ * globalThis.fetch so every chat path honors the setting. The process-wide
  * `NODE_TLS_REJECT_UNAUTHORIZED` env is deliberately NOT touched: disabling
  * cert checks must stay scoped to Harbor's own requests (SAST: insecure SSL
  * parameters) and never weaken unrelated code in the extension host.
@@ -517,7 +517,7 @@ function ensureGlobalFetchPatched(): void {
     return;
   }
   globalFetchPatched = true;
-  // Any Cline / SDK path that ignores providerConfig.fetch still hits this.
+  // Any path that ignores providerConfig.fetch still hits this.
   globalThis.fetch = harborFetch as typeof fetch;
 }
 
@@ -568,7 +568,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
- * Fetch for Cline gateway. When TLS validation is off, use undici Agent /
+ * Fetch for the chat gateway. When TLS validation is off, use undici Agent /
  * Node https with rejectUnauthorized:false (scoped to this fetch only; the
  * process env is never modified). Retries 429 with exponential backoff.
  */

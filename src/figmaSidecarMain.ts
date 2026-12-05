@@ -1,8 +1,8 @@
 /**
- * Harbor Figma sidecar — local Node host with Cline under the hood.
+ * Harbor Figma sidecar — local Node host with Pi under the hood.
  *
  * Figma plugin UI talks HTTP (NDJSON turn stream + toolResult).
- * Canvas tools execute in the Figma plugin; this process only runs Cline.
+ * Canvas tools execute in the Figma plugin; this process only runs Pi.
  *
  * Usage:
  *   node out/figmaSidecar.js
@@ -16,10 +16,10 @@ import { randomUUID } from "crypto";
 import { HarborHeadless } from "./vscodeHeadlessStub";
 import { applyHarborTlsPolicy } from "./tlsPolicy";
 import {
-  runFigmaClineTurn,
-  discardFigmaClineChatSession,
+  runFigmaPiTurn,
+  discardFigmaPiChatSession,
   type FigmaTurnEvent,
-} from "./figmaClineTurn";
+} from "./figmaPiTurn";
 
 const DEFAULT_PORT = 17891;
 
@@ -300,7 +300,7 @@ async function handleTurn(
   applyFigmaTlsPolicy(rejectUnauthorized);
 
   try {
-    await runFigmaClineTurn({
+    await runFigmaPiTurn({
       model,
       apiKey,
       baseUrl,
@@ -469,8 +469,8 @@ function main(): void {
         if (method === "GET" && url.pathname === "/v1/health") {
           sendJson(res, 200, {
             ok: true,
-            service: "harbor-figma-sidecar",
-            cline: true,
+            host: true,
+            runtime: "pi",
             home,
             workspace,
             port,
@@ -494,7 +494,7 @@ function main(): void {
         }
         if (method === "POST" && url.pathname === "/v1/discardChat") {
           const body = (await readJsonBody(req)) as { chatId?: string };
-          await discardFigmaClineChatSession(String(body.chatId || ""));
+          await discardFigmaPiChatSession(String(body.chatId || ""));
           sendJson(res, 200, { ok: true });
           return;
         }
@@ -526,7 +526,7 @@ function main(): void {
   server.listen(port, "127.0.0.1", () => {
     // eslint-disable-next-line no-console
     console.log(
-      `[harbor-figma] Cline sidecar listening on http://127.0.0.1:${port}`
+      `[harbor-figma] Harbor host (Pi) listening on http://127.0.0.1:${port}`
     );
     // eslint-disable-next-line no-console
     console.log(`[harbor-figma] home=${home}`);

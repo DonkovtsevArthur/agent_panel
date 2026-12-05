@@ -10,7 +10,7 @@ export const PLAN_IMPLEMENT_PREFIX_EN = "Implement the following plan:";
 export const PLAN_IMPLEMENT_PREFIX_RU = "Реализуй следующий план:";
 
 /**
- * Appended to the system prompt in Harbor Plan mode so Cline wraps the finale
+ * Appended to the system prompt in Harbor Plan mode so the model wraps the finale
  * for the proposed-plan card (Build / Plan.md) — only real implementation plans.
  */
 export const HARBOR_PLAN_MODE_CARD_HINT = [
@@ -21,8 +21,8 @@ export const HARBOR_PLAN_MODE_CARD_HINT = [
 ].join(" ");
 
 /**
- * Harbor Plan-mode rules (localized), injected into the Cline rules slot.
- * - Overrides Cline's manual-switch contract («toggle to Act mode»): in Harbor
+ * Harbor Plan-mode rules (localized), injected into the rules slot.
+ * - Overrides the manual-switch contract («toggle to Act mode»): in Harbor
  *   the user starts implementation with the «Собрать» / Build button.
  * - Card tag rules (same contract as HARBOR_PLAN_MODE_CARD_HINT).
  * - Required plan template: Build starts a fresh Agent turn that does not see
@@ -265,7 +265,7 @@ export function assistantFinaleDisplayText(
   }
   // Ask is Q&A: no Plan card / Build chip ever. Strip model-emitted
   // <proposed_plan> tags (history mimicry) and never heuristic-wrap a
-  // structured answer — Cline's plan-mode base prompt pushes Goal/Steps
+  // structured answer — the plan-mode base prompt pushes Goal/Steps
   // outlines into Ask too (harborAskModeRulesForLanguage counters it).
   if (modeId === "ask") {
     return stripProposedPlanTags(value);

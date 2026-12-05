@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 /**
- * Bundle Harbor Node sidecar for JetBrains (stdio JSON-RPC + Cline turns).
+ * Bundle Harbor Node sidecar for JetBrains (stdio JSON-RPC + agent turns).
  * Output: out/harborSidecar.js
  *
  * - Aliases `vscode` → headless stub
- * - Leaves `./clineBundle.js` external (loaded from out/ at runtime)
  */
 const path = require("path");
 const esbuild = require("esbuild");
@@ -25,10 +24,6 @@ async function main() {
     alias: {
       vscode: stub,
     },
-    external: [
-      // Loaded at runtime from the same directory as harborSidecar.js
-      "./clineBundle.js",
-    ],
     // playwright / mcp optional — mark heavy optional deps external if pulled
     packages: "bundle",
   });

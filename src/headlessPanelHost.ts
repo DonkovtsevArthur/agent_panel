@@ -8,12 +8,12 @@ import { runAgentTurn, type AgentPhase } from "./agentLoop";
 import type { AgentStepEvent } from "./agentSteps";
 import type { ContextBreakdown } from "./contextBreakdown";
 import {
-  discardClineChatSession,
-  discardClineChatSessions,
-  onClineActiveChatChanged,
-  retainClineChatSession,
-  restoreClineChatCheckpoint,
-} from "./clineRuntime";
+  discardChatSession,
+  discardChatSessions,
+  onActiveChatChanged,
+  retainChatSession,
+  restoreChatCheckpoint,
+} from "./runtime/chatSessions";
 import {
   getConfig,
   getContextWindow,
@@ -141,6 +141,7 @@ import { parseArgsInput, parseEnvLines } from "./mcpBundle";
 import type { FigmaStatusPayload } from "./mcpBundle";
 import type { McpServerRuntimeStatus } from "./mcpBundle";
 import { TODO_STEP_ID, TODO_TOOL } from "./todoTool";
+import { sweepPiCheckpoints } from "./piCheckpoints";
 
 type ProviderConnState = "unknown" | "connecting" | "connected" | "error";
 type ChatRunState = "running" | "success" | "error";
@@ -269,7 +270,7 @@ export class HeadlessPanelHost {
       settingsPath: this.opts.settingsPath,
       storageDir: path.dirname(this.opts.settingsPath),
     });
-    // Cline uses global fetch — mirror Advanced → Validate TLS.
+    // The runtime uses global fetch — mirror Advanced → Validate TLS.
     applyHarborTlsPolicy(getConfig().rejectUnauthorized);
   }
 
@@ -522,7 +523,7 @@ export class HeadlessPanelHost {
       case "restoreCheckpoint": {
         const chatId = String(msg.chatId || this.store.activeChatId || "");
         const runCount = Number(msg.checkpointRunCount);
-        const result = await restoreClineChatCheckpoint(chatId, {
+        const result = await restoreChatCheckpoint(chatId, {
           checkpointRunCount:
             Number.isFinite(runCount) && runCount > 0 ? runCount : undefined,
         });
@@ -1536,11 +1537,11 @@ export class HeadlessPanelHost {
         this.abortChatRun(id, "delete-agent");
       }
     }
-    await discardClineChatSessions(chatIds);
+    await discardChatSessions(chatIds);
     if (!archiveAgentInStore(this.store, agentId)) {
       return { ok: false };
     }
-    retainClineChatSession(this.store.activeChatId);
+    retainChatSession(this.store.activeChatId);
     await this.afterStoreMutation({ showAgentsRail: true });
     return { ok: true };
   }
@@ -1557,6 +1558,24 @@ export class HeadlessPanelHost {
     return { ok: true };
   }
 
+  /**
+   * Checkpoint store housekeeping after chats are gone — best-effort and never
+   * on the request path: the deleted chats' snapshots go in every workspace,
+   * and chat directories this store no longer knows (deleted before this
+   * cleanup existed) are orphans and go too.
+   */
+  private cleanupCheckpointsAfterChatDeletion(deletedChatIds: string[]): void {
+    const ids = deletedChatIds.filter(Boolean);
+    if (!ids.length) {
+      return;
+    }
+    const cwd = this.opts.workspaceRoot || "";
+    void sweepPiCheckpoints({
+      deleteChatIds: ids,
+      ...(cwd ? { cwd, liveChatIds: Object.keys(this.store.chats) } : {}),
+    }).catch(() => undefined);
+  }
+
   private async onDeleteAgent(agentId: string): Promise<unknown> {
     if (!agentId) {
       return { ok: false };
@@ -1569,12 +1588,13 @@ export class HeadlessPanelHost {
           this.abortChatRun(id, "delete-agent");
         }
       }
-      await discardClineChatSessions(getAgentChatIds(agent));
+      await discardChatSessions(getAgentChatIds(agent));
     }
     if (!deleteAgentFromStore(this.store, agentId)) {
       return { ok: false };
     }
-    retainClineChatSession(this.store.activeChatId);
+    this.cleanupCheckpointsAfterChatDeletion(agent ? getAgentChatIds(agent) : []);
+    retainChatSession(this.store.activeChatId);
     await this.afterStoreMutation({
       preferArchive,
       showAgentsRail: !preferArchive,
@@ -1592,12 +1612,13 @@ export class HeadlessPanelHost {
       }
       ids.push(...getAgentChatIds(agent));
     }
-    await discardClineChatSessions(ids);
+    await discardChatSessions(ids);
     const n = deleteAllArchivedAgentsFromStore(this.store);
     if (!n) {
       return { ok: true, deleted: 0 };
     }
-    retainClineChatSession(this.store.activeChatId);
+    this.cleanupCheckpointsAfterChatDeletion(ids);
+    retainChatSession(this.store.activeChatId);
     this.store.screen = "archive";
     ensureActiveVisible(this.store);
     this.hydrateFromActiveChat();
@@ -1620,11 +1641,12 @@ export class HeadlessPanelHost {
       this.post({ type: "idle", chatId });
     }
     this.flushActiveChatToStore();
-    await discardClineChatSession(chatId);
+    await discardChatSession(chatId);
     if (!deleteAgentBranch(this.store, agentId, chatId)) {
       return { ok: false };
     }
-    retainClineChatSession(this.store.activeChatId);
+    this.cleanupCheckpointsAfterChatDeletion([chatId]);
+    retainChatSession(this.store.activeChatId);
     this.chatRunState.delete(chatId);
     this.store.screen = "chat";
     this.hydrateFromActiveChat();
@@ -1664,7 +1686,7 @@ export class HeadlessPanelHost {
     if (!created) {
       return { ok: false, error: "cannot branch" };
     }
-    onClineActiveChatChanged({
+    onActiveChatChanged({
       previousChatId: fromChatId,
       nextChatId: created.id,
       previousStillRunning: this.isChatRunning(fromChatId),
@@ -1691,7 +1713,7 @@ export class HeadlessPanelHost {
     if (!switchAgentBranch(this.store, this.store.activeAgentId, chatId)) {
       return { ok: false };
     }
-    onClineActiveChatChanged({
+    onActiveChatChanged({
       previousChatId,
       nextChatId: chatId,
       previousStillRunning: this.isChatRunning(previousChatId),
@@ -2176,10 +2198,10 @@ export class HeadlessPanelHost {
 
   /**
    * Call before changing `store.activeChatId`. Idle-evicts the previous
-   * Cline session unless a turn is still running there.
+   * chat session unless a turn is still running there.
    */
-  private syncClineSessionForChatSwitch(nextChatId: string): void {
-    onClineActiveChatChanged({
+  private syncSessionForChatSwitch(nextChatId: string): void {
+    onActiveChatChanged({
       previousChatId: this.store.activeChatId,
       nextChatId,
       previousStillRunning: this.isChatRunning(this.store.activeChatId),
@@ -2190,7 +2212,7 @@ export class HeadlessPanelHost {
   private async onNewAgent(): Promise<unknown> {
     this.flushActiveChatToStore();
     const { agent, chat } = createEmptyAgent(this.selectedModel);
-    this.syncClineSessionForChatSwitch(chat.id);
+    this.syncSessionForChatSwitch(chat.id);
     this.store.agents.unshift(agent);
     this.store.chats[chat.id] = chat;
     this.store.activeAgentId = agent.id;
@@ -2247,7 +2269,7 @@ export class HeadlessPanelHost {
       return { ok: false, error: "agent not found" };
     }
     this.flushActiveChatToStore();
-    this.syncClineSessionForChatSwitch(agent.chatId);
+    this.syncSessionForChatSwitch(agent.chatId);
     this.store.activeAgentId = agent.id;
     this.store.activeChatId = agent.chatId;
     this.store.screen = "chat";
@@ -2805,7 +2827,7 @@ export class HeadlessPanelHost {
     this.abortChatRun(runChatId, "new-run");
     this.chatRuns.set(runChatId, ac);
     this.chatRunStartedAt.set(runChatId, Date.now());
-    retainClineChatSession(runChatId);
+    retainChatSession(runChatId);
 
     if (!msg.hideUser) {
       const userUi: UiMessage = {
@@ -2874,16 +2896,6 @@ export class HeadlessPanelHost {
         callbacks: {
           onPhase: (phase, detail) => {
             if (!runActive()) return;
-            if (phase === "cline") {
-              this.setStatusForChat(
-                runChatId,
-                detail || "cline",
-                false,
-                "cline",
-                this.statusModelLabel(activeTurnModel)
-              );
-              return;
-            }
             this.setStatusForChat(
               runChatId,
               detail || modePhaseStatusLabel(phase, mode),
@@ -3286,7 +3298,7 @@ export class HeadlessPanelHost {
           this.setStatusForChat(runChatId, "", true);
           postToRun({ type: "idle" });
         }
-      onClineActiveChatChanged({
+      onActiveChatChanged({
         previousChatId: runChatId,
         nextChatId: this.store.activeChatId,
       });

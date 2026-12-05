@@ -1,6 +1,8 @@
 /**
- * Figma canvas tools as Cline `extraTools`.
+ * Figma canvas tools as Pi custom tools.
  * `execute` RPCs to the connected Figma plugin (main thread via UI bridge).
+ * Pi tool contract: `parameters` + `execute(toolCallId, params, signal)` →
+ * `{ content, details }` (see src/piTools.ts / runtime/piTurnRunner.ts).
  */
 
 export type FigmaToolRpc = (
@@ -679,7 +681,7 @@ const WRITE_TOOLS: ToolDef[] = [
   {
     name: "figma_batch_tools",
     description:
-      "Run up to 12 canvas tool calls in ONE plugin RPC (one Cline tool). " +
+      "Run up to 12 canvas tool calls in ONE plugin RPC (one host tool). " +
       "Use for find + resize + layout_report sequences. Each call: { name, args }.",
     write: true,
     timeoutMs: 120_000,
@@ -1364,66 +1366,67 @@ function stringifyResult(value: unknown): string {
 }
 
 /**
- * Build Cline extraTools for the Figma host.
- * Ask/Plan → read only; Agent → read + write.
+ * Pi custom-tool shape (see `createPiActivateTool` in runtime/piTurnRunner.ts).
  */
-export function createFigmaCanvasExtraTools(
-  createTool: CreateTool,
-  rpc: FigmaToolRpc,
-  mode: string
-): unknown[] {
-  const allowWrite = String(mode || "").toLowerCase() === "agent";
-  const defs = allowWrite ? [...READ_TOOLS, ...WRITE_TOOLS] : [...READ_TOOLS];
-  return defs.map((def) =>
-    createTool({
-      name: def.name,
-      description: def.description,
-      inputSchema: def.inputSchema,
-      timeoutMs: def.timeoutMs ?? 60_000,
-      execute: async (input: unknown) => {
-        const args =
-          input && typeof input === "object" && !Array.isArray(input)
-            ? (input as Record<string, unknown>)
-            : {};
-        try {
-          const result = await rpc(def.name, args);
-          return stringifyResult(result);
-        } catch (error) {
-          const message =
-            error instanceof Error ? error.message : String(error);
-          return `Error: ${message}`;
-        }
-      },
-    })
-  );
+type FigmaPiTool = {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  execute: (
+    toolCallId: string,
+    params: unknown,
+    signal?: AbortSignal
+  ) => Promise<{
+    content: Array<{ type: "text"; text: string }>;
+    details: unknown;
+    isError?: boolean;
+  }>;
+};
+
+function textToolResult(
+  text: string,
+  isError = false
+): {
+  content: Array<{ type: "text"; text: string }>;
+  details: unknown;
+  isError?: boolean;
+} {
+  return {
+    content: [{ type: "text" as const, text }],
+    details: {},
+    ...(isError ? { isError: true } : {}),
+  };
 }
 
-/** Disable IDE builtins; keep Figma canvas tools + wildcard allow. */
-export function figmaClineToolPolicies(mode: string): Record<string, unknown> {
-  const off = { enabled: false, autoApprove: true };
-  const on = { enabled: true, autoApprove: true };
-  const policies: Record<string, unknown> = {
-    "*": on,
-    read_files: off,
-    search_codebase: off,
-    skills: on,
-    fetch_web_content: off,
-    editor: off,
-    apply_patch: off,
-    run_commands: off,
-    spawn_agent: off,
-    update_todo: off,
-    inspect_images: off,
-  };
-  for (const def of READ_TOOLS) {
-    policies[def.name] = on;
-  }
-  if (String(mode || "").toLowerCase() === "agent") {
-    for (const def of WRITE_TOOLS) {
-      policies[def.name] = on;
-    }
-  }
-  return policies;
+/**
+ * Build Pi custom tools for the Figma host.
+ * Ask/Plan → read only; Agent → read + write.
+ */
+export function createFigmaCanvasPiTools(
+  rpc: FigmaToolRpc,
+  mode: string
+): FigmaPiTool[] {
+  const allowWrite = String(mode || "").toLowerCase() === "agent";
+  const defs = allowWrite ? [...READ_TOOLS, ...WRITE_TOOLS] : [...READ_TOOLS];
+  return defs.map((def) => ({
+    name: def.name,
+    description: def.description,
+    parameters: def.inputSchema,
+    execute: async (_toolCallId: string, params: unknown) => {
+      const args =
+        params && typeof params === "object" && !Array.isArray(params)
+          ? (params as Record<string, unknown>)
+          : {};
+      try {
+        const result = await rpc(def.name, args);
+        return textToolResult(stringifyResult(result));
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : String(error);
+        return textToolResult(`Error: ${message}`, true);
+      }
+    },
+  }));
 }
 
 export function designSystemPrompt(mode: string, language?: string): string {

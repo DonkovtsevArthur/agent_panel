@@ -1,8 +1,8 @@
 /**
  * Harbor extraTool: `ask_question` — ask the user a question and wait for the
- * answer (parity with Cline's built-in of the same name).
+ * answer (same contract as the previous host's built-in of the same name).
  *
- * On the Cline path the tool lives inside Cline Core; the Pi runtime has no
+ * The previous runtime bundled this tool; the Pi runtime has no
  * such tool, so Harbor implements it against the VS Code UI directly: an
  * optional list of suggested answers goes through a quick pick (free text via
  * «Другое…»), otherwise a plain input box. The answer comes back as the tool

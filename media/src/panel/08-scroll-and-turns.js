@@ -223,7 +223,6 @@
   function shouldSuppressStatusPhase(phase) {
     return (
       !phase ||
-      phase === "cline" ||
       phase === "reading" ||
       phase === "listing" ||
       phase === "editing" ||
@@ -1565,6 +1564,6 @@
   }
 
   /**
-   * Map legacy tool names to current Cline names so labels stay correct even
+   * Map legacy tool names to current tool names so labels stay correct even
    * if a stale bundle is loaded. Keys are old Harbor names; values are the
-   * canonical Cline tool name.
+   * canonical tool name.

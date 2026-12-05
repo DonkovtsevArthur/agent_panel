@@ -27,7 +27,7 @@ import type { AgentsStoreV2, UiMessage } from "./sessionStore";
 // ─── Facade ─────────────────────────────────────────────────────────────────
 
 export interface VsCodeHarborCoreOptions {
-  /** Retrieve per-chat history (Cline messages). */
+  /** Retrieve per-chat history. */
   getHistory?: (chatId: string) => ChatMessage[];
   /** Persist per-chat history after a turn. */
   setHistory?: (chatId: string, history: ChatMessage[]) => void;
@@ -93,7 +93,7 @@ export class VsCodeHarborCore {
   // ─── Turn execution ─────────────────────────────────────────────────────
 
   /**
-   * Start a turn through the ClineCore pipeline.
+   * Start a turn through the runtime pipeline.
    * Equivalent to HarborCore.handleMethod("turn.start", params).
    */
   async startTurn(params: TurnStartParams): Promise<

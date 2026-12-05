@@ -1,7 +1,7 @@
 /**
  * «Harbor Agent Timing» output channel: one `[turn]` line per agent turn with
  * the phase breakdown (`TurnTiming`), so send → first token latency can be
- * read off real chats. Shared by both runtimes (Cline and Pi).
+ * read off real chats.
  *
  * The vscode import is lazy and guarded: headless hosts (JetBrains sidecar)
  * and unit tests load this module fine and simply drop the log line.
@@ -61,6 +61,15 @@ export function logTurnRequestParams(
     }
     const id = chatId ? ` chat=${String(chatId).slice(0, 12)}` : "";
     out.appendLine(`[turn]${id} request ${formatTurnRequestParams(params)}`);
+  } catch {
+    // Diagnostics only — never fatal.
+  }
+}
+
+/** One ad-hoc diagnostics line (proxy latency, MCP wait, …). */
+export function logTimingLine(line: string): void {
+  try {
+    timingChannel()?.appendLine(line);
   } catch {
     // Diagnostics only — never fatal.
   }

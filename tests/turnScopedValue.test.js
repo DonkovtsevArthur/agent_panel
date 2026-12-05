@@ -13,7 +13,7 @@ const {
 
 /**
  * A reader registered outside any scope — its `.then` continuation runs
- * without the ALS store, like a Cline event-emitter callback.
+ * without the ALS store, like a non-ALS event-emitter callback.
  */
 function outsideReader(read) {
   let fire;

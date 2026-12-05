@@ -1,7 +1,7 @@
 /**
  * Detect assistant turns that end without tool calls but are clearly not a
  * final answer (flash-tier models often narrate «проверю…» / "I'll check…"
- * and stop). Harbor then injects one short nudge via the live Cline session
+ * and stop). Harbor then injects one short nudge on the live chat session
  * so the loop continues instead of closing on a dangling preamble.
  */
 import type { UiLanguage } from "./i18n";
@@ -75,7 +75,7 @@ export function detectUnfinishedAssistantTurn(
 }
 
 /**
- * Nudge injected as a follow-up user prompt on the same Cline session.
+ * Nudge injected as a follow-up user prompt on the same chat session.
  * Short and imperative — flash models drop long instructions.
  */
 export function toolContinueNudgePrompt(

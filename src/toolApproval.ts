@@ -9,7 +9,7 @@ import {
 } from "./config";
 import { resolveUiLanguage } from "./i18n";
 
-/** Cline builtin tool names grouped for granular auto-approve. */
+/** Builtin tool names grouped for granular auto-approve. */
 const TOOL_GROUP_BY_NAME: Record<string, ToolApprovalGroup> = {
   read_files: "reads",
   search_codebase: "reads",
@@ -30,7 +30,7 @@ const TOOL_GROUP_BY_NAME: Record<string, ToolApprovalGroup> = {
   rename_symbol: "edits",
   run_commands: "commands",
   spawn_agent: "subagents",
-  // Pi built-in tools (src/runtime/piTurnRunner.ts): same groups as their Cline twins.
+  // Pi built-in tools (src/runtime/piTurnRunner.ts): grouped like the host tools.
   read: "reads",
   grep: "reads",
   find: "reads",
@@ -69,12 +69,12 @@ function approvalsFingerprintPart(): string {
 }
 
 /**
- * Cline toolPolicies built from the master flag + per-group overrides.
- * Cline only prompts when `autoApprove === false`; missing/`{}` means allow,
+ * Tool policies built from the master flag + per-group overrides.
+ * The host only prompts when `autoApprove === false`; missing/`{}` means allow,
  * so Harbor always emits explicit entries for the known tool names. Unknown
  * names (MCP tools) are covered by `"*"`, which carries the `mcp` group value.
  */
-export function harborClineToolPolicies(): Record<string, unknown> {
+export function harborToolPolicies(): Record<string, unknown> {
   const byGroup = Object.fromEntries(
     TOOL_APPROVAL_GROUPS.map((group) => [
       group,

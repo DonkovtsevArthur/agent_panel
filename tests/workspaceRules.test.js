@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const {
   capWorkspaceRuleText,
-  clineRuleSearchPathsWithoutWorkspaceAgentsMd,
+  legacyRuleSearchPathsWithoutWorkspaceAgentsMd,
   combineWorkspaceRules,
   findLinkedCommitRulePaths,
   formatOversizedWorkspaceAgentsMdRule,
@@ -127,7 +127,7 @@ test("loadWorkspaceRules loads AGENTS.md and sorted direct mdc rules", async (t)
   assert.match(withoutAgents, /A instructions/);
 });
 
-test("loadOversizedWorkspaceAgentsMd leaves a small AGENTS.md to Cline", async (t) => {
+test("loadOversizedWorkspaceAgentsMd leaves a small AGENTS.md to the runtime", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "agents-md-cap-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   assert.equal(await loadOversizedWorkspaceAgentsMd(root, 100), undefined);
@@ -159,13 +159,13 @@ test("formatOversizedWorkspaceAgentsMdRule keeps a single long line under the ca
   assert.match(rule, /\ny{100}\n/);
 });
 
-test("clineRuleSearchPathsWithoutWorkspaceAgentsMd drops only the workspace AGENTS.md", () => {
+test("legacyRuleSearchPathsWithoutWorkspaceAgentsMd drops only the workspace AGENTS.md", () => {
   const ws = path.join(path.sep, "ws");
   const home = path.join(path.sep, "home", "u");
   const saved = process.env.CLINE_DIR;
   delete process.env.CLINE_DIR;
   try {
-    const paths = clineRuleSearchPathsWithoutWorkspaceAgentsMd(ws, home);
+    const paths = legacyRuleSearchPathsWithoutWorkspaceAgentsMd(ws, home);
     assert.ok(!paths.includes(path.join(ws, "AGENTS.md")));
     assert.ok(paths.includes(path.join(ws, ".clinerules")));
     assert.ok(paths.includes(path.join(ws, ".cline", "rules")));

@@ -126,7 +126,7 @@ export function providerNeedsGennadiyLogin(providerId: string): boolean {
 /**
  * After a successful CLI login, copy the live access token into
  * `agentPanel.providers[].apiKey` for Gennadiy rows so every host path
- * (Cline, commit message, autocomplete) uses it even without live lookup.
+ * (chat turns, commit message, autocomplete) uses it even without live lookup.
  */
 export async function syncGennadiyTokenToSettings(): Promise<boolean> {
   const token = readGennadiyAccessToken();

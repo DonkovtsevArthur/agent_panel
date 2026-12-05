@@ -121,3 +121,69 @@ test("without a manager the transport answers instead of throwing", async () => 
     assert.deepEqual(response?.result?.tools, []);
   });
 });
+
+test("initialize advertises tools/list_changed", async () => {
+  await withFakeManager(fakeManager, async () => {
+    const response = await request(false, {
+      id: 6,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18" },
+    });
+    assert.equal(response?.result?.capabilities?.tools?.listChanged, true);
+  });
+});
+
+test("a server that lands mid-session announces its tools", async () => {
+  const listeners = new Set();
+  let statuses = [
+    { id: "jira", name: "Jira", enabled: true, state: "connecting", toolCount: 0 },
+  ];
+  const manager = {
+    ...fakeManager,
+    listServerStatuses: () => statuses,
+    onServersChanged(listener) {
+      listeners.add(listener);
+      return { dispose: () => listeners.delete(listener) };
+    },
+  };
+  await withFakeManager(manager, async () => {
+    const transport = createHarborMcpTransport("jira", false);
+    const messages = [];
+    transport.onMessage((row) => messages.push(row));
+
+    await transport.send({ id: 10, method: "tools/list" });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(
+      messages.filter((row) => row.method),
+      [],
+      "пока сервер подключается — тишина"
+    );
+    assert.equal(listeners.size, 1, "транспорт следит за статусом сервера");
+
+    // Менеджер сообщает: сервер подключился и принёс инструменты.
+    statuses = [
+      { id: "jira", name: "Jira", enabled: true, state: "connected", toolCount: 2 },
+    ];
+    for (const listener of [...listeners]) listener();
+
+    assert.deepEqual(
+      messages.filter((row) => row.method).map((row) => row.method),
+      ["notifications/tools/list_changed"]
+    );
+
+    // Pi перечитывает список — инструменты на месте.
+    const response = await new Promise((resolve) => {
+      transport.onMessage((row) => {
+        if (row.id === 11) resolve(row);
+      });
+      void transport.send({ id: 11, method: "tools/list" });
+    });
+    assert.deepEqual(
+      response.result.tools.map((tool) => tool.name),
+      ["search_issues", "create_issue"]
+    );
+
+    await transport.close();
+    assert.equal(listeners.size, 0, "наблюдатель снимается при закрытии");
+  });
+});

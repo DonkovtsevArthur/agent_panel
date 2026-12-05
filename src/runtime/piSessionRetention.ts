@@ -2,8 +2,8 @@
  * Live-session retention policy for the Pi runner: an LRU cap on the live pool
  * plus idle-evict after `agentPanel.sessions.idleEvictMinutes`.
  *
- * Same policy as the Cline path (`CLINE_MAX_LIVE_SESSIONS` /
- * `scheduleClineChatIdleEvict` in src/clineRuntime.ts), kept here so it is
+ * Same policy the host facade forwards (`HARBOR_MAX_LIVE_SESSIONS` /
+ * `scheduleChatIdleEvict` in src/runtime/chatSessions.ts), kept here so it is
  * testable without the runtime: the runner injects its session map and the
  * dispose callback. Host chat-lifecycle signals (chat viewed / chat switched)
  * arrive as `retain` / `onActiveChatChanged`.

@@ -230,8 +230,6 @@ const DEFAULT_MODELS: AgentModel[] = [
 ];
 
 export interface AgentPanelConfig {
-  /** Agent core behind the chat: Cline (default) or Pi. See docs/pi-runtime-migration.md. */
-  runtime: "cline" | "pi";
   language: "auto" | "en" | "ru";
   /** Panel chat + composer font size in pixels. */
   fontSize: number;
@@ -259,7 +257,7 @@ export interface AgentPanelConfig {
     enabled: boolean;
   };
   /**
-   * Parallel sub-agents (ClineCore spawn_agent).
+   * Parallel sub-agents (`spawn_agent`).
    * Children inherit the parent mode preset (Agent → act tools; Plan/Ask → read-focused).
    */
   subagents: {
@@ -267,13 +265,13 @@ export interface AgentPanelConfig {
   };
   /**
    * Run multiple tool calls from one model response concurrently
-   * (`maxParallelToolCalls` → Cline `toolExecution: "parallel"`).
+   * (`maxParallelToolCalls` → parallel tool execution).
    */
   parallelToolCalls: {
     enabled: boolean;
   };
   /**
-   * Automatically compress Cline conversation context when the request
+   * Automatically compress the conversation context when the request
    * approaches the model input budget (`compaction.enabled`).
    */
   autoCompact: {
@@ -302,7 +300,7 @@ export interface AgentPanelConfig {
     enabled: boolean;
   };
   /**
-   * Auto-approve Cline tools (current Harbor default). Off → confirm each tool.
+   * Auto-approve agent tools (current Harbor default). Off → confirm each tool.
    * `approvals` groups override the master flag per tool group
    * (unset = follow the master flag).
    */
@@ -331,8 +329,8 @@ export interface AgentPanelConfig {
     allowedHosts: string[];
   };
   /**
-   * `[Harbor turn context]` IDE block on follow-up turns of a live Cline
-   * session. The session's first turn always gets the full block; follow-ups
+   * `[Harbor turn context]` IDE block on follow-up turns of a live
+   * chat session. The session's first turn always gets the full block; follow-ups
    * re-send it and the old blocks stay in the session history, which is what
    * inflates long chats. `full` keeps the legacy behavior, `slim` drops the
    * heavy parts (active-file prefetch, workspace rules, terminal snapshot,
@@ -342,16 +340,16 @@ export interface AgentPanelConfig {
     followUps: "full" | "slim" | "none";
   };
   /**
-   * Cline git checkpoints at the start of each root-agent run (restore via UI).
+   * Workspace git checkpoints at the start of each root-agent run (restore via UI).
    */
   checkpoints: {
     enabled: boolean;
   };
   /**
-   * Live Cline session retention: an idle session is stopped after this many
+   * Live chat session retention: an idle session is stopped after this many
    * minutes; the next message in that chat starts a fresh session replayed
    * from Harbor history (cold prompt cache). Higher values keep more sessions
-   * alive in memory (hard cap `CLINE_MAX_LIVE_SESSIONS` still applies).
+   * alive in memory (hard cap `HARBOR_MAX_LIVE_SESSIONS` still applies).
    */
   sessions: {
     idleEvictMinutes: number;
@@ -380,6 +378,12 @@ export interface AgentPanelConfig {
   };
   rejectUnauthorized: boolean;
   caBundlePath: string;
+  /**
+   * `agentPanel.maxTokens` — hard cap on the output tokens of one model
+   * request (0 / unset → the model row's own limit, 8192 by default). Keeps a
+   * chatty round from running for minutes at the model's token rate.
+   */
+  maxTokens: number;
   /** Trust-on-first-use: prompt + pin internal CA chains per host on strict-verification failure. */
   tls: {
     autoTrustInternalCa: boolean;
@@ -556,7 +560,7 @@ export function assignMissingProviderIds(
   });
 }
 
-/** Request body keys Harbor / Cline own — a model `options` block must not replace them. */
+/** Request body keys Harbor owns — a model `options` block must not replace them. */
 const RESERVED_REQUEST_OPTION_KEYS = new Set([
   "model",
   "messages",
@@ -815,9 +819,13 @@ export function getConfig(): AgentPanelConfig {
     defaultContextWindowRaw > 0
       ? Math.floor(defaultContextWindowRaw)
       : DEFAULT_CONTEXT_WINDOW;
+  const maxTokensRaw = Number(cfg.get<number>("maxTokens"));
+  const maxTokens =
+    Number.isFinite(maxTokensRaw) && maxTokensRaw > 0
+      ? Math.floor(maxTokensRaw)
+      : 0;
 
   return {
-    runtime: cfg.get<string>("runtime") === "cline" ? "cline" : "pi",
     language,
     fontSize: clampUiFontSize(cfg.get<number>("fontSize")),
     baseUrl: primary?.baseUrl || legacyBaseUrl,
@@ -828,6 +836,7 @@ export function getConfig(): AgentPanelConfig {
     defaultModel:
       models.find((m) => m.enabled !== false)?.id || models[0]?.id || "",
     defaultContextWindow,
+    maxTokens,
     systemPrompt: (() => {
       const stored = String(cfg.get<string>("systemPrompt") || "").trim();
       if (isBuiltinSystemPrompt(stored)) {
@@ -959,7 +968,10 @@ export function getConfig(): AgentPanelConfig {
       enabled: cfg.get<boolean>("selectionHints.enabled") !== false,
     },
     rejectUnauthorized: cfg.get<boolean>("rejectUnauthorized") ?? true,
-    caBundlePath: "",
+    // Not contributed in the Settings UI (removed 2026-08-11) but still read:
+    // a leftover `agentPanel.caBundlePath` covers public + corporate hosts in
+    // one PEM (system CAs plus the internal root).
+    caBundlePath: String(cfg.get("caBundlePath") || "").trim(),
     tls: {
       autoTrustInternalCa:
         cfg.get<boolean>("tls.autoTrustInternalCa") !== false,
@@ -1029,7 +1041,7 @@ export function guessModelSupportsVision(modelId: string): boolean {
  * Итоговое supportsVision.
  * Явный `true` в Settings включает vision у неизвестных id.
  * Эвристика по id (claude / gpt-4o / gemini / …) не должна гаситься
- * устаревшим `supportsVision: false` из API — иначе Cline подменяет
+ * устаревшим `supportsVision: false` из API — иначе рантайм подменяет
  * пиксели плейсхолдером «this model cannot view images».
  */
 export function resolveModelSupportsVision(
@@ -1264,9 +1276,9 @@ export function resolveApiModelId(modelId: string): string {
  *   upstreams that accept them (LiteLLM / OpenRouter / Anthropic-compatible).
  * - `false` (default) keeps the legacy markerless behavior.
  *
- * Used by `clineRuntime` to set the `prompt-cache` model capability and the
- * gateway `routing.promptCache` metadata (part of the Cline session
- * fingerprint, so toggling restarts the session for that provider only) and by
+ * Used to set the `prompt-cache` model capability and the gateway
+ * `routing.promptCache` metadata (part of the session fingerprint, so
+ * toggling restarts the session for that provider only) and by
  * `piTurnRunner` to emit provider `compat.cacheControlFormat` into its
  * `models.json`.
  */

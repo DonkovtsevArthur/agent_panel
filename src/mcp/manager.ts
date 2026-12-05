@@ -406,7 +406,7 @@ export class McpManager {
   /**
    * Enabled servers whose tool list is known before the connection completes
    * (built-in Jira / Confluence native — `nativeToolsWhileConnecting`). The Pi
-   * adapter must expose them exactly like the Cline tool list does: the turn
+   * adapter must expose them exactly like the tool list does: the turn
    * does not wait for the pre-flight and the first call connects on demand
    * (`callToolRaw` → `connectCustom`). Servers in error / backoff stay out.
    */
@@ -702,7 +702,7 @@ export class McpManager {
   }
 
   /**
-   * Raw MCP CallToolResult for Cline createMcpTools (preserves image content).
+   * Raw MCP CallToolResult (preserves image content).
    */
   async callToolRaw(
     qualifiedName: string,

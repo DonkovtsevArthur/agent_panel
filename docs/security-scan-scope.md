@@ -11,15 +11,19 @@ waiver'ом с обоснованием. Цель — сделать гейт И
 большинство (~108) — в `vendor/cline` (чужой upstream-форк), в нашем
 коде — 8, все закрыты коммитом `security/appscreener-fixes`.
 
+Сейчас Cline-рантайм вырезан (волна 2 этапа 6): `vendor/cline` и `out/clineBundle.js` удалены — этих
+находок в актуальном дереве нет; маски ниже сохранены как защита на случай остаточных артефактов.
+
 ## Принцип деления кода
 
 | Зона | Путь | Поставляется в VSIX? | Сканировать? |
 |------|------|----------------------|---------------|
 | First-party код | `src/`, `media/src/`, `media/panel.js`, `packages/`, `jetbrains/src/` | Да (через `out/`, `media/`) | **Да** |
-| Vendored upstream Cline | `vendor/cline/**` | Нет (`.vscodeignore` → `vendor/**`) | **Нет** |
 | Сборочные артефакты JetBrains | `jetbrains/build/**` | Перегенерируются сборкой | **Нет** |
-| Документация | `docs/**`, `vendor/cline/docs/**` | Нет | Нет |
-| Тесты upstream | `vendor/cline/**/__tests__/**`, `*.test.ts` | Нет | Нет |
+| Документация | `docs/**` | Нет | Нет |
+
+_Строки про `vendor/cline` (сам форк, его доки и тесты) убраны из таблицы: дерево удалено из репозитория
+(волна 2 этапа 6); маска `vendor/**` в списке ниже сохранена на случай остаточных артефактов._
 
 ## Что исключить из области скана
 
@@ -48,20 +52,15 @@ git archive --format=zip -o harbor-agents-clean.zip HEAD \
 (остаётся только `jetbrains/build.gradle.kts` — это исходник Gradle,
 его и нужно оставить).
 
-### Почему vendor исключается
+### Почему vendor исключался (и что сейчас)
 
-- `vendor/cline/` — upstream-форк Cline (Apache-2.0), дерево
-  заменяется wholesale при рефорке (`vendor/README.md`). Любые правки
-  там стираются при следующем синке — трекаются upstream.
-- В поставляемый VSIX vendor **не входит** (`.vscodeignore` →
-  `vendor/**`). В `out/clineBundle.js` собирается только
-  `vendor/cline/sdk/packages/**` через `scripts/bundle-cline.js` —
-  apps-приложения апстрима (cline-hub, cli, их VS Code-экстеншн),
-  тесты, доки и CI в бандле отсутствуют.
-- Из ~108 vendor-находок в поставку реально попадает около десятка,
-  и по-настоящему стоящих среди них — три CWE-338 в
-  `sdk/packages/core` (`conversation-store.ts:16`,
-  `plugin-install.ts:1037/1148`). См. раздел «Опционально» ниже.
+- `vendor/cline/` — upstream-форк Cline (Apache-2.0) — **удалён** вместе с Cline-рантаймом (волна 2 этапа 6);
+  `vendor/README.md` остаётся, архив патчей форка переезжает в `docs/cline-fork-patches.md`.
+- В поставляемый VSIX vendor не входил (`.vscodeignore` → `vendor/**`), и `out/clineBundle.js`
+  (собирался из `vendor/cline/sdk/packages/**` через `scripts/bundle-cline.js`) — сейчас в VSIX уходит
+  только Pi-чанк `out/pi/pi.mjs`.
+- Из ~108 vendor-находок в поставку реально попадало около десятка, по-настоящему стоящих — три CWE-338
+  из раздела «Опционально» ниже; сейчас этих файлов в поставке нет.
 
 ## Waivers в нашем коде (повторные срабатывания)
 
@@ -115,18 +114,11 @@ const server = http.createServer((req, res) => { ... });
 | Небезопасные параметры SSL (root cause) | CWE-295 | `src/tlsPolicy.ts` | Убран `NODE_TLS_REJECT_UNAUTHORIZED="0"`, secure-by-default |
 | HTTP для OAuth (hardening) | CWE-319 | `src/mcp/callbackServer.ts` | bind `127.0.0.1`, экранирование `error`, комментарий RFC 8252 |
 
-## Опционально: ГПСЧ в поставляемом clineBundle
+## Опционально: ГПСЧ в поставляемом clineBundle (исторически)
 
-Если ИБ сканирует содержимое VSIX (а не репозиторий), в `out/clineBundle.js`
-физически присутствуют три CWE-338 из `vendor/cline/sdk/packages/core`:
-
-- `src/session/stores/conversation-store.ts:16`
-- `src/services/plugin-install.ts:1037`, `:1148`
-
-Это реальная CWE-338 в поставке. Патч тривиальный (`crypto.randomUUID()`),
-но это правка `vendor/cline/` — учитывается в патч-таблице `vendor/README.md`
-при рефорке. По умолчанию **не вносится** (дерево заменяется wholesale).
-Применить, только если гейт требует чистоты по поставляемому артефакту.
+_Раздел утратил силу: `out/clineBundle.js` и `vendor/cline/sdk/packages/core` удалены из репозитория
+(волна 2 этапа 6) — в поставляемом VSIX этих файлов нет. Оставляется для истории отчёта AppScreener
+13.08.2026 (три CWE-338: `conversation-store.ts:16`, `plugin-install.ts:1037/1148`)._
 
 ## Поведенческое изменение к релизу
 
@@ -143,8 +135,7 @@ const server = http.createServer((req, res) => { ... });
 2. Исключить `vendor/**` и `jetbrains/build/**` из области скана (маски выше
    или чистый архив через `git archive`).
 3. Закрыть два waivers'а из этого документа (TLS opt-out, OAuth loopback HTTP).
-4. Опционально — патч трёх ГПСЧ в `vendor/cline/sdk/packages/core`, если
-   гейт требует чистоты по VSIX.
+4. Пункт про патч трёх ГПСЧ в `vendor/cline/sdk/packages/core` снят: дерево и `out/clineBundle.js` удалены (волна 2).
 
 Ожидаемый результат: Critical — 0, Medium в нашем коде — 0 (после
 waivers), остальное — чисто.

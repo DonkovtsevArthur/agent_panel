@@ -6,22 +6,19 @@ import type { AgentLineEdits } from "./agentPendingDiff";
 import {
   ChatMessage,
 } from "./openaiTypes";
-import { runClineAgentTurn } from "./clineRuntime";
 import {
   PiRuntimeUnavailableError,
   piRuntimeStatus,
   runPiAgentTurn,
 } from "./runtime/piTurnRunner";
-import { agentRuntimeKind } from "./runtime/agentRuntime";
 import type * as vscode from "vscode";
 import type { AgentStepEvent } from "./agentSteps";
 import type { UiMessage } from "./sessionStore";
 import type { ContextBreakdown } from "./contextBreakdown";
 
 /**
- * Busy-line phase for Harbor hosts.
- * Cline runtime mostly emits `"cline"` (notice text); legacy phases remain for
- * host busy-line mapping (`modePhaseStatusLabel`) and older UI branches.
+ * Busy-line phase for Harbor hosts — legacy phases for host busy-line
+ * mapping (`modePhaseStatusLabel`) and older UI branches.
  */
 export type AgentPhase =
   | "thinking"
@@ -30,9 +27,7 @@ export type AgentPhase =
   | "running"
   | "editing"
   | "verifying"
-  | "done"
-  /** Cline notices outside the tool lifecycle (generic running/completed omitted). */
-  | "cline";
+  | "done";
 
 export type {
   AgentStepEvent,
@@ -90,7 +85,7 @@ export interface AgentRunCallbacks {
   /** Активная модель дополнения изменилась (напр. helper 5xx → выбранная). */
   onActiveModel?: (modelId: string) => void;
   /**
-   * Turn timing milestones from the Cline runtime (e.g. time-to-first-token).
+   * Turn timing milestones from the agent runtime (e.g. time-to-first-token).
    * Fired once when the first streamed content arrives; host may stamp it
    * onto the runDuration message / persisted assistant message.
    */
@@ -98,7 +93,7 @@ export interface AgentRunCallbacks {
 }
 
 /**
- * Все модели: ClineCore локальный session host (vendor/cline форк / @cline/sdk).
+ * Все модели: Pi — единственное ядро (`src/runtime/piTurnRunner.ts`).
  * Колбэки Harbor UI без изменений.
  */
 export async function runAgentTurn(options: {
@@ -109,7 +104,7 @@ export async function runAgentTurn(options: {
   storageUri?: vscode.Uri;
   signal?: AbortSignal;
   agentMode?: string;
-  /** Уровень интеллекта Harbor UI → Cline reasoningEffort. */
+  /** Уровень интеллекта Harbor UI → runtime reasoning effort. */
   reasoningEffort?: string;
   /** Composer TDD toggle: inject red-green-refactor rules into the system prompt. */
   tddMode?: boolean;
@@ -118,29 +113,42 @@ export async function runAgentTurn(options: {
   lastAgentEditedPaths?: string[];
   chatId?: string;
   resetSession?: boolean;
-  /** Сохранённые UI-шаги (карточки инструментов) — используются для запуска новой Cline-сессии
+  /** Сохранённые UI-шаги (карточки инструментов) — используются для запуска новой сессии
    *  с компактным дайджестом действий инструментов, когда живая сессия не может быть переиспользована
-   *  (вытеснена по простаиванию / перезагружена / изменился fingerprint). См. harborHistoryToClineMessages. */
+   *  (вытеснена по простаиванию / перезагружена / изменился fingerprint). */
   priorUiMessages?: UiMessage[];
 }): Promise<ChatMessage[]> {
-  if (agentRuntimeKind() === "pi") {
-    const status = piRuntimeStatus();
-    if (status.available) {
-      try {
-        return await runPiAgentTurn(options);
-      } catch (error) {
-        // Pi is the default core, so a missing/broken chunk must not block the
-        // chat: fall back to Cline while Pi has not started streaming yet.
-        if (!(error instanceof PiRuntimeUnavailableError)) {
-          throw error;
-        }
-        console.warn(`[harbor] ${error.message} — падаю на Cline core.`);
-      }
-    } else {
-      console.warn(
-        `[harbor] ${status.reason} — ядро Pi недоступно, работаю на Cline.`
-      );
-    }
+  // Hard cut: Pi is the only agent core — a missing/broken chunk is a visible
+  // error with rebuild instructions, never a silent fallback to another runtime.
+  const status = piRuntimeStatus();
+  if (!status.available) {
+    throw new PiUnavailableError(
+      `Ядро Pi недоступно: ${status.reason || "чанк не найден"}. ` +
+        "Выполните `npm run compile` (шаг bundle-pi) и перезагрузите окно."
+    );
   }
-  return runClineAgentTurn(options);
+  try {
+    return await runPiAgentTurn(options);
+  } catch (error) {
+    if (!(error instanceof PiRuntimeUnavailableError)) {
+      throw error;
+    }
+    const hint = "Выполните `npm run compile` (шаг bundle-pi) и перезагрузите окно.";
+    throw new PiUnavailableError(
+      error.message.includes("npm run compile") ? error.message : `${error.message} ${hint}`,
+      { cause: error }
+    );
+  }
+}
+
+/**
+ * The Pi core cannot run this turn (chunk missing / failed to import).
+ * There is no fallback runtime — the message carries the diagnostics and the
+ * rebuild hint so the failure is actionable.
+ */
+export class PiUnavailableError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "PiUnavailableError";
+  }
 }

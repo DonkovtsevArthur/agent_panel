@@ -8,7 +8,7 @@ import { createHash } from "crypto";
  * turn's context so the model does not repeat the same mistakes (wrong paths,
  * non-existent APIs, permission errors).
  *
- * Stored per-chat, lost on extension reload (same lifecycle as live Cline
+ * Stored per-chat, lost on extension reload (same lifecycle as live chat
  * sessions). Hard cap: 5 entries per chat, FIFO eviction.
  */
 

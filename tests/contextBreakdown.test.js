@@ -12,6 +12,7 @@ const {
 } = require("../out/contextBreakdown.js");
 const {
   createHarborContextBreakdownExtension,
+  createPiContextBreakdownInlineExtension,
   withContextBreakdownSink,
   withHarborContextBreakdownExtension,
   HARBOR_CONTEXT_BREAKDOWN_EXTENSION_NAME,
@@ -29,7 +30,7 @@ test("estimateTokens: ~4 chars per ASCII token, ~2 per non-ASCII char", () => {
 
 test("systemPromptMemoryFiles: splits # Rules only at known rule names", () => {
   const prompt = [
-    "You are Cline.",
+    "You are Harbor.",
     "",
     "# Rules",
     "## Workspace AGENTS.md",
@@ -217,4 +218,62 @@ test("withHarborContextBreakdownExtension is idempotent", () => {
     1
   );
   assert.equal(twice.length, 2);
+});
+
+test("Pi inline extension captures the root request through the turn sink", async () => {
+  const ext = createPiContextBreakdownInlineExtension();
+  assert.equal(ext.name, HARBOR_CONTEXT_BREAKDOWN_EXTENSION_NAME);
+  assert.equal(ext.hidden, true);
+
+  // Capture the handler the factory registers, then run it with a fake Pi API.
+  let handler;
+  const fakePi = {
+    on: (event, h) => {
+      assert.equal(event, "context_with_system");
+      handler = h;
+    },
+    getActiveTools: () => ["read", "mcp__srv__tool_a"],
+    getAllTools: () => [
+      { name: "read", description: "Read files", parameters: { type: "object" } },
+      { name: "mcp__srv__tool_a", description: "A", parameters: {} },
+      { name: "hidden_tool", description: "not declared", parameters: {} },
+    ],
+  };
+  ext.factory(fakePi);
+  assert.ok(handler, "context_with_system handler registered");
+
+  const seen = [];
+  await withContextBreakdownSink(
+    (r) => seen.push(r),
+    async () => {
+      handler(
+        {
+          messages: [
+            { role: "system", content: "sys" },
+            { role: "user", content: "hi" },
+          ],
+        },
+        { getSystemPrompt: () => "SYS" }
+      );
+    }
+  );
+
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].systemPrompt, "SYS");
+  // Only tools declared to the model are measured.
+  assert.deepEqual(
+    seen[0].tools.map((t) => t.name).sort(),
+    ["mcp__srv__tool_a", "read"]
+  );
+  const byName = Object.fromEntries(
+    seen[0].tools.map((t) => [t.name, t.inputSchema])
+  );
+  assert.deepEqual(byName.read, { type: "object" });
+  assert.deepEqual(byName["mcp__srv__tool_a"], {});
+  // System messages are excluded — the prompt is counted separately.
+  assert.deepEqual(seen[0].messages, [{ role: "user", content: "hi" }]);
+
+  // Outside a turn nothing is captured.
+  handler({ messages: [] }, { getSystemPrompt: () => "SYS" });
+  assert.equal(seen.length, 1);
 });

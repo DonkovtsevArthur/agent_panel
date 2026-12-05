@@ -7,11 +7,11 @@ export interface AgentModeDef {
   id: string;
   label: string;
   description?: string;
-  /** agent — full tools; readonly — Cline plan (no editor / mutating shell) */
+  /** agent — full tools; readonly — plan (no editor / mutating shell) */
   tools: ModeToolsPolicy;
   /**
    * Optional per-mode instructions stored in Settings for custom modes.
-   * Injected into the Cline system-prompt rules slot for that mode.
+   * Injected into the system-prompt rules slot for that mode.
    */
   prompt?: string;
   /** Accent color for composer border + user bubbles (`#rgb` / `#rrggbb`). */
@@ -52,7 +52,7 @@ export const BUILTIN_MODES: AgentModeDef[] = [
   {
     // Auto: the host resolves agent/plan/ask per turn from the user text
     // (src/autoMode.ts). tools "agent" is only the unmapped fallback — the
-    // resolved engine id reaches runClineAgentTurn, never "auto" itself.
+    // resolved engine id reaches runAgentTurn, never "auto" itself.
     id: "auto",
     label: "Auto",
     description: "Picks Agent/Plan/Ask per request",

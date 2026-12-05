@@ -22,7 +22,7 @@ const { piReadonlyBlockReason } = require(path.join(
   "runtime/piTurnRunner.js"
 ));
 
-test("isWriteToolName covers Pi and Cline write/shell tools only", () => {
+test("isWriteToolName covers Pi and host write/shell tools only", () => {
   for (const name of ["edit", "write", "bash", "powershell", "run_commands", "editor", "apply_patch", "rename_symbol", "remember"]) {
     assert.equal(isWriteToolName(name), true, name);
   }

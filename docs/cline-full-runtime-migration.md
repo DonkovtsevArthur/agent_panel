@@ -1,5 +1,10 @@
 # Harbor UI + полный мозг Cline — план миграции
 
+> ⚠️ **Исторический документ.** План миграции на полный Cline-рантайм был выполнен, а затем сам Cline-рантайм
+> вырезан из репозитория: сейчас ядро Harbor — только Pi, переключателя `agentPanel.runtime` нет.
+> Актуальные документы: [pi-runtime-migration.md](pi-runtime-migration.md) (статус миграции) и
+> `docs/architecture.md` (текущее состояние). Текст ниже сохранён как исторический и не обновлялся.
+
 Цель: **свой UI Harbor**, поведение агента как у полного Cline (mode policy, tools, images, guard, session hooks), без бренда Cline в продукте.
 
 ## Сейчас (Phase 2)

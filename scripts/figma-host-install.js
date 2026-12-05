@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * One-time install of Harbor Figma Cline host as a background service (macOS LaunchAgent).
+ * One-time install of Harbor Figma host as a background service (macOS LaunchAgent).
  * After this, the plugin talks to http://127.0.0.1:17891 with no manual `figma:host`.
  */
 const fs = require("fs");
@@ -23,7 +23,7 @@ function sidecarPath() {
 function ensureBundled() {
   const out = sidecarPath();
   if (!fs.existsSync(out)) {
-    console.log("Building Figma Cline host…");
+    console.log("Building Figma host…");
     const r = spawnSync(
       process.execPath,
       [path.join(ROOT, "scripts", "bundle-figma-sidecar.js")],
@@ -33,9 +33,15 @@ function ensureBundled() {
       process.exit(r.status || 1);
     }
   }
-  if (!fs.existsSync(path.join(ROOT, "out", "clineBundle.js"))) {
+  if (!fs.existsSync(path.join(ROOT, "out", "figmaSidecar.js"))) {
     console.error(
-      "Missing out/clineBundle.js — run `npm run compile` once, then retry."
+      "Missing out/figmaSidecar.js — run `npm run compile` once, then retry."
+    );
+    process.exit(1);
+  }
+  if (!fs.existsSync(path.join(ROOT, "out", "pi", "pi.mjs"))) {
+    console.error(
+      "Missing out/pi/pi.mjs — run `npm run compile` once, then retry."
     );
     process.exit(1);
   }
@@ -138,20 +144,20 @@ function main() {
     writePlist();
     bootout();
     bootstrap();
-    console.log(`Harbor Figma Cline host installed (${LABEL}).`);
+    console.log(`Harbor Figma host installed (${LABEL}).`);
     console.log(`Listening on http://127.0.0.1:${PORT} — KeepAlive, starts at login.`);
     console.log("Uninstall: npm run figma:host:uninstall");
   } else if (process.platform === "win32") {
     ensureBundled();
     installWindowsStartup();
     startHostNow();
-    console.log("Harbor Figma Cline host installed (Windows startup registry).");
+    console.log("Harbor Figma host installed (Windows startup registry).");
     console.log(`Listening on http://127.0.0.1:${PORT} — starts at login.`);
     console.log("Uninstall: npm run figma:host:uninstall");
   } else {
     ensureBundled();
     startHostNow();
-    console.log("Harbor Figma Cline host started.");
+    console.log("Harbor Figma host started.");
     console.log(`Listening on http://127.0.0.1:${PORT}`);
     console.log("Auto-start not supported on this OS — run `npm run figma:host:ensure` after reboot.");
   }

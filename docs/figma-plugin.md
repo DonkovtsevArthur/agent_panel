@@ -2,12 +2,12 @@
 
 Third Harbor host (alongside VS Code and JetBrains). **Designer** chat inside Figma: Agent / Ask / Plan, selection context, canvas tools, providers settings.
 
-**Cline under the hood:** chat turns run in a **local Node Cline host** (`out/figmaSidecar.js`) — same ClineCore as VS Code. Figma cannot run Node inside the plugin sandbox, so the host is a tiny background process on `127.0.0.1`. After **one-time** install it starts at login (KeepAlive); you do not run a terminal for each session.
+**Pi under the hood:** chat turns run in a **local Node Harbor host** (`out/figmaSidecar.js`) — the same Pi runtime as VS Code. Figma cannot run Node inside the plugin sandbox, so the host is a tiny background process on `127.0.0.1`. After **one-time** install it starts at login (KeepAlive); you do not run a terminal for each session.
 
-## Harbor Figma Host (Cline, once)
+## Harbor Figma Host (once)
 
 ```bash
-npm run compile                 # first time (builds clineBundle + figmaSidecar)
+npm run compile                 # first time (builds out/pi/pi.mjs + figmaSidecar)
 npm run figma:host:install      # macOS LaunchAgent — background, KeepAlive
 ```
 
@@ -43,7 +43,7 @@ Without `"inspect"`, clicking the plugin in the Dev Mode sidebar does **nothing*
 | Storage | `figma.clientStorage` keys `harbor.figma.*` — never IDE `workspaceState` / `globalState` |
 | Plugin id | `harbor-agents-figma` — not `local.vscode-agent-panel` / JetBrains id |
 | Protocol | Additive Figma message types in `packages/harbor-host-protocol` — no version bump |
-| Cline host | Local `figmaSidecar` on 127.0.0.1 — **not** embedded in `figma/dist` |
+| Host | Local `figmaSidecar` (Pi) on 127.0.0.1 — **not** embedded in `figma/dist` |
 | IDE MCP Figma | Unchanged (`src/mcp/figma.ts` Connect in Settings) |
 | Versions | Figma version independent of `package.json` / `jetbrains/build.gradle.kts` |
 
@@ -53,7 +53,7 @@ Without `"inspect"`, clicking the plugin in the Dev Mode sidebar does **nothing*
 - `06-jetbrains-polyfills.js`
 - `12-settings-mcp-skills.js`
 - `15-plan-build-scm.js`
-- `out/clineBundle.js` / `out/figmaSidecar.js` (run separately as Figma Host)
+- `out/pi/pi.mjs` / `out/figmaSidecar.js` (run separately as Figma Host)
 - `acquireVsCodeApi` host path
 - SCM / checkpoint / Commit and push / Figma MCP Connect UI
 
@@ -103,7 +103,7 @@ Recipient workflow:
 ## Features
 
 - Ask / Plan / Agent chat with **marked** markdown (same `media/marked.js` as VS Code webview; no IDE file links / plan cards)
-- Turns via **Cline** in the local Figma Host (modes map Agent→act, Ask/Plan→plan; IDE builtins disabled)
+- Turns via **Pi** in the local Figma Host (Agent = canvas write tools; Ask/Plan = read-only; IDE builtins are not declared)
 - **Agent** — full canvas write: create / duplicate / delete, rename, TEXT, fills, opacity, corner radius, geometry, reparent, auto-layout, prototype links.
 - **Ask / Plan** — read + focus tools only; Plan ends with Copy brief handoff
 - Rich selection JSON (text, fills, layout, instance component) + PNG preview as turn context
@@ -114,7 +114,7 @@ Recipient workflow:
 - Sessions → `harbor.figma.session`
 - **Copy brief** (Plan) — markdown + figma.com node link for IDE handoff
 
-### Canvas tools (via Cline `extraTools` → plugin RPC)
+### Canvas tools (Pi custom tools → plugin RPC)
 
 | Tool | Modes | Action |
 |------|--------|--------|
@@ -159,17 +159,17 @@ Recipient workflow:
 | `figma_swap_component` | Agent | Swap INSTANCE → another COMPONENT |
 | `figma_bind_variable` | Agent | Bind local variable to fill/stroke/spacing/etc. |
 
-**Harbor Skills** (via Cline `skills` tool): bundled `figma-auto-layout`, `figma-resize-playbook`, `figma-prototype-flow`, `figma-layer-naming` in `.harbor/skills/` (copied to `out/figma-skills/` on sidecar bundle). Also scans `~/.harbor/skills`.
+**Harbor Skills** (via Pi `skills` tool): bundled `figma-auto-layout`, `figma-resize-playbook`, `figma-prototype-flow`, `figma-layer-naming` in `.harbor/skills/` (copied to `out/figma-skills/` on sidecar bundle). Also scans `~/.harbor/skills`.
 
 **Slash commands** (expanded host-side): `/figma-resize`, `/figma-align-center` from `.harbor/commands/` (bundled to `out/figma-commands/`). Args after the command name are passed as `$ARGUMENTS`.
 
 **Undo:** batch writes (`figma_apply_edits`, `figma_set_prototype_flow`, deletes, single write tools) call `figma.commitUndo()` so one **Edit → Undo** step groups each agent tool batch.
 
-Main thread: `figma/code.logic.js` (`figmaInvokeTool` / `figmaFocusNode`). Sidecar: `src/figmaClineTurn.ts` + `src/figmaCanvasTools.ts`. UI client: `media/src/panel-figma/02b-sidecar-client.js`.
+Main thread: `figma/code.logic.js` (`figmaInvokeTool` / `figmaFocusNode`). Sidecar: `src/figmaPiTurn.ts` (`runFigmaPiTurn`, Pi host) + `src/figmaCanvasTools.ts`. UI client: `media/src/panel-figma/02b-sidecar-client.js`.
 
 ### Performance notes
 
-- Canvas tools run with **up to 8 parallel** Cline tool calls; the UI client does not serialize RPC.
+- Canvas tools run with **up to 8 parallel** tool calls; the UI client does not serialize RPC.
 - Prefer `figma_resize_frame`, `figma_align_in_frame`, `figma_apply_edits` (max 80), `figma_find_nodes`, `figma_layout_report` for layout edits.
 - Single selected frame at Send: tree depth **4**, up to **30** children, **layoutHealth** in selection JSON.
 - **figma_inspect_node** accepts `fields: ["geometry","layout"]` for lighter reads.
@@ -181,8 +181,8 @@ Main thread: `figma/code.logic.js` (`figmaInvokeTool` / `figmaFocusNode`). Sidec
 
 ## Out of scope (for now)
 
-FigJam write, Community publish, shared version bump with IDE VSIX/zip. Embedding Cline **inside** the Figma plugin sandbox (impossible — needs Node). Rich gradient/image fill authoring (use **figma_copy_styles** / **figma_set_effects** from reference layers).
+FigJam write, Community publish, shared version bump with IDE VSIX/zip. Embedding the agent runtime **inside** the Figma plugin sandbox (impossible — needs Node). Rich gradient/image fill authoring (use **figma_copy_styles** / **figma_set_effects** from reference layers).
 
-### Cline sessions
+### Sessions
 
-Same as VS Code: one Figma chat (`agent.id`) → one **interactive** Cline session in the local host. Follow-ups (`core.send`) keep prior tool results / node ids so «удали тот столбец» does not re-search. Session resets when mode/model/provider fingerprint changes or the host restarts.
+Same as VS Code: one Figma chat (`agent.id`) → one **live** Pi session in the local host. Follow-ups (`session.prompt`) keep prior tool results / node ids so «удали тот столбец» does not re-search. Session resets when mode/model/provider fingerprint changes or the host restarts.

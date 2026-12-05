@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Bundle Harbor Figma sidecar (HTTP + Cline turns).
+ * Bundle Harbor Figma sidecar (HTTP + Pi turns).
  * Output: out/figmaSidecar.js
  *
  * - Aliases `vscode` → headless stub
- * - Leaves `./clineBundle.js` external (loaded from out/ at runtime)
+ * - The Pi chunk (out/pi/pi.mjs) stays external, loaded at runtime
  */
 const fs = require("fs");
 const path = require("path");
@@ -26,10 +26,9 @@ async function main() {
     alias: {
       vscode: stub,
     },
-    external: ["./clineBundle.js"],
     packages: "bundle",
   });
-  console.log("bundled out/figmaSidecar.js (Figma Cline host)");
+  console.log("bundled out/figmaSidecar.js (Figma host)");
   copyBundledFigmaSkills();
 }
 

@@ -1,6 +1,6 @@
 /**
  * Per-turn value: AsyncLocalStorage plus a module fallback for callbacks that
- * Cline runs outside the ALS context (event emitter).
+ * The runtime runs outside the ALS context (event emitter).
  *
  * Several chats can run turns at the same time. A single "last started wins"
  * fallback hands one chat's value to another chat, and restoring the previous

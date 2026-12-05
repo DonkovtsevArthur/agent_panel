@@ -1,10 +1,10 @@
 /**
- * Auto-compact budget for agent sessions (Cline and Pi). Pure helpers (no
- * `vscode`) so unit tests can import them from `out/`.
+ * Auto-compact budget for agent sessions. Pure helpers (no `vscode`) so unit
+ * tests can import them from `out/`.
  */
 
-/** Cline auto-compacts at this share of `maxInputTokens` (COMPACTION_TRIGGER_RATIO). */
-export const CLINE_COMPACTION_TRIGGER_RATIO = 0.9;
+/** The host runtime auto-compacts at this share of `maxInputTokens`. */
+export const HARBOR_COMPACTION_TRIGGER_RATIO = 0.9;
 
 /** Harbor's default auto-compact trigger as a share of the model's context window. */
 export const HARBOR_COMPACTION_WINDOW_RATIO = 0.75;
@@ -35,8 +35,8 @@ export function harborCompactionTriggerTokens(
 }
 
 /**
- * `maxInputTokens` for Cline's compaction budget. Cline compacts at 90% of it;
- * Harbor lowers the budget so compaction fires at its own trigger
+ * `maxInputTokens` for the host's compaction budget: the host compacts at 90%
+ * of it, so Harbor lowers the budget so compaction fires at its own trigger
  * (`harborCompactionTriggerTokens`).
  */
 export function harborCompactionInputBudget(
@@ -49,7 +49,7 @@ export function harborCompactionInputBudget(
   const trigger = harborCompactionTriggerTokens(contextWindow, autoCompact);
   return Math.min(
     contextWindow,
-    Math.ceil(trigger / CLINE_COMPACTION_TRIGGER_RATIO)
+    Math.ceil(trigger / HARBOR_COMPACTION_TRIGGER_RATIO)
   );
 }
 

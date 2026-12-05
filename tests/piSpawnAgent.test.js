@@ -52,5 +52,7 @@ test("read-only mode tells the model the sub-agent cannot write", () => {
 
 test("an empty task is rejected without touching the runtime", async () => {
   const result = await tool().execute("call-1", {});
-  assert.match(result.output, /не передано описание задачи/);
+  assert.equal(result.content[0].type, "text");
+  assert.match(result.content[0].text, /не передано описание задачи/);
+  assert.match(result.details, /не передано описание задачи/);
 });

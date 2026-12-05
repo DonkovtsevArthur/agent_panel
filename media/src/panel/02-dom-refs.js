@@ -206,7 +206,6 @@
   const settingsToolsAutoApprove = document.getElementById(
     "settingsToolsAutoApprove"
   );
-  const settingsRuntime = document.getElementById("settingsRuntime");
   const settingsApprovalSelects = {
     reads: document.getElementById("settingsApprovalReads"),
     web: document.getElementById("settingsApprovalWeb"),
@@ -481,7 +480,7 @@
   let settingsModelTipHideTimer = null;
   let contextUsed = 0;
   let contextMax = 128000;
-  // Cumulative billing totals for the active chat (from Cline usage events).
+  // Cumulative billing totals for the active chat (from runtime usage events).
   // Shown in the context ring tooltip so users can see what a chat actually
   // consumed — including prompt-cache hits — without leaving the product.
   let totalInputTokens = 0;

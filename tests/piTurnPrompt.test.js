@@ -108,3 +108,27 @@ test("an attached image file is inlined into the prompt text", async () => {
   assert.ok(result.prompt.includes("note.md"), "имя файла в промпте");
   assert.ok(result.prompt.includes("привет из файла"), "текст файла инлайнится");
 });
+
+test("figmaConnectFailed appends the Figma-unavailable note to the prompt", async () => {
+  const base = {
+    userText: "https://www.figma.com/design/abc/Frame?node-id=1-2",
+    attachments: [],
+    history: [],
+    model: "some-plain-chat-model",
+    chatId: "chat-1",
+    agentMode: "agent",
+    reusedSession: false,
+  };
+  const without = await buildPiTurnPrompt(base);
+  assert.ok(
+    !without.prompt.includes("[Harbor] Figma MCP"),
+    "no note when the connect did not fail"
+  );
+
+  const failed = await buildPiTurnPrompt({ ...base, figmaConnectFailed: true });
+  assert.ok(
+    failed.prompt.includes("[Harbor] Figma MCP"),
+    "failed connect appends the legacy runtime note"
+  );
+  assert.ok(failed.prompt.includes("figma.com/design/abc"), "user text kept");
+});

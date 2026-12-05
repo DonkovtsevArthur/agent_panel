@@ -8,7 +8,7 @@ import com.intellij.openapi.vfs.VfsUtil
 import java.io.File
 
 /**
- * After Node/Cline writes files via fs, refresh IntelliJ VFS so editors see changes.
+ * After the sidecar writes files via fs, refresh IntelliJ VFS so editors see changes.
  */
 class HarborVfsRefreshService(private val project: Project) {
   private val log = Logger.getInstance(HarborVfsRefreshService::class.java)

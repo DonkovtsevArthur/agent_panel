@@ -220,7 +220,7 @@
       }
     }
 
-    // Helpers to read common Cline input shapes.
+    // Helpers to read common tool input shapes.
     const firstString = (v) =>
       typeof v === "string" ? v.trim() : Array.isArray(v) && v.length ? String(v[0] || "").trim() : "";
     const filesFromArgs = () => {

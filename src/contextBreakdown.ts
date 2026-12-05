@@ -1,7 +1,7 @@
 /**
  * Context window breakdown for the composer «Context» popover.
  *
- * Input is the real model request Cline is about to send (system prompt,
+ * Input is the real model request the runtime is about to send (system prompt,
  * tool definitions, messages — captured by the `beforeModel` hook in
  * contextBreakdownExtension.ts) plus the Harbor-known parts inside it (skill
  * catalog, MCP server hint). No exact tokenizer is available for arbitrary
@@ -70,7 +70,7 @@ export interface ContextBreakdownInput {
   contextWindow: number;
   /** Request size that triggers auto compact; 0 / undefined = auto compact off. */
   compactTriggerTokens?: number;
-  /** Rule files Cline loaded (names as rendered under `# Rules`). */
+  /** Rule files the runtime loaded (names as rendered under `# Rules`). */
   rules?: ContextRuleFile[];
   /** Last API usage for this request — used to scale the estimate. */
   usage?: { promptTokens?: number; completionTokens?: number };
@@ -97,9 +97,9 @@ const TURN_CONTEXT_FOLLOWERS = [
   "\n\nLast IDE terminal",
   "\n\nRecently viewed",
 ];
-/** Cline `formatRulesForSystemPrompt` (vendor/cline runtime/safety/rules.ts). */
-const CLINE_RULES_HEADING = "\n# Rules\n";
-/** Popover label when Cline's rule names are unknown. */
+/** The shared rules heading the runtime renders before the loaded rule files. */
+const HARBOR_RULES_HEADING = "\n# Rules\n";
+/** Popover label when the rule names are unknown. */
 export const RULES_FALLBACK_NAME = "Rules (system prompt)";
 /** Harbor's capped copy of a huge AGENTS.md (workspaceRules.ts). */
 const OVERSIZED_AGENTS_MD_HEADING = "## Workspace AGENTS.md\n";
@@ -200,20 +200,20 @@ function addItem(map: Map<string, number>, name: string, tokens: number): void {
 }
 
 /**
- * Rule files Cline appended to the system prompt (`# Rules` / `## <name>`)
+ * Rule files the runtime appended to the system prompt (`# Rules` / `## <name>`)
  * plus Harbor's capped AGENTS.md copy. Returns per-file token estimates.
  */
 export interface ContextRuleFile {
-  /** Rule name as Cline renders it (`## <name>`), e.g. "Workspace AGENTS.md". */
+  /** Rule name as rendered (`## <name>`), e.g. "Workspace AGENTS.md". */
   name: string;
   /** Label for the popover list (workspace-relative path); defaults to name. */
   label?: string;
 }
 
 /**
- * Rule files Cline appended to the system prompt (`# Rules` / `## <name>`)
+ * Rule files the runtime appended to the system prompt (`# Rules` / `## <name>`)
  * plus Harbor's capped AGENTS.md copy. Rule bodies have their own `## `
- * headings, so the block is split only at the known rule names (from Cline's
+ * headings, so the block is split only at the known rule names (from the
  * rule service); without them it counts as one entry.
  */
 export function systemPromptMemoryFiles(
@@ -222,9 +222,9 @@ export function systemPromptMemoryFiles(
 ): Map<string, number> {
   const files = new Map<string, number>();
   const prompt = String(systemPrompt || "");
-  const rulesAt = prompt.lastIndexOf(CLINE_RULES_HEADING);
+  const rulesAt = prompt.lastIndexOf(HARBOR_RULES_HEADING);
   if (rulesAt >= 0) {
-    const blockStart = rulesAt + CLINE_RULES_HEADING.length;
+    const blockStart = rulesAt + HARBOR_RULES_HEADING.length;
     const block = prompt.slice(blockStart);
     const starts: Array<{ at: number; label: string }> = [];
     for (const rule of rules) {
@@ -246,7 +246,7 @@ export function systemPromptMemoryFiles(
     starts.forEach((start, index) => {
       const end = index + 1 < starts.length ? starts[index + 1].at : block.length;
       // The shared "# Rules" heading rides on the first file.
-      const heading = index === 0 ? estimateTokens(CLINE_RULES_HEADING) : 0;
+      const heading = index === 0 ? estimateTokens(HARBOR_RULES_HEADING) : 0;
       addItem(files, start.label, heading + estimateTokens(block.slice(start.at, end)));
     });
   }

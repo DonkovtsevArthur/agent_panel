@@ -1,5 +1,5 @@
 /**
- * Harbor TDD-mode rules (localized), injected into the Cline system-prompt
+ * Harbor TDD-mode rules (localized), injected into the system-prompt
  * rules slot when the composer TDD toggle is on for an agent-capable mode.
  */
 export function harborTddModeRulesForLanguage(lang: "en" | "ru"): string {

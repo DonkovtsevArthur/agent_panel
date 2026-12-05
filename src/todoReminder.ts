@@ -1,5 +1,5 @@
 /**
- * update_todo reminder as a Cline `afterTool` extension. On every Agent/Plan
+ * update_todo reminder as an `afterTool` extension. On every Agent/Plan
  * turn (with or without the needsPlanCard nudge), a model that has already made
  * TODO_REMINDER_AFTER_TOOLS tool calls without update_todo gets one note
  * appended to the next tool result: «create the plan now». Once per turn,
@@ -15,8 +15,8 @@
  * instead of spending them all on the first steps). Works whether or not the
  * turn got the initial nudge — the model may create the plan on its own.
  *
- * The extension is created once per Cline session while the turn state lives
- * in runClineAgentTurn — same AsyncLocalStorage bridge as todoStepContext.
+ * The extension is created once per session while the turn state lives
+ * in the turn runner — same AsyncLocalStorage bridge as todoStepContext.
  */
 import { AsyncLocalStorage } from "async_hooks";
 import type { UiLanguage } from "./i18n";
@@ -78,7 +78,7 @@ export function createTodoReminderState(
   };
 }
 
-/** Same heuristic as clineRuntime's edit detection (editor, apply_patch, write…). */
+/** Same heuristic as the host's edit detection (editor, apply_patch, write…). */
 export function isEditToolName(name: string): boolean {
   const n = String(name || "").toLowerCase();
   return (
@@ -356,7 +356,7 @@ function staleReminder(
   return { result: { ...context.result, output } };
 }
 
-/** Merge the reminder into a Cline session `extensions` array (idempotent). */
+/** Merge the reminder into a session `extensions` array (idempotent). */
 export function withHarborTodoReminderExtension(prior: unknown): unknown[] {
   const list = Array.isArray(prior) ? [...prior] : [];
   const filtered = list.filter(

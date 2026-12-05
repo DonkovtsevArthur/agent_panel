@@ -1,6 +1,6 @@
 /**
  * Harbor extraTool: `http_request` — call local/dev HTTP APIs and read the
- * structured response (status + content-type + body). Unlike Cline's
+ * structured response (status + content-type + body). Unlike the previous
  * fetch_web_content (reading web pages) this is for verifying JSON APIs the
  * agent just changed, closing the edit → request → observe loop.
  *

@@ -1,7 +1,7 @@
 /**
  * Harbor extraTool: `update_todo` — the model maintains a visible task plan
- * card (upstream Cline focus_chain lives only in their VS Code app, not in
- * @cline/sdk, so Harbor ships this tool instead).
+ * card (the upstream focus_chain tool lives only in their VS Code app, so
+ * Harbor ships this tool instead).
  */
 import type { AgentStepEvent, TodoStepItem } from "./agentSteps";
 import { emitTodoStep } from "./todoStepContext";

@@ -83,7 +83,7 @@ test("broad staging stays blocked even when shell git is auto-approved", () => {
   assert.ok(harborBlockedToolCallReason("bash", { command: "git add -A" }));
 });
 
-test("Cline-shaped run_commands input is guarded too", () => {
+test("legacy run_commands input is guarded too", () => {
   turn({ userText: "сделай фичу" });
   assert.ok(
     harborBlockedToolCallReason("run_commands", {

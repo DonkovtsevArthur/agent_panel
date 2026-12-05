@@ -1,16 +1,12 @@
 /**
- * Runtime seam: the single place that decides which agent core executes a
- * Harbor turn. `cline` keeps today's behaviour; `pi` is the migrated adapter.
- *
- * Types are structural copies of the options `runClineAgentTurn` accepts, so
- * both runners stay drop-in compatible while the Cline adapter is retired.
+ * Runtime seam: the single place that names the agent core that executes a
+ * Harbor turn. Pi is the only shipped core.
  */
 import type * as vscode from "vscode";
 import type { AgentRunCallbacks } from "../agentLoop";
 import type { MessageAttachment } from "../attachments";
 import type { ChatMessage } from "../openaiTypes";
 import type { UiMessage } from "../sessionStore";
-import { getConfig } from "../config";
 
 export interface AgentTurnOptions {
   model: string;
@@ -31,16 +27,9 @@ export interface AgentTurnOptions {
 
 export type AgentTurnRunner = (options: AgentTurnOptions) => Promise<ChatMessage[]>;
 
-export type AgentRuntimeKind = "cline" | "pi";
+export type AgentRuntimeKind = "pi";
 
-/**
- * `agentPanel.runtime` — Pi is the shipped default; `cline` stays available as
- * the rollback switch (see docs/pi-runtime-migration.md §13).
- */
+/** The only agent core is Pi. */
 export function agentRuntimeKind(): AgentRuntimeKind {
-  try {
-    return getConfig().runtime === "cline" ? "cline" : "pi";
-  } catch {
-    return "cline";
-  }
+  return "pi";
 }

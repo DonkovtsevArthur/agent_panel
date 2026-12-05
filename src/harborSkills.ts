@@ -183,7 +183,7 @@ export function defaultHarborSkillDirectories(
 }
 
 /**
- * Absolute directories to pass to Cline skills.directories.
+ * Absolute directories to pass as the skills directory list.
  * Only enabled roots (workspace / global / extras).
  */
 export function resolveSkillDirectories(
@@ -562,7 +562,7 @@ export function listHarborSkills(
   );
 }
 
-/** Names of skills that should be available to the Cline skills tool. */
+/** Names of skills that should be available to the skills tool. */
 export function enabledSkillNames(
   cwd: string,
   config: HarborSkillsConfigSlice
@@ -621,7 +621,7 @@ export function selectCatalogSkills<T extends CatalogSkill>(
 }
 
 /**
- * Skill catalog for the Harbor rules slot. Cline's `skills` tool description
+ * Skill catalog for the Harbor rules slot. The `skills` tool description
  * lists names only, so without this block models never see *when* to load a
  * skill and almost never pick one on their own.
  */
@@ -657,7 +657,7 @@ export function harborSkillsRulesForLanguage(
 
 /**
  * Turn-local skills reminder appended to the runtime user prompt. Models
- * follow the Cline base prompt's "gather context first" over the rules-slot
+ * follow the base prompt's "gather context first" over the rules-slot
  * catalog, so the rules alone rarely trigger a skill load.
  */
 export function appendSkillsRuntimeNudge(

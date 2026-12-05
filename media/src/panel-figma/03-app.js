@@ -191,8 +191,8 @@
       delete: "Delete",
       noAgentsYet: "No chats yet.",
       supportsVision: "Supports images (vision)",
-      hostOnline: "Cline host online",
-      hostOffline: "Cline host offline",
+      hostOnline: "Harbor host online",
+      hostOffline: "Harbor host offline",
       hostOfflineHint:
         "Open Harbor Agents in VS Code (auto-starts host) or run: npm run figma:host:install",
       emptyTurnError:
@@ -264,8 +264,8 @@
       delete: "Удалить",
       noAgentsYet: "Пока нет чатов.",
       supportsVision: "Поддержка изображений (vision)",
-      hostOnline: "Cline host online",
-      hostOffline: "Cline host offline",
+      hostOnline: "Harbor host online",
+      hostOffline: "Harbor host offline",
       hostOfflineHint:
         "Откройте Harbor Agents в VS Code (хост запустится автоматически) или: npm run figma:host:install",
       emptyTurnError:
@@ -1733,7 +1733,7 @@
           ? window.__harborFigmaSidecar
           : null;
       if (!Sidecar || typeof Sidecar.runFigmaSidecarTurn !== "function") {
-        throw new Error("Figma Cline sidecar client missing from UI bundle");
+        throw new Error("Figma host client missing from UI bundle");
       }
       const full = await Sidecar.runFigmaSidecarTurn({
         settings: settings,

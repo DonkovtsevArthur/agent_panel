@@ -333,7 +333,7 @@ export function estimateTokenCount(text: string): number {
 /**
  * Anthropic Messages endpoint for a provider Base URL.
  * Base URLs follow the Harbor convention «API root, usually ends with /v1»
- * (same as the Cline runtime: `https://api.anthropic.com/v1` + `/messages`).
+ * (the standard Anthropic root: `https://api.anthropic.com/v1` + `/messages`).
  */
 export function anthropicMessagesUrl(baseUrl: string): string {
   const base = String(baseUrl || "").replace(/\/+$/, "");

@@ -1,5 +1,5 @@
 /**
- * Cline's openai-compatible catalog lists `z-ai/glm-5.2` without `"images"`.
+ * The openai-compatible catalog lists `z-ai/glm-5.2` without `"images"`.
  * `modelSupportsImageInput` then fail-closes and replaces pixels with
  * "[Image attached — this model cannot view images]". Harbor knownModels
  * should override that, but on fork/new-session the catalog entry still
@@ -11,7 +11,7 @@
  */
 import { createTurnScopedValue } from "./turnScopedValue";
 
-/** ALS + unambiguous fallback for Cline fetches outside the ALS context. */
+/** ALS + unambiguous fallback for fetches outside the ALS context. */
 const turnImages = createTurnScopedValue<string[]>();
 
 const IMAGE_PLACEHOLDER_RE =
@@ -227,7 +227,7 @@ function attachImagesToLastUser(
   const before = summarizeParts(parts);
   const keptImages = parts.filter(isValidImagePart);
   const otherParts = parts.filter((part) => !isImagePart(part));
-  // Keep Cline's own image/file parts when they already have pixels — rewriting
+  // Keep the runtime's own image/file parts when they already have pixels — rewriting
   // them as Harbor image_url broke GLM first-turn vision. Only splice Harbor
   // data-URLs when the last user message has no usable image payload.
   let source = "keep";

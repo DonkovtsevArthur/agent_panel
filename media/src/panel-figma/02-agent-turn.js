@@ -1,7 +1,7 @@
 (function () {
   /**
    * Legacy OpenAI tool schemas / helpers for Figma.
-   * Live turns go through the Cline sidecar (`02b-sidecar-client.js`).
+   * Live turns go through the local Harbor host (`02b-sidecar-client.js`).
    * Keep schemas here as reference for canvas tools + Copy brief helpers.
    */
 

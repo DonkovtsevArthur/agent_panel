@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Ensure Figma Cline host is up (dev helper).
+ * Ensure Figma host is up (dev helper).
  * Prefers LaunchAgent if installed; otherwise starts a detached node process.
  * Restarts the host when out/figmaSidecar.js is newer than the running process.
  */
@@ -82,8 +82,12 @@ async function startHost() {
       stdio: "inherit",
     });
   }
-  if (!fs.existsSync(path.join(ROOT, "out", "clineBundle.js"))) {
-    console.error("Missing out/clineBundle.js — run npm run compile first.");
+  if (!fs.existsSync(path.join(ROOT, "out", "figmaSidecar.js"))) {
+    console.error("Missing out/figmaSidecar.js — run npm run compile first.");
+    process.exit(1);
+  }
+  if (!fs.existsSync(path.join(ROOT, "out", "pi", "pi.mjs"))) {
+    console.error("Missing out/pi/pi.mjs — run npm run compile first.");
     process.exit(1);
   }
 
@@ -103,7 +107,7 @@ async function startHost() {
     console.error("Host did not become healthy — check logs / npm run figma:host");
     process.exit(1);
   }
-  console.log(`Figma Cline host started on :${PORT} (pid ${child.pid})`);
+  console.log(`Figma host started on :${PORT} (pid ${child.pid})`);
   return h;
 }
 
@@ -114,13 +118,13 @@ async function main() {
     const liveMtime =
       typeof live.buildMtime === "number" ? live.buildMtime : 0;
     if (wantMtime > 0 && liveMtime > 0 && wantMtime <= liveMtime) {
-      console.log(`Figma Cline host already up on :${PORT}`);
+      console.log(`Figma host already up on :${PORT}`);
       return;
     }
     if (wantMtime > liveMtime) {
-      console.log("Restarting Figma Cline host (sidecar bundle updated)…");
+      console.log("Restarting Figma host (sidecar bundle updated)…");
     } else {
-      console.log(`Figma Cline host already up on :${PORT}`);
+      console.log(`Figma host already up on :${PORT}`);
       return;
     }
   }

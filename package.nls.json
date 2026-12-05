@@ -45,6 +45,7 @@
   "config.models.reasoningEffort.description": "Default reasoning effort for thinking models (low, medium, high, xhigh). Empty = auto from model capabilities.",
   "config.defaultModel.description": "Default model (must match an id from agentPanel.models)",
   "config.defaultContextWindow.description": "Default context window in tokens when a model has no contextWindow",
+  "config.maxTokens.description": "Max output tokens per model request (0 = the model's own limit)",
   "config.systemPrompt.description": "System prompt for the agent",
   "config.modes.description": "Custom composer modes (Agent/Plan/Ask are built in). Each item: { id, label, description?, tools: \"agent\"|\"readonly\", prompt?, enabled? }",
   "config.visionRouting.preferredModelIds.description": "Preferred vision models when the chat model cannot view images or is weak at vision (flash/mini), and for Figma screenshots. First enabled match wins.",

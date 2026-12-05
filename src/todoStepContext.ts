@@ -1,8 +1,7 @@
 /**
  * Turn-scoped emitter for update_todo steps. The tool is created once per
- * Cline session in the module-level prepare hook (getClineCore), while the
- * Harbor onStep callback lives inside runClineAgentTurn — same ALS bridge
- * pattern as inspectImagesContext.
+ * session, while the Harbor onStep callback lives inside the turn runner —
+ * same ALS bridge pattern as inspectImagesContext.
  */
 import { AsyncLocalStorage } from "async_hooks";
 import type { AgentStepEvent } from "./agentSteps";

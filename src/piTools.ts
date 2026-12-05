@@ -3,8 +3,9 @@
  * (todoTool / verifyEditsTool / httpTool / projectMemory / codeNav /
  * inspectImagesTool) is built on the shared `createTool` contract, so a thin
  * adapter makes them reusable on Pi unchanged — Pi custom tools use
- * `parameters` + `execute(toolCallId, params, signal) -> { output: string }`
- * (see `createPiActivateTool` in runtime/piTurnRunner.ts).
+ * `parameters` + `execute(toolCallId, params, signal) -> AgentToolResult`
+ * (`{ content: [{ type: "text", text }], details }`; see `createPiActivateTool`
+ * in runtime/piTurnRunner.ts).
  */
 import { createTodoTool } from "./todoTool";
 import { createVerifyEditsTool, noteTurnEditedPath } from "./verifyEditsTool";
@@ -36,7 +37,10 @@ export type PiCustomTool = {
     toolCallId: string,
     params: unknown,
     signal?: AbortSignal
-  ) => Promise<{ output: string }>;
+  ) => Promise<{
+    content: Array<{ type: "text"; text: string }>;
+    details: unknown;
+  }>;
   /** Metadata only — Pi does not enforce tool timeouts. */
   timeoutMs?: number;
 };
@@ -54,7 +58,8 @@ function toOutput(result: unknown): string {
 
 /**
  * Adapter: `createTool` config → Pi custom tool. The factories' `execute`
- * gets `(params, { signal })` and its result becomes `{ output: string }`.
+ * gets `(params, { signal })`; its result becomes the model-facing `content`
+ * text (stringified) while `details` keeps the raw value for UI / logs.
  */
 export function createPiTool(config: Parameters<CreateTool>[0]): unknown {
   const tool: PiCustomTool = {
@@ -65,9 +70,13 @@ export function createPiTool(config: Parameters<CreateTool>[0]): unknown {
       _toolCallId: string,
       params: unknown,
       signal?: AbortSignal
-    ) => ({
-      output: toOutput(await config.execute(params, { signal })),
-    }),
+    ) => {
+      const result = await config.execute(params, { signal });
+      return {
+        content: [{ type: "text" as const, text: toOutput(result) }],
+        details: result,
+      };
+    },
   };
   if (config.timeoutMs !== undefined) {
     tool.timeoutMs = config.timeoutMs;
@@ -90,7 +99,7 @@ export type HarborPiExtraToolsInput = {
  * filtered out.
  */
 export function harborPiExtraTools(input: HarborPiExtraToolsInput): unknown[] {
-  // Mirrors `harborCodeNavTools` in clineRuntime.ts.
+  // Same shape as the legacy host's `harborCodeNavTools`.
   const options = {
     workspaceRoot: input.cwd || input.memoryRoot() || process.cwd(),
     getBackend: () => getCodeNavHostBackend() || createVscodeCodeNavBackend(),

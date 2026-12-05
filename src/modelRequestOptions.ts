@@ -2,7 +2,7 @@
  * Per-model extra request fields (Settings → model JSON `options`, stored as
  * `agentPanel.models[].requestOptions`), e.g. vLLM
  * `chat_template_kwargs: {thinking: true}`. Merged into every
- * chat/completions body the Cline session sends for that model.
+ * chat/completions body the session sends for that model.
  *
  * The options are read per request, so a Settings change applies to the next
  * call without restarting the chat session.

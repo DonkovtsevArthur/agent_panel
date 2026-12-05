@@ -278,8 +278,6 @@
       promptSuggestions: "Prompt suggestions",
       promptSuggestionsNote:
         "Suggest your next message in the empty composer. Tab accepts.",
-      runtimeLabel: "Agent core",
-      runtimeNote: "Pi is the default; switch to Cline to roll back.",
       toolsAutoApprove: "Auto-approve tools",
       toolsAutoApproveNote: "No prompt. Off — ask every time.",
       approvalReads: "Reads",
@@ -355,7 +353,7 @@
       contextPopUsedBeforeCompact: (pct) => `Used: ${pct} % before auto compact`,
       contextPopBudget: (trigger, win) => `Auto compact at ${trigger} of the ${win} window`,
       contextBufferHint:
-        "The part of the window above the auto-compact threshold: the chat never gets there — Cline compacts the history at the threshold.",
+        "The part of the window above the auto-compact threshold: the chat never gets there — the runtime compacts the history at the threshold.",
       contextCatMessages: "Messages",
       contextCatSystemTools: "System tools",
       contextCatMcpTools: "MCP tools",
@@ -1012,7 +1010,7 @@
       contextPopUsedBeforeCompact: (pct) => `Использовано: ${pct} % до автосжатия`,
       contextPopBudget: (trigger, win) => `Автосжатие на ${trigger} из окна ${win}`,
       contextBufferHint:
-        "Часть окна выше порога автосжатия: чат до неё не дойдёт — на пороге Cline сожмёт историю.",
+        "Часть окна выше порога автосжатия: чат до неё не дойдёт — на пороге история сожмётся.",
       contextCatMessages: "Сообщения",
       contextCatSystemTools: "Системные инструменты",
       contextCatMcpTools: "MCP-инструменты",

@@ -38,21 +38,20 @@ import { previewText } from "./agentSteps";
 import { TODO_STEP_ID, TODO_TOOL } from "./todoTool";
 import { readModelTokenLimits } from "./modelTokenLimits";
 import { runAgentTurn } from "./agentLoop";
-import { disposePiRuntime } from "./runtime/piTurnRunner";
 import type { AgentPhase } from "./agentLoop";
 import type { ContextBreakdown } from "./contextBreakdown";
 import { resolveToolApproval } from "./toolApproval";
 import { buildHarborSettingsPayloadCore } from "./settingsPayload";
 import {
-  discardAllClineChatSessions,
-  discardClineChatSession,
-  discardClineChatSessions,
-  disposeClineRuntime,
-  onClineActiveChatChanged,
-  retainClineChatSession,
-  restoreClineChatCheckpoint,
-  compareClineChatCheckpoint,
-} from "./clineRuntime";
+  discardAllChatSessions,
+  discardChatSession,
+  discardChatSessions,
+  disposeChatRuntime,
+  onActiveChatChanged,
+  retainChatSession,
+  restoreChatCheckpoint,
+  compareChatCheckpoint,
+} from "./runtime/chatSessions";
 import {
   formatAbortedAssistantText,
   harborAbortInfoFromCode,
@@ -98,6 +97,13 @@ import { discardPaths } from "./discardPaths";
 import type { VsCodeHarborCore } from "./vscodeHarborCore";
 import { hasUncommittedChanges } from "./gitStatus";
 import { openWorkingTreeDiff } from "./gitDiff";
+import { sweepPiCheckpoints } from "./piCheckpoints";
+import {
+  countMentions,
+  pickTierModel,
+  suggestModelTier,
+  suggestReasoningEffort,
+} from "./taskComplexity";
 import { toRepoRelativePath } from "./repoPaths";
 import {
   resolveLiveLineSets,
@@ -214,8 +220,6 @@ type SettingsPayload = {
   }>;
   language: string;
   fontSize?: number;
-  /** Agent core selected in panel Settings. */
-  runtime?: "cline" | "pi";
   defaultModel: string;
   defaultContextWindow: number;
   baseUrl: string;
@@ -883,7 +887,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
 
     const created = createEmptyAgent(model);
     this.persistActiveChat();
-    this.syncClineSessionForChatSwitch(created.chat.id);
+    this.syncSessionForChatSwitch(created.chat.id);
     this.store.agents.unshift(created.agent);
     this.store.chats[created.chat.id] = created.chat;
     this.store.activeAgentId = created.agent.id;
@@ -907,7 +911,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
 
   // ─── Accessors for VsCodeHarborCore turn runner ──────────────────────────
 
-  /** Current chat history (Cline messages) for the active chat. */
+  /** Current chat history for the active chat. */
   getHistory(): ChatMessage[] {
     return this.history;
   }
@@ -980,8 +984,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.persistActiveChat();
     this.saveStore();
     this.harborCore?.dispose();
-    void disposeClineRuntime();
-    void disposePiRuntime();
+    void disposeChatRuntime();
     this.fullscreenPanel?.dispose();
     this.fullscreenPanel = undefined;
     this.settingsPanel?.dispose();
@@ -1148,7 +1151,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         enabled[0]?.id ||
         "";
       const created = createEmptyAgent(model);
-      this.syncClineSessionForChatSwitch(created.chat.id);
+      this.syncSessionForChatSwitch(created.chat.id);
       this.store.agents.unshift(created.agent);
       this.store.chats[created.chat.id] = created.chat;
       this.store.activeAgentId = created.agent.id;
@@ -1255,10 +1258,10 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
 
   /**
    * Call before changing `store.activeChatId`. Idle-evicts the previous
-   * Cline session unless a turn is still running there.
+   * chat session unless a turn is still running there.
    */
-  private syncClineSessionForChatSwitch(nextChatId: string): void {
-    onClineActiveChatChanged({
+  private syncSessionForChatSwitch(nextChatId: string): void {
+    onActiveChatChanged({
       previousChatId: this.store.activeChatId,
       nextChatId,
       previousStillRunning: this.isChatRunning(this.store.activeChatId),
@@ -1808,7 +1811,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   private async reloadStoreForWorkspace(): Promise<void> {
     this.workspaceGeneration += 1;
     this.abortAllRuns();
-    await discardAllClineChatSessions();
+    await discardAllChatSessions();
     await this.saveStore();
     this.loadStore();
     this.workspaceGeneration += 1;
@@ -1821,7 +1824,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     workspaceGeneration: number;
   } {
     this.abortChatRun(chatId, "new-run");
-    retainClineChatSession(chatId);
+    retainChatSession(chatId);
     const controller = new AbortController();
     const token = this.nextRunToken++;
     this.chatRuns.set(chatId, controller);
@@ -1884,7 +1887,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.chatRuns.delete(chatId);
     this.chatRunTokens.delete(chatId);
     this.chatRunStartedAt.delete(chatId);
-    onClineActiveChatChanged({
+    onActiveChatChanged({
       previousChatId: chatId,
       nextChatId: this.store.activeChatId,
     });
@@ -1963,12 +1966,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   }
 
   /**
-   * Shared abort finalizer for a chat turn. `runClineAgentTurn` catches the
+   * Shared abort finalizer for a chat turn. `runAgentTurn` catches the
    * AbortSignal internally and returns normally on Stop, so the provider's
    * success path is reached with an aborted signal — `syncRunChat` gates on
    * `isChatRunCurrent` (false after Stop) and skips the write. Without this,
    * the aborted turn vanishes from the store on reload and a follow-up
-   * "continue" starts a fresh Cline session with no record of what was done.
+   * "continue" starts a fresh session with no record of what was done.
    *
    * Mutates `uiMessages` in place: pulls out the todo plan card, splices the
    * transient (unfinished) tool rows so reload doesn't show stuck spinners,
@@ -3196,7 +3199,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       case "restoreCheckpoint": {
         const chatId = String(message.chatId || this.store.activeChatId || "");
         const runCount = Number(message.checkpointRunCount);
-        const result = await restoreClineChatCheckpoint(chatId, {
+        const result = await restoreChatCheckpoint(chatId, {
           checkpointRunCount: Number.isFinite(runCount) && runCount > 0
             ? runCount
             : undefined,
@@ -3218,7 +3221,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       case "compareCheckpoint": {
         const chatId = String(message.chatId || this.store.activeChatId || "");
         const runCount = Number(message.checkpointRunCount);
-        const result = await compareClineChatCheckpoint(chatId, {
+        const result = await compareChatCheckpoint(chatId, {
           checkpointRunCount: Number.isFinite(runCount) && runCount > 0
             ? runCount
             : undefined,
@@ -3316,7 +3319,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       return;
     }
 
-    this.syncClineSessionForChatSwitch(chat.id);
+    this.syncSessionForChatSwitch(chat.id);
     agent.chatId = chat.id;
     agent.chatIds = ids;
     this.store.activeAgentId = agentId;
@@ -3359,7 +3362,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       );
       return;
     }
-    onClineActiveChatChanged({
+    onActiveChatChanged({
       previousChatId: fromChatId,
       nextChatId: created.id,
       previousStillRunning: this.isChatRunning(fromChatId),
@@ -3384,7 +3387,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     if (!switchAgentBranch(this.store, this.store.activeAgentId, chatId)) {
       return;
     }
-    onClineActiveChatChanged({
+    onActiveChatChanged({
       previousChatId,
       nextChatId: chatId,
       previousStillRunning: this.isChatRunning(previousChatId),
@@ -3424,16 +3427,35 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     }
 
     this.abortChatRun(chatId, "delete-agent");
-    await discardClineChatSession(chatId);
+    await discardChatSession(chatId);
     this.persistActiveChat();
     if (!deleteAgentBranch(this.store, agent.id, chatId)) {
       return;
     }
-    retainClineChatSession(this.store.activeChatId);
+    this.cleanupCheckpointsAfterChatDeletion([chatId]);
+    retainChatSession(this.store.activeChatId);
     this.setScreen("chat");
     this.hydrateActiveChat();
     this.saveStore();
     void this.postChatScreen();
+  }
+
+  /**
+   * Checkpoint store housekeeping after chats are gone — best-effort and never
+   * on the UI path: the deleted chats' snapshots go in every workspace, and
+   * chat directories this store no longer knows (deleted before this cleanup
+   * existed) are orphans and go too.
+   */
+  private cleanupCheckpointsAfterChatDeletion(deletedChatIds: string[]): void {
+    const ids = deletedChatIds.filter(Boolean);
+    if (!ids.length) {
+      return;
+    }
+    const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || "";
+    void sweepPiCheckpoints({
+      deleteChatIds: ids,
+      ...(cwd ? { cwd, liveChatIds: Object.keys(this.store.chats) } : {}),
+    }).catch(() => undefined);
   }
 
   private async createAgent(): Promise<void> {
@@ -3448,7 +3470,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       "";
     const created = createEmptyAgent(model);
     this.persistActiveChat();
-    this.syncClineSessionForChatSwitch(created.chat.id);
+    this.syncSessionForChatSwitch(created.chat.id);
     this.store.agents.unshift(created.agent);
     this.store.chats[created.chat.id] = created.chat;
     this.store.activeAgentId = created.agent.id;
@@ -3485,12 +3507,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     for (const chatId of chatIds) {
       this.abortChatRun(chatId, "delete-agent");
     }
-    await discardClineChatSessions(chatIds);
+    await discardChatSessions(chatIds);
     this.persistActiveChat();
     if (!archiveAgentInStore(this.store, agentId)) {
       return;
     }
-    retainClineChatSession(this.store.activeChatId);
+    retainChatSession(this.store.activeChatId);
     this.setScreen("chat");
     this.hydrateActiveChat();
     this.saveStore();
@@ -3547,12 +3569,13 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     for (const chatId of getAgentChatIds(agent)) {
       this.abortChatRun(chatId, "delete-agent");
     }
-    await discardClineChatSessions(getAgentChatIds(agent));
+    await discardChatSessions(getAgentChatIds(agent));
     this.persistActiveChat();
     if (!deleteAgentFromStore(this.store, agentId)) {
       return;
     }
-    retainClineChatSession(this.store.activeChatId);
+    this.cleanupCheckpointsAfterChatDeletion(getAgentChatIds(agent));
+    retainChatSession(this.store.activeChatId);
     this.hydrateActiveChat();
     this.saveStore();
     if (this.store.screen === "archive") {
@@ -3600,10 +3623,11 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         ids.push(chatId);
       }
     }
-    await discardClineChatSessions(ids);
+    await discardChatSessions(ids);
     this.persistActiveChat();
     deleteAllArchivedAgentsFromStore(this.store);
-    retainClineChatSession(this.store.activeChatId);
+    this.cleanupCheckpointsAfterChatDeletion(ids);
+    retainChatSession(this.store.activeChatId);
     this.hydrateActiveChat();
     this.saveStore();
     this.setScreen("archive");
@@ -3981,7 +4005,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       tddMode?: boolean;
       /** Pin turn to this chat when edit/regenerate races a chat switch. */
       chatId?: string;
-      /** Drop the live Cline session (regenerate / edit user message). */
+      /** Drop the live chat session (regenerate / edit user message). */
       resetSession?: boolean;
     }
   ): Promise<void> {
@@ -4040,7 +4064,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         ? sourceChat.contextTokens
         : 0;
     // Cumulative billing for this chat (seeds from store so a mid-run chat
-    // switch does not reset the totals). Updated from Cline usage events.
+    // switch does not reset the totals). Updated from runtime usage events.
     let runTotalInputTokens = this.isActiveChat(runChatId)
       ? this.totalInputTokens
       : typeof sourceChat.totalInputTokens === "number" &&
@@ -4097,15 +4121,28 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     const modeForRun = autoResolvedMode
       ? getModeById(autoResolvedMode)
       : selectedMode;
-    // Картинки: пиксели уходят в Cline как image parts; vision/placeholder —
-    // на стороне Cline по capabilities модели. Harbor модель не подменяет.
+    // Картинки: пиксели уходят в рантайм как image parts; vision/placeholder —
+    // на стороне рантайма по capabilities модели. Harbor модель не подменяет.
     const chosen = requestedModel;
+    // Уровень рассуждений под задачу (src/taskComplexity.ts): действует на один
+    // ход и только когда пользователь ничего не выбрал — явный выбор главнее.
+    const pinnedEffort =
+      options?.reasoningEffort ??
+      (this.isActiveChat(runChatId)
+        ? this.selectedReasoningEffort
+        : sourceChat.selectedReasoningEffort);
+    const effortHint = pinnedEffort
+      ? undefined
+      : suggestReasoningEffort({
+          userText: trimmed,
+          hasAttachments: Boolean(incomingAttachments?.length),
+          mentionCount: countMentions(trimmed),
+          editedPathCount:
+            this.store.chats[runChatId]?.lastAgentEditedPaths?.length || 0,
+        });
     const reasoningEffortForRun = this.resolveReasoningEffortForModel(
       chosen,
-      options?.reasoningEffort ??
-        (this.isActiveChat(runChatId)
-          ? this.selectedReasoningEffort
-          : sourceChat.selectedReasoningEffort)
+      pinnedEffort || effortHint
     );
     const tddModeForRun =
       options?.tddMode !== undefined
@@ -4116,11 +4153,49 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     if (this.isActiveChat(runChatId)) {
       // Keep the picker on the user's choice ("auto" stays auto).
       this.selectedMode = selectedMode.id;
-      if (reasoningEffortForRun) {
+      // Автоподбор уровня не закрепляется: пикер остаётся на «auto», пока
+      // пользователь не выберет уровень сам — тогда он липнет, как раньше.
+      if (pinnedEffort && reasoningEffortForRun) {
         this.selectedReasoningEffort = reasoningEffortForRun;
       }
       this.selectedTddMode = tddModeForRun;
       this.selectedModel = chosen;
+    }
+
+    // Подсказка по «весу» модели: задача крупная, а модель лёгкая (риск ответить
+    // поверхам) — или наоборот, простой вопрос на тяжёлой модели (ждать дольше
+    // нужного). Ничего не переключаем сами: выбор модели за пользователем.
+    const tierHint = suggestModelTier(
+      {
+        userText: trimmed,
+        hasAttachments: Boolean(incomingAttachments?.length),
+        mentionCount: countMentions(trimmed),
+        editedPathCount:
+          this.store.chats[runChatId]?.lastAgentEditedPaths?.length || 0,
+      },
+      { id: chosen, label: this.modelLabel(chosen) }
+    );
+    const tierModel = tierHint
+      ? pickTierModel(tierHint, enabledModels, chosen)
+      : undefined;
+    if (tierHint && tierModel) {
+      const isRu = resolveUiLanguage(getConfig().language) === "ru";
+      const currentLabel = this.modelLabel(chosen);
+      const nextLabel = this.modelLabel(tierModel.id);
+      this.postChat({
+        type: "mcpNotice",
+        // Generic text-only notice: панель показывает его как тост, оба хоста
+        // уже умеют его рисовать. Отдельный тип с кнопкой «Переключить» —
+        // следующий шаг, если захотите переключение в один клик.
+        text:
+          tierHint === "strong"
+            ? isRu
+              ? `Задача непростая, а «${currentLabel}» — лёгкая модель. Для точного ответа подойдёт «${nextLabel}».`
+              : `This looks like a hard task while “${currentLabel}” is a lightweight model — “${nextLabel}” would answer more precisely.`
+            : isRu
+              ? `Простой вопрос: «${nextLabel}» ответит быстрее, чем «${currentLabel}».`
+              : `A quick question — “${nextLabel}” answers faster than “${currentLabel}”.`,
+      });
     }
 
     // Own the chat run before any await so persistActiveChat won't stomp
@@ -4128,11 +4203,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     const runRef = this.beginChatRun(runChatId);
     const currentRun = runRef.controller;
     // Refresh Keycloak access token (30 min TTL) before talking to the
-    // gateway. Started here and awaited right before the turn runs, so the
-    // attachment writes and slash expansion below overlap the network round
-    // trip (a cached token resolves immediately). The stray catch keeps an
-    // early return from leaking an unhandled rejection; the awaited value
-    // below still rejects.
+    // gateway. Started here so it overlaps the attachment writes and slash
+    // expansion below (a cached token resolves immediately) — but it no
+    // longer gates the turn: both runtimes resolve the token per request (Pi
+    // proxy `getKey`, `wrapFetchWithGennadiyAuth`) and retry once after
+    // 401, so a slow VPN round trip costs nothing up front. The stray catch
+    // keeps an early return from leaking an unhandled rejection.
     const tokenRefresh = providerNeedsGennadiyLogin(
       resolveModelEndpoint(chosen).providerId || ""
     )
@@ -4269,9 +4345,9 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     );
     const promptText = slashExpansion?.prompt ?? trimmed;
 
-    // Token refresh (started at the top of the run) must settle before the
-    // turn talks to the gateway.
-    await tokenRefresh;
+    // Token refresh deliberately NOT awaited here: the turn starts even when
+    // Keycloak is slow or unreachable (VPN). The refresh keeps running in the
+    // background — the per-request key resolution above picks up the result.
 
     this.setRunStateForChat(runChatId, "running");
     const mode = modeForRun;
@@ -4317,16 +4393,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
             callbacks: {
           onPhase: (phase, detail) => {
             if (!this.isChatRunCurrent(runChatId, runRef)) {
-              return;
-            }
-            if (phase === "cline") {
-              this.setStatusForChat(
-                runChatId,
-                detail || "cline",
-                false,
-                "cline",
-                this.modelLabel(activeTurnModel)
-              );
               return;
             }
             this.setStatusForChat(
@@ -4596,7 +4662,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
                 cacheReadTokens: usage.cacheReadTokens || 0,
               });
             }
-            // Prefer cumulative totals from Cline (totals survive tool rounds
+            // Prefer cumulative totals from the runtime (totals survive tool rounds
             // and spawn children); fall back to summing deltas for runtimes
             // that do not emit total* fields.
             if (typeof usage.totalInputTokens === "number") {
@@ -4712,7 +4778,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         runUiMessages = collapsedUi;
       }
       syncRunChat();
-      // On Stop, runClineAgentTurn catches the abort internally and returns
+      // On Stop, runAgentTurn catches the abort internally and returns
       // normally, so we reach the success path with an aborted signal.
       // syncRunChat gates on isChatRunCurrent (false after Stop) and skips
       // the write — finalize + persist the partial turn directly so it
@@ -6421,7 +6487,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     await cfg.update("defaultModel", resolvedDefault, target);
     await cfg.update("language", nextLanguage, target);
     await cfg.update("fontSize", clampUiFontSize(raw.fontSize), target);
-    await cfg.update("runtime", raw.runtime === "cline" ? "cline" : "pi", target);
     await cfg.update(
       "defaultContextWindow",
       clamp(raw.defaultContextWindow, 1024, 2_000_000, 128_000),
@@ -7293,16 +7358,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
                 <input id="settingsToolsAutoApprove" type="checkbox" />
                 <span class="mcp-switch-track"></span>
               </span>
-            </label>
-            <label class="settings-toggle-row">
-              <span class="settings-toggle-text">
-                <span class="settings-toggle-title" id="settingsRuntimeLabel">Agent core</span>
-                <span class="settings-toggle-hint" id="settingsRuntimeNote">Pi is the default; switch to Cline to roll back.</span>
-              </span>
-              <select id="settingsRuntime" class="settings-input">
-                <option value="cline">Cline</option>
-                <option value="pi">Pi (default)</option>
-              </select>
             </label>
             <div id="settingsApprovalsBlock" class="settings-approvals-block">
               <label class="settings-toggle-row settings-approval-row">

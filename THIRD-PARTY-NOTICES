@@ -1,0 +1,146 @@
+# THIRD-PARTY-NOTICES
+
+Сторонние компоненты, входящие в поставку Harbor Agents (VSIX / плагины), их лицензии и
+copyright-уведомления. Лицензии сверены по `node_modules/<pkg>/package.json` (поле `license`) и файлам
+`LICENSE` / `license` / `LICENSE.md` в каждом пакете.
+
+`@cline/sdk` и `@cline/*` в поставку **не входят** — Cline-рантайм удалён из продукта.
+
+Все перечисленные ниже пакеты — обычный OSS без copyleft-ограний для закрытой поставки:
+MIT / Apache-2.0 / ISC / BSD-3-Clause / BlueOak-1.0.0 / 0BSD / Unlicense.
+
+## 1. Ядро агента — `@earendil-works/pi-coding-agent`
+
+- Пакет: `@earendil-works/pi-coding-agent` 1.5.2 — https://www.npmjs.com/package/@earendil-works/pi-coding-agent
+- Репозиторий: https://github.com/earendil-works/pi
+- Лицензия: **MIT** — `Copyright (c) 2025 Mario Zechner`
+- Нюанс: в npm-тарболе файла `LICENSE` нет (`files` включает только `dist`, `docs`, `examples`,
+  `schemas`, `containerization.md`, `CHANGELOG.md`), README пакета указывает «MIT». Текст лицензии и
+  copyright-строка взяты из репозитория (см. `docs/pi-runtime-migration.md` §11).
+- Те же условия действуют для пакетов того же релиза: `@earendil-works/pi-agent-core`, `pi-ai`,
+  `pi-codemode`, `pi-mcp`, `pi-tui`, `pi-schema`, `pi-telemetry` (все 1.5.2, MIT, тот же репозиторий;
+  LICENSE в тарболе тоже отсутствует).
+- Сервисы Pi (`radius.pi.dev`) нами не используются; в поставку они не входят.
+
+### Текст лицензии MIT (для `@earendil-works/*`)
+
+```text
+MIT License
+
+Copyright (c) 2025 Mario Zechner
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## 2. Прямые runtime-зависимости Pi (22)
+
+| Пакет | Версия | Лицензия | Copyright (из LICENSE пакета) |
+|---|---|---|---|
+| `@earendil-works/pi-agent-core` | 1.5.2 | MIT | Copyright (c) 2025 Mario Zechner (см. §1) |
+| `@earendil-works/pi-ai` | 1.5.2 | MIT | Copyright (c) 2025 Mario Zechner (см. §1) |
+| `@earendil-works/pi-codemode` | 1.5.2 | MIT | Copyright (c) 2025 Mario Zechner (см. §1) |
+| `@earendil-works/pi-mcp` | 1.5.2 | MIT | Copyright (c) 2025 Mario Zechner (см. §1) |
+| `@earendil-works/pi-tui` | 1.5.2 | MIT | Copyright (c) 2025 Mario Zechner (см. §1) |
+| `@silvia-odwyer/photon-node` | 0.3.4 | Apache-2.0 | Apache License 2.0, текст в `LICENSE.md` пакета |
+| `brace-expansion` | 5.0.12 | MIT | Copyright Julian Gruber \<julian@juliangruber.com\> |
+| `chalk` | 6.0.0 | MIT | Copyright (c) Sindre Sorhus \<sindresorhus@gmail.com\> (https://sindresorhus.com) |
+| `cross-spawn` | 7.0.6 | MIT | Copyright (c) 2018 Made With MOXY Lda \<hello@moxy.studio\> |
+| `diff` | 8.0.4 | BSD-3-Clause | Copyright (c) 2009-2015, Kevin Decker \<kpdecker@gmail.com\> |
+| `highlight.js` | 10.7.3 | BSD-3-Clause | Copyright (c) 2006, Ivan Sagalaev |
+| `hosted-git-info` | 9.0.3 | ISC | Copyright (c) 2015, Rebecca Turner |
+| `ignore` | 7.0.8 | MIT | Copyright (c) 2013 Kael Zhang \<i@kael.me\>, contributors |
+| `jiti` | 2.7.0 | MIT | Copyright (c) Pooya Parsa \<pooya@pi0.io\> |
+| `lovely-mermaid` | 0.3.3 | Apache-2.0 | Copyright 2023-2026 SpaceXAI |
+| `minimatch` | 11.0.3 | BlueOak-1.0.0 | Blue Oak Model License 1.0.0 — «each contributor licenses you …» |
+| `proper-lockfile` | 4.1.2 | MIT | Copyright (c) 2018 Made With MOXY Lda \<hello@moxy.studio\> |
+| `quickjs-wasi` | 3.6.2 | MIT | Copyright (c) 2026 Vercel, Inc. |
+| `semver` | 7.8.5 | ISC | Copyright (c) Isaac Z. Schlueter and Contributors |
+| `typebox` | 1.3.27 | MIT | Copyright (c) 2017-2026 Haydn Paterson |
+| `undici` | 8.12.3 | MIT | Copyright (c) Matteo Collina and Undici contributors |
+| `yaml` | 2.9.0 | ISC | Copyright Eemeli Aro \<eemeli@gmail.com\> |
+
+## 3. Прочие runtime-зависимости расширения (package.json)
+
+| Пакет | Версия | Лицензия | Copyright (из LICENSE пакета) | Проект |
+|---|---|---|---|---|
+| `@modelcontextprotocol/sdk` | 1.30.0 | MIT | Copyright (c) 2024 Anthropic, PBC | https://github.com/modelcontextprotocol/typescript-sdk |
+| `marked` | 15.0.12 | MIT | Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/) | https://github.com/markedjs/marked |
+| `playwright-core` | 1.62.1 | Apache-2.0 | Copyright (c) Microsoft Corporation (текст — `LICENSE`, доп. — `NOTICE`, `ThirdPartyNotices.txt`) | https://github.com/microsoft/playwright |
+| `zod` | 4.4.3 | MIT | Copyright (c) 2025 Colin McDonnell | https://github.com/colinhacks/zod |
+
+## 4. Полное дерево зависимостей Pi (node_modules)
+
+`node_modules/**` в VSIX не входит (`.vscodeignore`): в поставку попадает собранная копия дерева —
+`out/pi/pi.mjs` (esbuild-бандл из `scripts/pi-entry.mjs`). Ниже — полное установленное дерево
+`@earendil-works/pi-coding-agent` (117 пакетов, включая прямые из §2); список воспроизводится обходом
+поля `dependencies` от `node_modules/@earendil-works/pi-coding-agent`, полные тексты лицензий лежат в
+`node_modules/<pkg>/`.
+
+Примечания: `@aws-sdk/*`, `@smithy/*`, `@aws/lambda-invoke-store` (провайдер Bedrock) в текущий
+`out/pi/pi.mjs` не попадают (проверено поиском маркеров) и перечислены для полноты дерева;
+`@types/node`, `@types/retry` — пакеты типов, исполняемого кода не содержат.
+
+### MIT (57)
+
+`@anthropic-ai/sdk`, `@babel/runtime`, `@earendil-works/pi-agent-core`, `@earendil-works/pi-ai`,
+`@earendil-works/pi-codemode`, `@earendil-works/pi-coding-agent`, `@earendil-works/pi-mcp`,
+`@earendil-works/pi-schema`, `@earendil-works/pi-telemetry`, `@earendil-works/pi-tui`,
+`@stablelib/base64`, `@types/node`, `@types/retry`, `agent-base`, `balanced-match`, `base64-js`,
+`bignumber.js`, `bowser`, `brace-expansion`, `chalk`, `cross-spawn`, `data-uri-to-buffer`, `debug`,
+`extend`, `fetch-blob`, `formdata-polyfill`, `get-east-asian-width`, `http-proxy-agent`,
+`https-proxy-agent`, `ignore`, `jiti`, `json-bigint`, `json-schema-to-ts`, `jwa`, `jws`, `marked`,
+`marked-cjk-friendly`, `ms`, `node-domexception`, `node-fetch`, `p-retry`, `partial-json`, `path-key`,
+`proper-lockfile`, `proxy-agent-negotiate`, `quickjs-wasi`, `retry`, `safe-buffer`, `shebang-command`,
+`shebang-regex`, `standardwebhooks`, `ts-algebra`, `typebox`, `undici`, `undici-types`,
+`web-streams-polyfill`, `ws`.
+
+### Apache-2.0 (35)
+
+`@aws-sdk/client-bedrock-runtime`, `@aws-sdk/core`, `@aws-sdk/credential-provider-env`,
+`@aws-sdk/credential-provider-http`, `@aws-sdk/credential-provider-ini`, `@aws-sdk/credential-provider-login`,
+`@aws-sdk/credential-provider-node`, `@aws-sdk/credential-provider-process`, `@aws-sdk/credential-provider-sso`,
+`@aws-sdk/credential-provider-web-identity`, `@aws-sdk/eventstream-handler-node`,
+`@aws-sdk/middleware-eventstream`, `@aws-sdk/middleware-websocket`, `@aws-sdk/nested-clients`,
+`@aws-sdk/signature-v4-multi-region`, `@aws-sdk/token-providers`, `@aws-sdk/types`, `@aws-sdk/xml-builder`,
+`@aws/lambda-invoke-store`, `@google/genai`, `@silvia-odwyer/photon-node`, `@smithy/core`,
+`@smithy/credential-provider-imds`, `@smithy/fetch-http-handler`, `@smithy/node-http-handler`,
+`@smithy/signature-v4`, `@smithy/types`, `ecdsa-sig-formatter`, `gaxios`, `gcp-metadata`,
+`google-auth-library`, `google-logging-utils`, `long`, `lovely-mermaid`, `openai`.
+
+### BSD-3-Clause (13)
+
+`@protobufjs/aspromise`, `@protobufjs/base64`, `@protobufjs/codegen`, `@protobufjs/eventemitter`,
+`@protobufjs/fetch`, `@protobufjs/float`, `@protobufjs/path`, `@protobufjs/pool`, `@protobufjs/utf8`,
+`buffer-equal-constant-time`, `diff`, `highlight.js`, `protobufjs`.
+
+### ISC (7)
+
+`graceful-fs`, `hosted-git-info`, `isexe`, `semver`, `signal-exit`, `which`, `yaml`.
+
+### BlueOak-1.0.0 (3)
+
+`@isaacs/nonrecursive-glob-match`, `lru-cache`, `minimatch`.
+
+### 0BSD (1)
+
+`tslib`.
+
+### Unlicense (1)
+
+`fast-sha256`.

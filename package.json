@@ -2,7 +2,7 @@
   "name": "vscode-agent-panel",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "2.9.152",
+  "version": "2.9.163",
   "publisher": "DonkovtsevArthur",
   "license": "MIT",
   "repository": {
@@ -454,6 +454,12 @@
           "minimum": 1024,
           "description": "%config.defaultContextWindow.description%"
         },
+        "agentPanel.maxTokens": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "%config.maxTokens.description%"
+        },
         "agentPanel.systemPrompt": {
           "type": "string",
           "default": "",
@@ -554,19 +560,6 @@
           "default": 60,
           "minimum": 1,
           "description": "%config.sessions.idleEvictMinutes.description%"
-        },
-        "agentPanel.runtime": {
-          "type": "string",
-          "enum": [
-            "cline",
-            "pi"
-          ],
-          "enumDescriptions": [
-            "Cline core (vendor/cline) — rollback option, keeps the old runtime",
-            "Pi SDK (@earendil-works/pi-coding-agent) — default agent core"
-          ],
-          "default": "pi",
-          "markdownDescription": "Agent core behind the chat. `pi` is the default (streaming, tools, Stop; falls back to `cline` automatically when the Pi chunk is unavailable)."
         },
         "agentPanel.promptCache.enabled": {
           "type": "boolean",
@@ -834,7 +827,7 @@
     "vscode:prepublish": "npm run compile",
     "clean": "node scripts/clean-out.js",
     "build:flags": "node scripts/gen-build-flags.js",
-    "compile": "node scripts/gen-build-flags.js && node scripts/clean-out.js && tsc -p ./ && node scripts/sync-bundled-skills.js && node scripts/bundle-mcp.js && node scripts/bundle-cline.js && node scripts/bundle-sidecar.js && node scripts/bundle-figma-sidecar.js && node scripts/build-panel.js && node scripts/bundle-pi.js",
+    "compile": "node scripts/gen-build-flags.js && node scripts/clean-out.js && tsc -p ./ && node scripts/sync-bundled-skills.js && node scripts/bundle-mcp.js && node scripts/bundle-sidecar.js && node scripts/bundle-figma-sidecar.js && node scripts/build-panel.js && node scripts/bundle-pi.js",
     "build:core": "tsc -p packages/harbor-host-protocol/tsconfig.json && tsc -p packages/harbor-core/tsconfig.json",
     "build:sidecar": "npm run compile",
     "build:figma": "node scripts/build-figma.js",
@@ -861,7 +854,6 @@
     "typescript": "^5.3.3"
   },
   "dependencies": {
-    "@cline/sdk": "^0.0.75",
     "@earendil-works/pi-coding-agent": "^1.5.2",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "marked": "^15.0.12",

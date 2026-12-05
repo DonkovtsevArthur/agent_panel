@@ -78,7 +78,7 @@ export class TurnTiming {
 	}
 }
 
-/** Effective model request parameters of one turn (as Harbor hands them to Cline). */
+/** Effective model request parameters of one turn (as Harbor hands them to the runtime). */
 export type TurnRequestParams = {
 	model: string;
 	provider?: string;

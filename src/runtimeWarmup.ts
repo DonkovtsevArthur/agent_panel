@@ -5,13 +5,11 @@
  *
  * - MCP: `prewarmCustomServers()` starts the connects now — by the first turn
  *   `awaitPendingCustomServers` (≤20s after reload) rarely holds the turn.
- * - Runtime: Pi builds its models context (imports the pi chunk), Cline
- *   creates the shared core. The fallback runtime is not warmed — the chosen
- *   one covers the normal path.
+ * - Runtime: Pi builds its models context (imports the pi chunk).
  *
  * Fire-and-forget and best-effort: failures are dropped, the first turn pays
  * the cost itself as before. Dynamic imports keep activation from loading
- * both runtimes.
+ * the runtime eagerly.
  */
 export function warmUpAgentRuntime(): void {
   void (async () => {
@@ -22,15 +20,8 @@ export function warmUpAgentRuntime(): void {
       /* warm-up only */
     }
     try {
-      const { describeAgentRuntime } = await import("./runtime/runtimeInfo");
-      const info = describeAgentRuntime();
-      if (info.kind === "pi" && info.piChunkBuilt) {
-        const { prewarmPiRuntime } = await import("./runtime/piTurnRunner");
-        await prewarmPiRuntime();
-        return;
-      }
-      const { prewarmClineCore } = await import("./clineRuntime");
-      prewarmClineCore();
+      const { prewarmPiRuntime } = await import("./runtime/piTurnRunner");
+      await prewarmPiRuntime();
     } catch {
       /* warm-up only */
     }

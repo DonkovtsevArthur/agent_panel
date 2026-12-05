@@ -319,7 +319,7 @@ class HarborSidecarProcess(private val project: Project) : Disposable {
       }
     }
 
-    // Packaged: extract sidecar + clineBundle into a versioned temp dir so an
+    // Packaged: extract sidecar into a versioned temp dir so an
     // older unzip cannot mix with a newly installed plugin.
     val stream = javaClass.getResourceAsStream("/harbor/sidecar/harborSidecar.js")
       ?: javaClass.getResourceAsStream("/sidecar/harborSidecar.js")
@@ -329,12 +329,6 @@ class HarborSidecarProcess(private val project: Project) : Disposable {
       dir.mkdirs()
       val out = File(dir, "harborSidecar.js")
       stream.use { input -> out.outputStream().use { input.copyTo(it) } }
-      val clineStream = javaClass.getResourceAsStream("/harbor/sidecar/clineBundle.js")
-        ?: javaClass.getResourceAsStream("/sidecar/clineBundle.js")
-      if (clineStream != null) {
-        val clineOut = File(dir, "clineBundle.js")
-        clineStream.use { input -> clineOut.outputStream().use { input.copyTo(it) } }
-      }
       val piStream = javaClass.getResourceAsStream("/harbor/sidecar/pi/pi.mjs")
         ?: javaClass.getResourceAsStream("/sidecar/pi/pi.mjs")
       if (piStream != null) {

@@ -278,8 +278,6 @@
       promptSuggestions: "Prompt suggestions",
       promptSuggestionsNote:
         "Suggest your next message in the empty composer. Tab accepts.",
-      runtimeLabel: "Agent core",
-      runtimeNote: "Pi is the default; switch to Cline to roll back.",
       toolsAutoApprove: "Auto-approve tools",
       toolsAutoApproveNote: "No prompt. Off — ask every time.",
       approvalReads: "Reads",
@@ -355,7 +353,7 @@
       contextPopUsedBeforeCompact: (pct) => `Used: ${pct} % before auto compact`,
       contextPopBudget: (trigger, win) => `Auto compact at ${trigger} of the ${win} window`,
       contextBufferHint:
-        "The part of the window above the auto-compact threshold: the chat never gets there — Cline compacts the history at the threshold.",
+        "The part of the window above the auto-compact threshold: the chat never gets there — the runtime compacts the history at the threshold.",
       contextCatMessages: "Messages",
       contextCatSystemTools: "System tools",
       contextCatMcpTools: "MCP tools",
@@ -1012,7 +1010,7 @@
       contextPopUsedBeforeCompact: (pct) => `Использовано: ${pct} % до автосжатия`,
       contextPopBudget: (trigger, win) => `Автосжатие на ${trigger} из окна ${win}`,
       contextBufferHint:
-        "Часть окна выше порога автосжатия: чат до неё не дойдёт — на пороге Cline сожмёт историю.",
+        "Часть окна выше порога автосжатия: чат до неё не дойдёт — на пороге история сожмётся.",
       contextCatMessages: "Сообщения",
       contextCatSystemTools: "Системные инструменты",
       contextCatMcpTools: "MCP-инструменты",
@@ -1728,7 +1726,6 @@ const CORPORATE_PROVIDER_PRESETS = [
   const settingsToolsAutoApprove = document.getElementById(
     "settingsToolsAutoApprove"
   );
-  const settingsRuntime = document.getElementById("settingsRuntime");
   const settingsApprovalSelects = {
     reads: document.getElementById("settingsApprovalReads"),
     web: document.getElementById("settingsApprovalWeb"),
@@ -2003,7 +2000,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   let settingsModelTipHideTimer = null;
   let contextUsed = 0;
   let contextMax = 128000;
-  // Cumulative billing totals for the active chat (from Cline usage events).
+  // Cumulative billing totals for the active chat (from runtime usage events).
   // Shown in the context ring tooltip so users can see what a chat actually
   // consumed — including prompt-cache hits — without leaving the product.
   let totalInputTokens = 0;
@@ -2459,14 +2456,6 @@ const CORPORATE_PROVIDER_PRESETS = [
     );
     if (settingsPromptSuggestionsNote) {
       settingsPromptSuggestionsNote.textContent = t("promptSuggestionsNote");
-    }
-    const settingsRuntimeLabel = document.getElementById("settingsRuntimeLabel");
-    if (settingsRuntimeLabel) {
-      settingsRuntimeLabel.textContent = t("runtimeLabel");
-    }
-    const settingsRuntimeNote = document.getElementById("settingsRuntimeNote");
-    if (settingsRuntimeNote) {
-      settingsRuntimeNote.textContent = t("runtimeNote");
     }
     const settingsToolsAutoApproveLabel = document.getElementById(
       "settingsToolsAutoApproveLabel"
@@ -5895,7 +5884,6 @@ const CORPORATE_PROVIDER_PRESETS = [
   function shouldSuppressStatusPhase(phase) {
     return (
       !phase ||
-      phase === "cline" ||
       phase === "reading" ||
       phase === "listing" ||
       phase === "editing" ||
@@ -7237,9 +7225,9 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   /**
-   * Map legacy tool names to current Cline names so labels stay correct even
+   * Map legacy tool names to current tool names so labels stay correct even
    * if a stale bundle is loaded. Keys are old Harbor names; values are the
-   * canonical Cline tool name.
+   * canonical tool name.
    */
   const TOOL_NAME_ALIASES = {
     read_file: "read_files",
@@ -7462,7 +7450,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       }
     }
 
-    // Helpers to read common Cline input shapes.
+    // Helpers to read common tool input shapes.
     const firstString = (v) =>
       typeof v === "string" ? v.trim() : Array.isArray(v) && v.length ? String(v[0] || "").trim() : "";
     const filesFromArgs = () => {
@@ -14301,9 +14289,6 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (settingsToolsAutoApprove) {
       settingsToolsAutoApprove.checked = settings.toolsAutoApprove !== false;
     }
-    if (settingsRuntime) {
-      settingsRuntime.value = settings.runtime === "cline" ? "cline" : "pi";
-    }
     const approvalOverrides =
       settings.toolsApprovals &&
       typeof settings.toolsApprovals === "object"
@@ -14456,11 +14441,6 @@ const CORPORATE_PROVIDER_PRESETS = [
       promptSuggestionsEnabled: settingsPromptSuggestionsEnabled
         ? settingsPromptSuggestionsEnabled.checked
         : true,
-      runtime: settingsRuntime
-        ? settingsRuntime.value === "cline"
-          ? "cline"
-          : "pi"
-        : "pi",
       toolsAutoApprove: settingsToolsAutoApprove
         ? settingsToolsAutoApprove.checked
         : true,
@@ -24619,7 +24599,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       byId[c.id] = Math.max(0, Number(c.tokens) || 0);
     }
     // Percentages are of the auto-compact budget: the chat never grows past
-    // it (Cline compacts there), so «11 % of 256k» would overstate the room.
+    // it (compaction kicks in there), so «11 % of 256k» would overstate the room.
     const trigger = data ? contextCompactTrigger(data, byId) : 0;
     const max = trigger > 0 ? trigger : windowTokens;
     const head =

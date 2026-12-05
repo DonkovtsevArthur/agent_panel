@@ -1,5 +1,5 @@
 /**
- * Per-turn context injected into the Cline user prompt (not the system
+ * Per-turn context injected into the user prompt (not the system
  * prompt): editor, git, diagnostics, recently edited files, terminal, rules.
  * Changes every message, so it must not be baked into a persistent session
  * system prompt.

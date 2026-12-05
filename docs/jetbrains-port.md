@@ -10,7 +10,7 @@ JetBrains Tool Window (JCEF)
        ↕ JSON-RPC stdio
   Node out/harborSidecar.js  (@harbor/core)
        └─ session file store (.idea/harbor/session.v2.json)
-       └─ turn runner (wired later to Cline bundle)
+       └─ turn runner (runAgentTurn → Pi, out/pi/pi.mjs)
 ```
 
 VS Code stays **in-process**: `src/harborCoreInProcess.ts` → `runAgentTurn` (no sidecar process).
@@ -34,7 +34,7 @@ VS Code stays **in-process**: `src/harborCoreInProcess.ts` → `runAgentTurn` (n
 - Commit-from-review message path (host + sidecar stubs)
 - VFS refresh after reviews
 
-**Out of scope (MVP):** CodeLens, full Cline turn runner inside sidecar (VS Code already has full turns in-process).
+**Out of scope (MVP):** CodeLens, full turn runner inside the sidecar bundle (VS Code already has full turns in-process; the headless path runs the same Pi core).
 
 ## JCEF rules (WebStorm 2026 remote / OSR)
 
@@ -78,14 +78,13 @@ Does **not** auto-scan `.agents/skills`, `.cline/skills`, or `.cursor/skills`.
 Folder picker / open path are handled in the Kotlin host (`skillsPickDirectory`, `skillsOpenPath`).
 
 ```bash
-npm run build:sidecar   # → out/harborSidecar.js (~670KB + external out/clineBundle.js)
-# Sidecar must run with cwd/out next to clineBundle.js (JetBrains sets HARBOR_* env).
-# After skills/runtime changes also rebuild clineBundle (`npm run compile` / bundle-cline)
-# so `createUserInstructionConfigService` is exported.
+npm run build:sidecar   # → out/harborSidecar.js (~670KB + external Pi chunk out/pi/pi.mjs)
+# Sidecar must run with cwd/out next to pi/pi.mjs (JetBrains sets HARBOR_* env).
+# After skills/runtime changes also rebuild the Pi chunk (`npm run compile` / bundle-pi).
 ```
 
-Headless turn path: `src/sidecarMain.ts` → `HeadlessPanelHost` → `runAgentTurn` / Cline
-(with `vscode` aliased to `src/vscodeHeadlessStub.ts`).
+Headless turn path: `src/sidecarMain.ts` → `HeadlessPanelHost` → `runAgentTurn` → `runPiAgentTurn`
+(Pi chunk `out/pi/pi.mjs`, with `vscode` aliased to `src/vscodeHeadlessStub.ts`).
 
 ## VS Code regression gate
 

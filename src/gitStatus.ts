@@ -46,6 +46,14 @@ export async function hasUncommittedChanges(
 
 const GIT_SNAPSHOT_MAX_LINES = 40;
 
+/**
+ * Snapshot timeouts are turn-critical (they sit on the path to the first
+ * model request) — a slow/locked git yields an empty snapshot instead of a
+ * multi-second stall; the model can still `run_commands` for exact status.
+ */
+const GIT_SNAPSHOT_TIMEOUT_MS = 3000;
+const GIT_SNAPSHOT_STATUS_TIMEOUT_MS = 4000;
+
 /** Compact branch + porcelain status for the agent turn (not a substitute for git tools). */
 export async function buildGitSnapshotMessage(): Promise<string> {
   const folder = vscode.workspace.workspaceFolders?.[0];
@@ -63,7 +71,7 @@ export async function buildGitSnapshotMessage(): Promise<string> {
       execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
         cwd,
         maxBuffer: 64 * 1024,
-        timeout: 5000,
+        timeout: GIT_SNAPSHOT_TIMEOUT_MS,
         windowsHide: true,
       }),
       execFileAsync(
@@ -72,19 +80,19 @@ export async function buildGitSnapshotMessage(): Promise<string> {
         {
           cwd,
           maxBuffer: 512 * 1024,
-          timeout: 8000,
+          timeout: GIT_SNAPSHOT_STATUS_TIMEOUT_MS,
           windowsHide: true,
         }
       ),
       execFileAsync(
         "git",
         ["log", "-1", "--format=%h %s"],
-        { cwd, maxBuffer: 64 * 1024, timeout: 5000, windowsHide: true }
+        { cwd, maxBuffer: 64 * 1024, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true }
       ).catch(() => ({ stdout: "" })),
       execFileAsync(
         "git",
         ["rev-list", "--left-right", "--count", "@{upstream}...HEAD"],
-        { cwd, maxBuffer: 16 * 1024, timeout: 5000, windowsHide: true }
+        { cwd, maxBuffer: 16 * 1024, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true }
       ).catch(() => ({ stdout: "" })),
     ]);
     const branch = String(branchOut || "").trim() || "(unknown)";

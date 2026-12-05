@@ -173,7 +173,7 @@ export function withGennadiyToken(
 
 /**
  * Fetch for a Gennadiy session: current token on every request (refresh when
- * near expiry), one retry with a fresh token after a 401. The Cline session
+ * near expiry), one retry with a fresh token after a 401. The session
  * keeps its context — only the header changes.
  */
 export function wrapFetchWithGennadiyAuth(

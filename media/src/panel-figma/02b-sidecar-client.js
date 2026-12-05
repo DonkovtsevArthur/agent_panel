@@ -1,6 +1,6 @@
 (function () {
   /**
-   * Harbor Figma Cline sidecar client (localhost HTTP + NDJSON turn stream).
+   * Harbor Figma host client (localhost HTTP + NDJSON turn stream).
    * Canvas tools still run in the plugin via __harborFigma.invokeTool.
    */
   var DEFAULT_SIDECAR_URL = "http://127.0.0.1:17891";
@@ -42,7 +42,7 @@
       return {
         ok: !!(body && body.ok),
         base: base,
-        cline: !!(body && body.cline),
+        host: !!(body && body.host),
         body: body,
       };
     } catch (err) {
@@ -88,7 +88,7 @@
   }
 
   /**
-   * Run a turn via the local Cline sidecar.
+   * Run a turn via the local Harbor host.
    * opts: { settings, provider, model, mode, userText, history, selection,
    *         chatId, resetSession, signal, invokeTool, onToolStep, onDelta,
    *         onTiming }
@@ -101,7 +101,7 @@
     var health = await checkSidecarHealth(settings);
     if (!health.ok) {
       var offline = new Error(
-        "Harbor Cline host is offline (" +
+        "Harbor host is offline (" +
           base +
           "). One-time setup: npm run figma:host:install — then it runs in the background. " +
           "Or: npm run figma:host:ensure. " +
@@ -252,7 +252,7 @@
         return;
       }
       if (ev.type === "toolRequest") {
-        // Fire-and-forget so parallel Cline tool calls are not serialized
+        // Fire-and-forget so parallel tool calls are not serialized
         // by the NDJSON reader loop.
         var invoke =
           typeof opts.invokeTool === "function" ? opts.invokeTool : null;

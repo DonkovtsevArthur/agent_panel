@@ -1,9 +1,9 @@
 /**
  * TurnRunner adapter: bridges HarborCore's turn execution contract to
- * the existing `runClineAgentTurn` in clineRuntime.ts.
+ * `runAgentTurn` in agentLoop.ts.
  *
  * This allows HarborCore (packages/harbor-core) to start turns
- * through the same ClineCore-backed pipeline that the VS Code panel
+ * through the same runtime-backed pipeline that the VS Code panel
  * and JetBrains sidecar already use, without duplicating turn logic.
  *
  * Types are defined locally (not imported from packages/harbor-core)
@@ -42,7 +42,7 @@ export type TurnRunner = (
 // ─── Adapter ────────────────────────────────────────────────────────────────
 
 /**
- * Create a `TurnRunner` that delegates to `runClineAgentTurn`.
+ * Create a `TurnRunner` that delegates to `runAgentTurn`.
  *
  * `emit` is wired to HarborCore event notifications (turn.step, turn.delta,
  * etc.) so the core can forward them to the webview / IDE host.

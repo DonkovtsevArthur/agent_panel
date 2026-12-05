@@ -247,7 +247,7 @@ export interface ChatSession {
   /**
    * Накопленный биллинг по чату: суммарные input токены всех итераций
    * (включая повторы и спавны). Не то же, что contextTokens (занятость окна
-   * последнего вызова). Обновляется из Cline usage events с total* полями.
+   * последнего вызова). Обновляется из usage events рантайма с total* полями.
    */
   totalInputTokens?: number;
   /** Накопленный output по чату (биллинг). */

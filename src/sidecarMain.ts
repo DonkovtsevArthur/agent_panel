@@ -3,9 +3,10 @@
  * Installs vscode headless stub, starts HeadlessPanelHost + JSON-RPC stdio.
  */
 
-// Node < 20 does not expose the File global. clineBundle.js (Zod validators)
-// uses bare `instanceof File` in several places — these throw ReferenceError
-// when File is undefined. Polyfill minimally so instanceof returns false.
+// Node < 20 does not expose the File global. Vendored dependencies (Zod
+// validators) use bare `instanceof File` in several places — these throw
+// ReferenceError when File is undefined. Polyfill minimally so instanceof
+// returns false.
 if (typeof globalThis.File === "undefined") {
   // eslint-disable-next-line @typescript-eslint/no-extraneous-class
   (globalThis as Record<string, unknown>).File = class File extends Blob {
@@ -51,7 +52,6 @@ import {
   waitForToolApprovalResult,
 } from "./toolApproval";
 import { seedDefaultHarborSkills } from "./harborSkills";
-import { applyRipgrepPathForCline } from "./ripgrepPath";
 import {
   createHostRpcCodeNavBackend,
   resolveIdeResponse,
@@ -157,9 +157,8 @@ async function handleCommitMessage(
 }
 
 /**
- * Abort-family rejections are expected cancel noise, not fatal faults
- * (upstream Cline daemon filters the same — hub/daemon/entry.ts
- * isAbortRejection). When a user stops a turn, in-flight provider streams
+ * Abort-family rejections are expected cancel noise, not fatal faults.
+ * When a user stops a turn, in-flight provider streams
  * reject on floating promises after the run has settled (AbortError /
  * ABORT_ERR / AgentRuntimeAbortError). Node would kill the sidecar process,
  * wedging the panel until an IDE restart — VS Code's extension host
@@ -188,14 +187,6 @@ function main(): void {
   const settingsPath =
     process.env.HARBOR_SETTINGS_PATH || paths.settingsPath;
   const settings = readSettingsFile(settingsPath);
-
-  // Cline search_files / file index spawn `rg`; WebStorm ships none, so use
-  // PATH / package-manager installs / a local VS Code's bundled ripgrep.
-  try {
-    applyRipgrepPathForCline({ probeInstalledVsCode: true });
-  } catch {
-    /* search falls back to git ls-files / directory walk */
-  }
 
   // Same defaults as VS Code activate — package lives next to harborSidecar.js.
   try {
@@ -226,7 +217,7 @@ function main(): void {
   // headless vscode stub, whose executeCommand is a no-op. Host answers with
   // the `ide.response` method (see HarborCodeNav.kt).
   setCodeNavHostBackend(createHostRpcCodeNavBackend(writeNotification));
-  // Before Cline/undici touch the network — honor Advanced → Validate TLS.
+  // Before undici touches the network — honor Advanced → Validate TLS.
   applyHarborTlsPolicy(rejectUnauthorizedFromSettings(settings));
 
   const mcp = initMcpManager(

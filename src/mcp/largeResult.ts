@@ -1,7 +1,7 @@
 /**
  * Keep big MCP tool results intact for the model.
  *
- * Cline's message builder middle-truncates every tool_result to
+ * The message builder middle-truncates every tool_result to
  * `maxToolResultChars` (8k by default), so long MCP answers (e.g. Jira
  * `jira_get_all_projects`) silently lose their middle. Harbor therefore:
  *  1. minifies pretty-printed JSON (often ~30% shorter, fits more often);
@@ -16,7 +16,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { workspaceStateDir } from "../learnedErrors";
 
-/** Below Cline's 8k cap, leaving room for the footer. */
+/** Below the 8k cap, leaving room for the footer. */
 export const MCP_RESULT_INLINE_LIMIT = 7_000;
 const PREVIEW_CHARS = 3_500;
 const KEEP_FILES = 50;

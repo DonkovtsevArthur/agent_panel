@@ -1,7 +1,7 @@
 /**
- * Harbor Act-mode git policy as a Cline `beforeTool` extension.
+ * Harbor Act-mode git policy as a `beforeTool` extension.
  * Blocks git commit / push / broad add / broad discard via `run_commands`
- * before approval or execution (same hook slot as Cline's plan command-guard).
+ * before approval or execution (same hook slot as the plan command-guard).
  */
 import {
   shouldBlockBroadGitDiscard,
@@ -64,7 +64,7 @@ function commandLineFromEntry(entry: unknown): string {
   return `${base} ${args}`.trim();
 }
 
-/** Best-effort parse of Cline `run_commands` input without importing vendor helpers. */
+/** Best-effort parse of `run_commands` input without importing vendor helpers. */
 export function extractRunCommandLines(input: unknown): string[] {
   if (typeof input === "string") {
     const line = input.trim();
@@ -135,7 +135,7 @@ export function harborBlockedGitCommandReason(
 }
 
 /**
- * Plain AgentExtension-shaped object for ClineCore `config.extensions`.
+ * Plain AgentExtension-shaped object for `config.extensions`.
  * Uses `skip` (not `stop`) so the model gets the reason and can continue.
  */
 export function createHarborGitCommandGuardExtension(): {
@@ -183,8 +183,8 @@ export function createHarborGitCommandGuardExtension(): {
 }
 
 /**
- * Git policy for one tool call, for runtimes whose shell tool is not Cline's
- * `run_commands` (Pi uses `bash` with `{ command }`). Multi-line scripts are
+ * Git policy for one tool call, for runtimes whose shell tool is not the
+ * legacy `run_commands` (Pi uses `bash` with `{ command }`). Multi-line scripts are
  * checked line by line: Pi's bash accepts a whole script in one call.
  */
 export function harborBlockedToolCallReason(
@@ -220,7 +220,7 @@ export function harborBlockedToolCallReason(
   return undefined;
 }
 
-/** Merge Harbor git guard into a Cline session `extensions` array (idempotent). */
+/** Merge Harbor git guard into a session `extensions` array (idempotent). */
 export function withHarborGitCommandGuardExtension(
   prior: unknown
 ): unknown[] {

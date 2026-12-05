@@ -21,26 +21,21 @@ function runtimeKindWith(settings) {
   return require(path.join(OUT, "runtime/agentRuntime.js")).agentRuntimeKind();
 }
 
-test("agent core defaults to pi when agentPanel.runtime is unset", () => {
+test("agent core is pi with or without agentPanel settings", () => {
   assert.equal(runtimeKindWith({}), "pi");
   assert.equal(runtimeKindWith({ agentPanel: {} }), "pi");
-});
-
-test("agentPanel.runtime=cline stays the rollback switch", () => {
-  assert.equal(runtimeKindWith({ runtime: "cline" }), "cline");
-  assert.equal(runtimeKindWith({ agentPanel: { runtime: "cline" } }), "cline");
-});
-
-test("agentPanel.runtime=pi is accepted explicitly", () => {
+  // The old runtime switch is gone — stale settings values are ignored.
+  assert.equal(runtimeKindWith({ runtime: "cline" }), "pi");
+  assert.equal(runtimeKindWith({ agentPanel: { runtime: "cline" } }), "pi");
   assert.equal(runtimeKindWith({ runtime: "pi" }), "pi");
-  assert.equal(runtimeKindWith({ agentPanel: { runtime: "pi" } }), "pi");
 });
 
-test("package.json ships pi as the default runtime and as a dependency", () => {
+test("package.json ships Pi as a dependency and has no runtime switch", () => {
   const pkg = require(path.join(__dirname, "..", "package.json"));
   assert.equal(
-    pkg.contributes.configuration.properties["agentPanel.runtime"].default,
-    "pi"
+    pkg.contributes.configuration.properties["agentPanel.runtime"],
+    undefined,
+    "agentPanel.runtime was hard-cut — only Pi remains"
   );
   assert.ok(
     pkg.dependencies["@earendil-works/pi-coding-agent"],
@@ -48,7 +43,7 @@ test("package.json ships pi as the default runtime and as a dependency", () => {
   );
 });
 
-test("piRuntimeStatus sees the compiled chunk (silent Cline fallback only when missing)", () => {
+test("piRuntimeStatus sees the compiled chunk (turns fail loudly when missing)", () => {
   const { piRuntimeStatus } = require(path.join(OUT, "runtime/piTurnRunner.js"));
   const status = piRuntimeStatus();
   assert.equal(status.available, true, `chunk missing: ${status.reason || ""}`);

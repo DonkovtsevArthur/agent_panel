@@ -61,14 +61,17 @@ function assemble(version) {
     fs.copyFileSync(path.join(root, "figma", "dist", f), path.join(figmaDest, f));
   }
 
-  // Sidecar + Cline bundle
+  // Sidecar + Pi chunk
   const outDest = path.join(dest, "out");
   fs.mkdirSync(outDest, { recursive: true });
-  for (const f of ["figmaSidecar.js", "clineBundle.js"]) {
-    const src = path.join(root, "out", f);
-    if (fs.existsSync(src)) {
-      fs.copyFileSync(src, path.join(outDest, f));
-    }
+  const sidecarSrc = path.join(root, "out", "figmaSidecar.js");
+  if (fs.existsSync(sidecarSrc)) {
+    fs.copyFileSync(sidecarSrc, path.join(outDest, "figmaSidecar.js"));
+  }
+  const piChunkSrc = path.join(root, "out", "pi", "pi.mjs");
+  if (fs.existsSync(piChunkSrc)) {
+    fs.mkdirSync(path.join(outDest, "pi"), { recursive: true });
+    fs.copyFileSync(piChunkSrc, path.join(outDest, "pi", "pi.mjs"));
   }
 
   // Skills
@@ -199,7 +202,7 @@ pause
     path.join(dest, "README.md"),
     `# Harbor Agents для Figma (${version})
 
-Локальный Development-плагин + фоновый Cline host. Не публикуется в Community.
+Локальный Development-плагин + фоновый Harbor host (Pi). Не публикуется в Community.
 
 ## Требования
 

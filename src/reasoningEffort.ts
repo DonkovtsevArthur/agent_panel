@@ -1,6 +1,6 @@
 /**
- * Harbor UI «уровень интеллекта» → Cline `reasoningEffort` / `thinking`.
- * Значения совпадают с OpenAI-style reasoning_effort (и Cline Core).
+ * Harbor UI «уровень интеллекта» → `reasoningEffort` / `thinking`.
+ * Значения совпадают с OpenAI-style reasoning_effort.
  * `none` — рассуждения выключены; доступен только моделям, которые явно
  * перечисляют его в `reasoningEffortLevels` (GLM, например, на `none` 400-ит).
  */
@@ -25,7 +25,7 @@ export function normalizeReasoningEffort(
   if (!id) {
     return undefined;
   }
-  // Aliases from product UIs (zcode «Extra high», Cline Hub labels).
+  // Aliases from product UIs (zcode «Extra high», gateway UI labels).
   if (id === "extra" || id === "extra-high" || id === "extrahigh" || id === "extra_high") {
     return "xhigh";
   }
@@ -67,12 +67,12 @@ export function clampReasoningEffortToLevels(
   );
 }
 
-/** Опции для ClineCore `start` config. */
-export function toClineReasoningOptions(
+/** Опции `thinking` / `reasoningEffort` для сессии рантайма. */
+export function toRuntimeReasoningOptions(
   level: string | undefined
 ): { thinking?: boolean; reasoningEffort?: ReasoningEffortLevel } {
   const normalized = normalizeReasoningEffort(level);
-  // `none`: Cline выкидывает выключенный reasoning с openai-compatible wire,
+  // `none`: выключенный reasoning не должен уходить на openai-compatible wire,
   // поэтому `reasoning_effort: "none"` дописывает Harbor fetch
   // (reasoningOffRequestOptions).
   if (!normalized || normalized === "none") {

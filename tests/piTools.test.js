@@ -37,7 +37,7 @@ function extraInput(overrides = {}) {
   };
 }
 
-test("createPiTool passes name/description/parameters through and wraps a string result", async () => {
+test("createPiTool passes name/description/parameters through and wraps a string result as AgentToolResult content", async () => {
   let seenInput;
   let seenContext;
   const schema = {
@@ -64,20 +64,27 @@ test("createPiTool passes name/description/parameters through and wraps a string
 
   const controller = new AbortController();
   const result = await tool.execute("call-1", { q: "x" }, controller.signal);
-  assert.deepEqual(result, { output: "plain string result" });
+  assert.deepEqual(result, {
+    content: [{ type: "text", text: "plain string result" }],
+    details: "plain string result",
+  });
+  assert.equal(result.content[0].type, "text");
+  assert.equal(result.content[0].text, "plain string result");
   assert.deepEqual(seenInput, { q: "x" });
   assert.equal(seenContext.signal, controller.signal);
 });
 
-test("createPiTool JSON-stringifies non-string results and maps nullish to empty output", async () => {
+test("createPiTool JSON-stringifies non-string details and maps nullish to empty content text", async () => {
   const objectTool = createPiTool({
     name: "object_tool",
     description: "",
     inputSchema: { type: "object", properties: {} },
     execute: async () => ({ ok: true, count: 2 }),
   });
-  assert.deepEqual(await objectTool.execute("call-2", {}), {
-    output: '{"ok":true,"count":2}',
+  const objectResult = await objectTool.execute("call-2", {});
+  assert.deepEqual(objectResult, {
+    content: [{ type: "text", text: '{"ok":true,"count":2}' }],
+    details: { ok: true, count: 2 },
   });
 
   const nullishTool = createPiTool({
@@ -86,7 +93,10 @@ test("createPiTool JSON-stringifies non-string results and maps nullish to empty
     inputSchema: { type: "object", properties: {} },
     execute: async () => undefined,
   });
-  assert.deepEqual(await nullishTool.execute("call-3", {}), { output: "" });
+  assert.deepEqual(await nullishTool.execute("call-3", {}), {
+    content: [{ type: "text", text: "" }],
+    details: undefined,
+  });
 });
 
 test("harborPiExtraTools assembles the full Harbor tool set", () => {

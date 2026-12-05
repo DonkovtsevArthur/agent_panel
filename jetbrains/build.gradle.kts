@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.harbor.agents"
-version = "2.1.103"
+version = "2.1.105"
 
 repositories {
     mavenCentral()
@@ -201,7 +201,7 @@ java {
 }
 
 tasks.register<Copy>("prepareHarborResources") {
-    description = "Copy shared webview media (+ sidecar + cline bundle) into build resources"
+    description = "Copy shared webview media (+ sidecar + pi chunk) into build resources"
     into(layout.buildDirectory.dir("resources/main/harbor"))
     from(rootProject.projectDir.resolve("../media")) {
         into("media")
@@ -214,10 +214,6 @@ tasks.register<Copy>("prepareHarborResources") {
         if (map.exists()) {
             from(map) { into("sidecar") }
         }
-    }
-    val cline = outDir.resolve("clineBundle.js")
-    if (cline.exists()) {
-        from(cline) { into("sidecar") }
     }
     // Pi is the default agent core (see AGENTS.md): without this chunk the
     // sidecar silently falls back to Cline, so a packaged plugin must never

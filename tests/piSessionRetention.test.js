@@ -94,6 +94,6 @@ test("noteDisposed cancels a pending evict for that chat", async () => {
   assert.deepEqual(disposed, [], "повторного dispose нет");
 });
 
-test("default cap matches the Cline path", () => {
+test("default cap matches the host facade", () => {
   assert.equal(PI_MAX_LIVE_SESSIONS, 12);
 });

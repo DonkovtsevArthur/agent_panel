@@ -2,7 +2,7 @@
  * Special `@`-mentions in the composer prompt: `@problems`, `@terminal`,
  * `@url <https://…>` (or bare `@https://…`), `@db`. Unlike file `@path`
  * mentions (attachments.ts), these inject live IDE snapshots / fetched page
- * content / DB schema files into the Cline user turn.
+ * content / DB schema files into the user turn.
  */
 import * as vscode from "vscode";
 import { buildTerminalSnapshotMessage } from "./terminalContext";

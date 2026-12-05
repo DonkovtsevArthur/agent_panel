@@ -24,7 +24,7 @@ test("Pi trigger matches Harbor's 75% window ratio", () => {
   assert.equal(settings.keepRecentTokens, PI_COMPACTION_KEEP_RECENT_TOKENS);
 });
 
-test("thresholdTokens caps the Pi trigger like the Cline budget", () => {
+test("thresholdTokens caps the Pi trigger like the host budget", () => {
   const window = 1_048_576;
   const capped = { enabled: true, thresholdTokens: 300_000 };
   assert.equal(harborCompactionTriggerTokens(window, capped), 300_000);
@@ -52,7 +52,7 @@ test("keepRecentTokens is overridable and floored", () => {
   assert.equal(settings.keepRecentTokens, 4096);
 });
 
-test("the Cline budget is unchanged (90% of it = Harbor trigger)", () => {
+test("the host budget is unchanged (90% of it = Harbor trigger)", () => {
   const window = 1_048_576;
   const budget = harborCompactionInputBudget(window, autoCompact);
   assert.equal(

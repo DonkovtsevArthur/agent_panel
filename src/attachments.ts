@@ -97,7 +97,7 @@ const TEXT_EXT = new Set([
 export const MAX_ATTACHMENTS = 8;
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 export const MAX_TEXT_CHARS = 40_000;
-/** Per-file cap when inlining @mentions / attachments into a Cline user turn. */
+/** Per-file cap when inlining @mentions / attachments into a user turn. */
 export const TURN_INLINE_FILE_CHARS = 12_000;
 /** Total cap across inlined text files in one turn. */
 export const TURN_INLINE_FILES_TOTAL_CHARS = 32_000;
@@ -628,7 +628,7 @@ async function fileTextExcerpt(
 /**
  * Inline workspace file attachments / `@path` mentions into the turn prompt
  * so the model does not spend a round on read_file for files the user already
- * pointed at. Images stay out of this string (Cline `userImages`).
+ * pointed at. Images stay out of this string (they ride separately).
  */
 export async function buildInlinedAttachmentsPrompt(
   userText: string,

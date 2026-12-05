@@ -29,7 +29,7 @@ export function withTurnEditedPaths<T>(
   return turnEditedPaths.run(paths, fn);
 }
 
-/** `target` — the turn's own set when the caller has it (Cline event handler). */
+/** `target` — the turn's own set when the caller has it (turn event handler). */
 export function noteTurnEditedPath(path: string, target?: Set<string>): void {
   const p = String(path || "").trim();
   const paths = target ?? turnEditedPaths.get();

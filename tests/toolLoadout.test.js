@@ -18,7 +18,7 @@ const {
 
 const tool = (name, description = `${name} schema`) => ({ name, description });
 
-const CLINE_UNIVERSE = [
+const HARBOR_UNIVERSE = [
   tool("read_files"),
   tool("search_codebase"),
   tool("run_commands"),
@@ -39,17 +39,17 @@ const CLINE_UNIVERSE = [
   tool("mcp__figma__get_screenshot"),
 ];
 
-function clineState() {
-  const state = createToolLoadoutState("cline", "linux");
-  notePresentTools(state, CLINE_UNIVERSE.map((t) => t.name));
+function harborState() {
+  const state = createToolLoadoutState("harbor", "linux");
+  notePresentTools(state, HARBOR_UNIVERSE.map((t) => t.name));
   return state;
 }
 
 test("optional tool tables are runtime-specific and platform-aware", () => {
-  const cline = optionalToolsFor("cline", "linux").map((t) => t.name);
-  assert.ok(cline.includes("fetch_web_content"));
-  assert.ok(cline.includes("remember"));
-  assert.ok(!cline.includes("read_files"));
+  const harbor = optionalToolsFor("harbor", "linux").map((t) => t.name);
+  assert.ok(harbor.includes("fetch_web_content"));
+  assert.ok(harbor.includes("remember"));
+  assert.ok(!harbor.includes("read_files"));
 
   const piLinux = optionalToolsFor("pi", "linux").map((t) => t.name);
   assert.ok(piLinux.includes("find"));
@@ -60,8 +60,8 @@ test("optional tool tables are runtime-specific and platform-aware", () => {
 });
 
 test("narrowDeclaredTools hides the optional tail until activation", () => {
-  const state = clineState();
-  const declared = narrowDeclaredTools(CLINE_UNIVERSE, state).map((t) => t.name);
+  const state = harborState();
+  const declared = narrowDeclaredTools(HARBOR_UNIVERSE, state).map((t) => t.name);
 
   // Hot path, UX tools and the finish protocol stay.
   for (const name of [
@@ -87,8 +87,8 @@ test("narrowDeclaredTools hides the optional tail until activation", () => {
 });
 
 test("tools_activate carries a catalog of the deferred tools", () => {
-  const state = clineState();
-  const declared = narrowDeclaredTools(CLINE_UNIVERSE, state);
+  const state = harborState();
+  const declared = narrowDeclaredTools(HARBOR_UNIVERSE, state);
   const meta = declared.find((t) => t.name === TOOL_ACTIVATE_TOOL);
   assert.ok(meta, "meta tool must stay declared");
   assert.match(meta.description, /Optional tools/);
@@ -99,15 +99,15 @@ test("tools_activate carries a catalog of the deferred tools", () => {
 });
 
 test("activation is sticky and only for optional tools", () => {
-  const state = clineState();
-  narrowDeclaredTools(CLINE_UNIVERSE, state);
+  const state = harborState();
+  narrowDeclaredTools(HARBOR_UNIVERSE, state);
 
   const first = activateTools(state, ["remember", "read_files", "nope"]);
   assert.deepEqual(first.activated, ["remember"]);
   assert.deepEqual(first.alreadyAvailable, ["read_files"]);
   assert.deepEqual(first.unknown, ["nope"]);
 
-  const declared = narrowDeclaredTools(CLINE_UNIVERSE, state).map((t) => t.name);
+  const declared = narrowDeclaredTools(HARBOR_UNIVERSE, state).map((t) => t.name);
   assert.ok(declared.includes("remember"), "activated tool is now declared");
   assert.ok(!declared.includes("spawn_agent"), "the rest stays deferred");
 
@@ -118,14 +118,14 @@ test("activation is sticky and only for optional tools", () => {
 });
 
 test("activation accepts a single name and ignores blanks", () => {
-  const state = clineState();
+  const state = harborState();
   const result = activateTools(state, ["", "http_request", null]);
   assert.deepEqual(result.activated, ["http_request"]);
 });
 
 test("deferred tool defs shrink as tools are activated", () => {
-  const state = clineState();
-  narrowDeclaredTools(CLINE_UNIVERSE, state);
+  const state = harborState();
+  narrowDeclaredTools(HARBOR_UNIVERSE, state);
   const before = deferredToolDefs(state).map((t) => t.name);
   assert.ok(before.includes("fetch_web_content"));
   assert.ok(before.includes("remember"));
@@ -141,8 +141,8 @@ test("deferred tool defs shrink as tools are activated", () => {
 });
 
 test("activation result and catalog read as plain text", () => {
-  const state = clineState();
-  narrowDeclaredTools(CLINE_UNIVERSE, state);
+  const state = harborState();
+  narrowDeclaredTools(HARBOR_UNIVERSE, state);
   const result = activateTools(state, ["code_nav", "editor", "ghost"]);
   const text = describeActivation(result);
   assert.match(text, /Activated: code_nav/);

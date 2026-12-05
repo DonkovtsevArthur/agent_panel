@@ -27,7 +27,7 @@ export interface TurnStartParams {
  * VS Code uses this in-process (see `src/harborCoreInProcess.ts`).
  * JetBrains talks to the same surface via the stdio sidecar.
  *
- * Full Cline turns still run through the VS Code / extension `out/` bundle
+ * Full agent turns still run through the VS Code / extension `out/` bundle
  * when `turnRunner` is provided; otherwise turn.start returns a structured
  * "not wired" error (skeleton / smoke).
  */

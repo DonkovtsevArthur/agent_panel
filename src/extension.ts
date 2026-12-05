@@ -18,7 +18,6 @@ import { resolveUiLanguage } from "./i18n";
 import { registerSelectionCodeLens } from "./selectionCodeLens";
 import { registerFigmaHostAutoStart } from "./figmaHostEnsure";
 import { seedDefaultHarborSkills } from "./harborSkills";
-import { applyRipgrepPathForCline } from "./ripgrepPath";
 import {
   registerGennadiyRefreshHooks,
   startGennadiyTokenKeepAlive,
@@ -34,13 +33,6 @@ export function activate(context: vscode.ExtensionContext): void {
   // plus a background keep-alive of the offline session.
   registerGennadiyRefreshHooks();
   context.subscriptions.push(startGennadiyTokenKeepAlive());
-  // Cline search_files / file index spawn `rg`; the extension host PATH
-  // usually has none, so point it at VS Code's bundled ripgrep.
-  try {
-    applyRipgrepPathForCline({ appRoot: vscode.env.appRoot });
-  } catch {
-    /* search falls back to git ls-files / directory walk */
-  }
   // Idempotent: copies packaged defaults into ~/.harbor/skills (never overwrites).
   try {
     seedDefaultHarborSkills(context.extensionPath);
@@ -78,29 +70,20 @@ export function activate(context: vscode.ExtensionContext): void {
   harborCore.setEventHandler((event, params) => {
     provider.handleCoreEvent(event, params);
   });
-  // Persistent indicator: which agent core is configured (Pi is experimental).
+  // Persistent indicator: Pi is the only agent core (warns when its chunk is missing).
   const runtimeItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   runtimeItem.command = "agentPanel.showRuntime";
   const updateRuntimeItem = (): void => {
     const info = describeAgentRuntime();
-    runtimeItem.text = info.kind === "pi" ? "$(beaker) Harbor: Pi" : "$(beaker) Harbor: Cline";
-    runtimeItem.tooltip =
-      info.kind === "pi"
-        ? `Harbor Agents: Pi SDK (${info.piChunkBuilt ? "чанк собран" : "чанк НЕ собран"}). Клик — подробности.`
-        : "Harbor Agents: Cline core. Клик — подробности.";
-    runtimeItem.backgroundColor =
-      info.kind === "pi" && !info.piChunkBuilt
-        ? new vscode.ThemeColor("statusBarItem.warningBackground")
-        : undefined;
+    runtimeItem.text = "$(beaker) Harbor: Pi";
+    runtimeItem.tooltip = `Harbor Agents: Pi SDK (${info.piChunkBuilt ? "чанк собран" : "чанк НЕ собран"}). Клик — подробности.`;
+    runtimeItem.backgroundColor = info.piChunkBuilt
+      ? undefined
+      : new vscode.ThemeColor("statusBarItem.warningBackground");
     runtimeItem.show();
   };
   updateRuntimeItem();
-  context.subscriptions.push(
-    runtimeItem,
-    vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration("agentPanel.runtime")) updateRuntimeItem();
-    })
-  );
+  context.subscriptions.push(runtimeItem);
 
   startEditorContextTracking(context.subscriptions);
   startTerminalOutputTracking(context.subscriptions);
@@ -125,23 +108,20 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("agentPanel.showRuntime", async () => {
       const info = describeAgentRuntime();
-      const label =
-        info.kind === "pi"
-          ? "Pi (@earendil-works/pi-coding-agent)"
-          : "Cline (@cline/sdk + vendor/cline)";
       const lines = [
-        `Ядро: ${label}`,
+        "Ядро: Pi (@earendil-works/pi-coding-agent)",
         `Провайдеров: ${info.providers}, включённых моделей: ${info.models}`,
-        info.kind === "pi"
-          ? `Pi-чанк: ${info.piChunkBuilt ? "найден" : "НЕ собран (npm run build:pi)"}`
-          : undefined,
-      ].filter(Boolean) as string[];
+        `Pi-чанк: ${info.piChunkBuilt ? "найден" : "НЕ собран (npm run build:pi)"}`,
+      ];
       const choice = await vscode.window.showInformationMessage(
         `Harbor Agents — ${lines.join(" · ")}`,
         "Открыть настройки"
       );
       if (choice) {
-        await vscode.commands.executeCommand("workbench.action.openSettings", "agentPanel.runtime");
+        await vscode.commands.executeCommand(
+          "workbench.action.openSettings",
+          "agentPanel"
+        );
       }
     }),
     vscode.commands.registerCommand("agentPanel.gennadiyLogin", async () => {
