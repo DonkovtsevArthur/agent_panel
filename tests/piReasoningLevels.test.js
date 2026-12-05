@@ -19,6 +19,11 @@ const { modelsForProvider, piProviderCompat } = require(path.join(
   "runtime/piTurnRunner.js"
 ));
 
+const {
+  resolveModelReasoningEffort,
+  resolveReasoningEffortForRun,
+} = require(path.join(OUT, "config.js"));
+
 test("Harbor reasoning levels map onto Pi thinking levels", () => {
   assert.equal(toPiThinkingLevel("none"), "off");
   assert.equal(toPiThinkingLevel("low"), "low");
@@ -82,4 +87,64 @@ test("provider compat says the gateway accepts reasoning_effort", () => {
     piProviderCompat({ cacheControlFormat: "anthropic" }, [{ reasoning: true }]),
     { cacheControlFormat: "anthropic", supportsReasoningEffort: true }
   );
+});
+
+test("effort priority: UI choice > model setting > global > capability > medium", () => {
+  const install = (settings) =>
+    stub.HarborHeadless.install({ workspaceRoot: process.cwd(), settings });
+
+  // Без настроек действует default capability модели (medium).
+  install({});
+  assert.equal(resolveModelReasoningEffort("claude-sonnet-4-5"), "medium");
+
+  // Глобальная настройка перекрывает capability default.
+  install({ reasoningEffort: "low" });
+  assert.equal(resolveModelReasoningEffort("claude-sonnet-4-5"), "low");
+
+  // Явный уровень модели в Settings главнее глобальной настройки.
+  install({
+    reasoningEffort: "low",
+    models: [{ id: "claude-sonnet-4-5", reasoningEffort: "xhigh" }],
+  });
+  assert.equal(resolveModelReasoningEffort("claude-sonnet-4-5"), "xhigh");
+  // Выбор в UI хода (preferred) главнее всего.
+  assert.equal(resolveReasoningEffortForRun("claude-sonnet-4-5", "high"), "high");
+  assert.equal(resolveReasoningEffortForRun("claude-sonnet-4-5"), "xhigh");
+
+  // Глобальная настройка не включает reasoning моделям без capability.
+  install({ reasoningEffort: "low" });
+  assert.equal(resolveModelReasoningEffort("gpt-4.1"), undefined);
+  install({});
+});
+
+test("DeepSeek: default medium clamps to high (gateway rejects medium)", () => {
+  stub.HarborHeadless.install({ workspaceRoot: process.cwd(), settings: {} });
+  assert.equal(resolveModelReasoningEffort("deepseek-v4.1-flash"), "high");
+  assert.equal(resolveReasoningEffortForRun("deepseek-v4.1-flash"), "high");
+  stub.HarborHeadless.install({ workspaceRoot: process.cwd(), settings: {} });
+});
+
+test("final fallback is medium when nothing else applies", () => {
+  // Некорректный explicit уровень модели не опти-in навсегда и падает
+  // в финальный дефолт medium.
+  stub.HarborHeadless.install({
+    workspaceRoot: process.cwd(),
+    settings: { models: [{ id: "custom-thinking-model", reasoningEffort: "bogus" }] },
+  });
+  assert.equal(resolveModelReasoningEffort("custom-thinking-model"), "medium");
+  stub.HarborHeadless.install({ workspaceRoot: process.cwd(), settings: {} });
+});
+
+test("package.json contributes agentPanel.reasoningEffort with descriptions", () => {
+  const pkg = require(path.join(__dirname, "..", "package.json"));
+  const prop =
+    pkg.contributes.configuration.properties["agentPanel.reasoningEffort"];
+  assert.ok(prop, "agentPanel.reasoningEffort must be contributed");
+  assert.equal(prop.default, "medium");
+  assert.deepEqual(prop.enum, ["low", "medium", "high", "xhigh"]);
+  const key = String(prop.description || "").replace(/^%|%$/g, "");
+  const nls = require(path.join(__dirname, "..", "package.nls.json"));
+  const nlsRu = require(path.join(__dirname, "..", "package.nls.ru.json"));
+  assert.ok(nls[key], "English description missing");
+  assert.ok(nlsRu[key], "Russian description missing");
 });

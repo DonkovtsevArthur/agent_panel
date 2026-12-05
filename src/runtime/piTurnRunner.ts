@@ -303,12 +303,40 @@ export function piProviderCompat(
   };
 }
 
+/**
+ * Conservative prompt-cache lifetimes (seconds) for the `models.json` entries —
+ * docs/models.md#prompt-cache-lifetimes in pi-coding-agent. A model without a
+ * lifetime for the active tier is not eligible for Pi's cache warming
+ * (`cacheWarming`, default `"idle"`), so a chat that pauses for longer than the
+ * provider's short TTL re-reads the whole prefix at full price on the next
+ * turn. Declared only for providers that have prompt caching on: warming a
+ * cache the wire never marks is pure cost.
+ */
+export const PI_PROMPT_CACHE_LIFETIMES = { short: 300, long: 3600 };
+
+/**
+ * Lifetime baked into `models.json` for one config. Overridable through
+ * `promptCache.lifetime` so a settings path can narrow the tiers later without
+ * touching the fingerprint contract.
+ */
+export function resolvePromptCacheLifetime(cfg: {
+  promptCache?: { enabled?: boolean; lifetime?: { short?: number; long?: number } };
+}): { short: number; long: number } {
+  const raw = cfg.promptCache?.lifetime;
+  return {
+    short: Number(raw?.short) > 0 ? Number(raw?.short) : PI_PROMPT_CACHE_LIFETIMES.short,
+    long: Number(raw?.long) > 0 ? Number(raw?.long) : PI_PROMPT_CACHE_LIFETIMES.long,
+  };
+}
+
 export function modelsForProvider(
   provider: AgentProvider,
   models: AgentModel[],
   fallbackContext: number,
   /** `agentPanel.maxTokens` (0 = no cap) — clamps the per-model output limit. */
-  outputCap?: number
+  outputCap?: number,
+  /** Cache lifetimes — emitted only when the provider has prompt caching on. */
+  promptCacheLifetime?: { short: number; long: number }
 ): any[] {
   return models
     .filter((model) => (model.providerId || "") === provider.id)
@@ -330,6 +358,8 @@ export function modelsForProvider(
         ...(supportsReasoning && levels.includes("none")
           ? { thinkingLevelMap: { off: "none" } }
           : {}),
+        // Keeps the provider's prompt cache eligible for idle cache warming.
+        ...(promptCacheLifetime ? { promptCache: promptCacheLifetime } : {}),
       };
     });
 }
@@ -380,7 +410,8 @@ export function piContextFingerprint(cfg: {
     maxOutputTokens?: number;
   }>;
   defaultContextWindow?: number;
-  promptCache?: { enabled?: boolean };
+  promptCache?: { enabled?: boolean; lifetime?: { short?: number; long?: number } };
+  codemode?: { enabled?: boolean };
 }): string {
   const globalCache = cfg.promptCache?.enabled === true;
   return JSON.stringify({
@@ -397,6 +428,13 @@ export function piContextFingerprint(cfg: {
       model.maxOutputTokens || 0,
     ]),
     defaultContextWindow: cfg.defaultContextWindow || 0,
+    // The cache lifetime is baked into every `models.json` entry, so it has to
+    // invalidate the cached runtime exactly like the per-provider flag does.
+    promptCacheLifetime: resolvePromptCacheLifetime(cfg),
+    // `codemode` changes the Pi settings file (`defaultTools`), which
+    // `createContext` writes — so a toggle has to rebuild the runtime exactly
+    // like the cache flags do, instead of waiting for a window reload.
+    codemode: cfg.codemode?.enabled === true,
   });
 }
 
@@ -500,6 +538,46 @@ async function ensureContext(): Promise<PiContext> {
 }
 
 /**
+ * Pi `defaultTools` with Harbor's codemode marker applied. Pi activates its
+ * built-in `codemode` tool through `defaultTools`, and a list of only `+name` /
+ * `-name` entries is a delta on the inherited selection — so the built-in
+ * read/bash/edit/write tools stay in place. Only the `+codemode` marker this
+ * writer manages is added or removed; a user's own entries are left untouched.
+ */
+export function piDefaultToolsWithCodemode(
+  existing: unknown,
+  codemodeEnabled: boolean
+): string[] {
+  const list = Array.isArray(existing)
+    ? existing.filter((entry): entry is string => typeof entry === "string")
+    : [];
+  const withoutMarker = list.filter((entry) => entry !== "+codemode");
+  if (!codemodeEnabled) return withoutMarker;
+  return list.includes("codemode") ? list : [...withoutMarker, "+codemode"];
+}
+
+/**
+ * Turn Pi's `codemode` tool on/off in the agent settings file
+ * (`agentPanel.codemode.enabled`). Same non-destructive merge as
+ * `writePiCompactionSettings` — every other key in settings.json survives.
+ */
+function writePiCodemodeSettings(agentDir: string, codemodeEnabled: boolean): void {
+  const settingsPath = path.join(agentDir, "settings.json");
+  let settings: Record<string, any> = {};
+  try {
+    settings = JSON.parse(fs.readFileSync(settingsPath, "utf8")) || {};
+  } catch {
+    settings = {};
+  }
+  settings.defaultTools = piDefaultToolsWithCodemode(settings.defaultTools, codemodeEnabled);
+  try {
+    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
+  } catch {
+    // Pi keeps its built-in defaults when the settings file cannot be written.
+  }
+}
+
+/**
  * Pi auto-compact follows Harbor's threshold (`agentPanel.autoCompact`): the
  * trigger is expressed as per-model `reserveTokens` in the Pi settings file
  * next to models.json. Other keys in settings.json are preserved.
@@ -573,10 +651,17 @@ async function createContext(): Promise<PiContext> {
       });
       proxies.set(provider.id, proxy);
     }
-    const models = modelsForProvider(provider, cfg.models, cfg.defaultContextWindow, cfg.maxTokens);
+    const promptCacheEnabled = resolveProviderPromptCache(provider.id);
+    const models = modelsForProvider(
+      provider,
+      cfg.models,
+      cfg.defaultContextWindow,
+      cfg.maxTokens,
+      promptCacheEnabled ? resolvePromptCacheLifetime(cfg) : undefined
+    );
     if (!models.length) continue;
     const protocol = provider.protocol === "anthropic" ? "anthropic-messages" : "openai-completions";
-    const cacheCompat = piPromptCacheCompat(provider.protocol, resolveProviderPromptCache(provider.id));
+    const cacheCompat = piPromptCacheCompat(provider.protocol, promptCacheEnabled);
     const compat = piProviderCompat(cacheCompat, models);
     providers[provider.id] = {
       name: provider.name || provider.id,
@@ -595,6 +680,7 @@ async function createContext(): Promise<PiContext> {
   const modelsPath = path.join(agentDir, "models.json");
   fs.writeFileSync(modelsPath, JSON.stringify({ providers }, null, 2));
   writePiCompactionSettings(agentDir, providers, cfg.autoCompact);
+  writePiCodemodeSettings(agentDir, cfg.codemode?.enabled === true);
   const runtime = await pi.ModelRuntime.create({ modelsPath, refreshOnCreate: false });
   return { pi, runtime, agentDir, modelsPath };
 }
@@ -959,13 +1045,20 @@ export function createHarborMcpTransport(serverId: string, readOnlyOnly: boolean
  * prompt, product/model identity, reasoning language, mode prompt, skills.
  * Pi's own base prompt (tool protocol) stays intact — this is appended to it.
  */
-function buildPiAppendPrompt(options: AgentTurnOptions, readonlyMode: boolean): string[] {
+function buildPiAppendPrompt(
+  options: AgentTurnOptions,
+  readonlyMode: boolean,
+  spawnDepth = 0
+): string[] {
   const config = getConfig();
   const lang = resolveUiLanguage(config.language);
   const modeDef = getModeById(options.agentMode);
   const harborModeId = String(options.agentMode || "agent").toLowerCase();
   const custom = String(config.systemPrompt || "").trim();
-  const enableSpawnAgent = config.subagents?.enabled !== false;
+  // `spawn_agent` is registered only at spawnDepth 0 (one level deep) — a
+  // child session must not be told the tool exists in its turn.
+  const enableSpawnAgent =
+    config.subagents?.enabled !== false && spawnDepth === 0;
   const enableTodoTool = harborModeId !== "ask";
   const verifyRulesEnabled =
     harborModeId !== "ask" && harborModeId !== "plan" && !readonlyMode;
@@ -1370,9 +1463,13 @@ async function createLiveSession(
               const decision = await requestHarborToolApproval({
                 toolName,
                 input: event?.input,
+                cwd,
               });
               if (!decision.approved) {
-                return { block: true, reason: "Отклонено пользователем в Harbor Agents (approvals)" };
+                return {
+                  block: true,
+                  reason: decision.reason || "Отклонено пользователем в Harbor Agents (approvals)",
+                };
               }
               return undefined;
             });
@@ -1405,8 +1502,11 @@ async function createLiveSession(
                   createTransport: (entry: any) => createHarborMcpTransport(String(entry?.name || ""), readonlyMode),
                   // Bound the pre-prompt wait for direct MCP servers: a slow
                   // server must not hold the first round trip (its tools
-                  // become available once connected).
-                  startupWaitMs: 2000,
+                  // become available once connected). The Harbor transport
+                  // answers `initialize` / `tools/list` in-process, so the
+                  // handshake normally settles in milliseconds — 500 ms only
+                  // caps a cold lazy-runtime import or a stalled event loop.
+                  startupWaitMs: 500,
                 }),
               },
             ]
@@ -1418,7 +1518,7 @@ async function createLiveSession(
       noPromptTemplates: true,
       noThemes: true,
       noContextFiles: false,
-      appendSystemPrompt: buildPiAppendPrompt(options, readonlyMode),
+      appendSystemPrompt: buildPiAppendPrompt(options, readonlyMode, spawnDepth),
     });
     await resourceLoader.reload();
 
@@ -1742,6 +1842,48 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
   const reusedSession = Boolean(
     live && live.fingerprint === fingerprint && !options.resetSession
   );
+  const callbacks = options.callbacks;
+  // Trivial-turn fast path («тут?», «привет»): the answer comes from chat
+  // history in one round trip — no IDE snapshot, no tools. Attachments always
+  // take the normal path; see `trivialTurnPlan`. Pure, so it is decided here,
+  // before the parallel phases below.
+  const trivial = options.attachments?.length
+    ? { skipContext: false, noTools: false }
+    : trivialTurnPlan(options.userText);
+
+  // The prompt is pure assembly — inlined attachments, @-mentions, IDE
+  // context (active file, open tabs, git status, diagnostics), the pending-
+  // MCP note — and never touches the session, so it starts here and runs in
+  // parallel with session creation instead of after it: both land before the
+  // send. Everything it needs is known already (reusedSession, the Figma
+  // result, the pending-server snapshot). Timing note: "prompt" therefore
+  // overlaps "session" in the timing log.
+  const pendingMcp = trivial.noTools ? [] : pendingMcpServers();
+  timing.start("prompt");
+  const promptPromise = buildPiTurnPrompt({
+    userText: options.userText,
+    attachments: options.attachments,
+    history: options.history,
+    storageUri: options.storageUri,
+    model: options.model,
+    chatId,
+    agentMode: options.agentMode,
+    lastAgentEditedPaths: options.lastAgentEditedPaths,
+    reusedSession,
+    skipTurnContext: trivial.skipContext,
+    // Tools of a still-connecting MCP server land mid-turn — say so, or the
+    // model reports «нет доступа» and gives up. Trivial turns have no tools.
+    pendingMcpServers: pendingMcp,
+    // The turn referenced a Figma URL and the lazy connect failed — the
+    // prompt tells the model how to get access (legacy runtime note).
+    figmaConnectFailed: figmaUnavailable,
+    signal: options.signal,
+    onStep: (event) => callbacks.onStep?.(event),
+  });
+  // Session creation can reject first: keep the prompt rejection handled —
+  // it is re-awaited (and surfaced) right before the send.
+  void promptPromise.catch(() => undefined);
+
   if (!live || live.fingerprint !== fingerprint || options.resetSession) {
     timing.start("session");
     try {
@@ -1764,7 +1906,6 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
     timing.note("newSession", 1);
   }
 
-  const callbacks = options.callbacks;
   const startedAt = Date.now();
   let lastAssistantText = "";
   let finalText = "";
@@ -1775,13 +1916,6 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
   // tool_execution_end carries no args: keep them from the start event.
   const toolArgsById = new Map<string, { raw: Record<string, unknown>; preview: string }>();
   let compactionSeq = 0;
-
-  // Trivial-turn fast path («тут?», «привет»): the answer comes from chat
-  // history in one round trip — no IDE snapshot, no tools. Attachments always
-  // take the normal path; see `trivialTurnPlan`.
-  const trivial = options.attachments?.length
-    ? { skipContext: false, noTools: false }
-    : trivialTurnPlan(options.userText);
 
   // Root request captured for the «Context» popover (by the session's
   // `harbor.context-breakdown` extension) — consumed by the usage event that
@@ -1979,31 +2113,11 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
     applyThinkingLevel(live.session, thinkingLevel);
     // Full turn prompt: inlined attachment files, @-mentions, IDE context
     // (active file, open tabs, git status, diagnostics) and images — the same
-    // blocks `src/piTurnPrompt.ts` assembles. Trivial turns
-    // skip the IDE snapshot block.
+    // blocks `src/piTurnPrompt.ts` assembles. Trivial turns skip the IDE
+    // snapshot block. Started before session creation (see above): only the
+    // await lands here, so the two phases overlap instead of stacking.
     callbacks.onPhase?.("thinking", waitLabel("context"));
-    const pendingMcp = trivial.noTools ? [] : pendingMcpServers();
-    timing.start("prompt");
-    const turnPrompt = await buildPiTurnPrompt({
-      userText: options.userText,
-      attachments: options.attachments,
-      history: options.history,
-      storageUri: options.storageUri,
-      model: options.model,
-      chatId,
-      agentMode: options.agentMode,
-      lastAgentEditedPaths: options.lastAgentEditedPaths,
-      reusedSession,
-      skipTurnContext: trivial.skipContext,
-      // Tools of a still-connecting MCP server land mid-turn — say so, or the
-      // model reports «нет доступа» and gives up. Trivial turns have no tools.
-      pendingMcpServers: pendingMcp,
-      // The turn referenced a Figma URL and the lazy connect failed — the
-      // prompt tells the model how to get access (legacy runtime note).
-      figmaConnectFailed: figmaUnavailable,
-      signal: options.signal,
-      onStep: (event) => callbacks.onStep?.(event),
-    });
+    const turnPrompt = await promptPromise;
     timing.end("prompt");
     timing.note("promptChars", turnPrompt.prompt.length, true);
     const turnEditedPaths = new Set<string>();

@@ -44,6 +44,13 @@ export function activate(context: vscode.ExtensionContext): void {
   // sessions can use Harbor gateways as BYOK-style models).
   context.subscriptions.push(registerHarborLanguageModelProvider());
   const mcpManager = initMcpManager(context);
+  // Pay the one-time startup costs (MCP connects, runtime import/creation)
+  // now, while the user is still typing — the first turn of the window stays
+  // fast. As early as activation allows: the MCP prewarm is a no-op before
+  // `initMcpManager` (it needs `getMcpManager()`), and `onStartupFinished`
+  // guarantees this runs before the panel exists, hence before any turn.
+  // Fire-and-forget — activation never awaits it.
+  warmUpAgentRuntime();
 
   // Create the HarborCore facade — session persistence, settings, workspace,
   // and turn execution all go through this port abstraction. JetBrains
@@ -175,10 +182,6 @@ export function activate(context: vscode.ExtensionContext): void {
   void mcpManager.refreshSecretFlags().then(() => {
     void mcpManager.tryQuietReconnect();
   });
-  // Pay the one-time startup costs (MCP connects, runtime import/creation)
-  // now, while the user is still typing — the first turn of the window stays
-  // fast.
-  warmUpAgentRuntime();
 }
 
 export function deactivate(): void {}

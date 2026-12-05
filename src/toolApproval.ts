@@ -8,6 +8,8 @@ import {
   type ToolApprovalGroup,
 } from "./config";
 import { resolveUiLanguage } from "./i18n";
+import { workspaceIsTrusted } from "./piInstructions";
+import { decidePermissionRule } from "./permissionRules";
 
 /** Builtin tool names grouped for granular auto-approve. */
 const TOOL_GROUP_BY_NAME: Record<string, ToolApprovalGroup> = {
@@ -144,12 +146,25 @@ function previewText(input: unknown): string {
 export async function requestHarborToolApproval(request: {
   toolName?: string;
   input?: unknown;
-}): Promise<{ approved: boolean }> {
+  /** Run workspace root — where `<cwd>/.harbor/permissions.json` is read from. */
+  cwd?: string | null;
+}): Promise<{ approved: boolean; reason?: string }> {
   const toolName = String(request.toolName || "tool").trim() || "tool";
+  // File-based permission rules (`.harbor/permissions.json`) run before any
+  // approval prompt: a deny blocks the call outright — even for a group that
+  // auto-approves — an allow skips the prompt, and no matching rule falls
+  // through to the regular approval flow.
+  const ruleDecision = decidePermissionRule(toolName, request.input, {
+    cwd: request.cwd,
+    workspaceTrusted: workspaceIsTrusted(),
+  });
+  if (ruleDecision.action === "deny") {
+    return { approved: false, reason: ruleDecision.reason };
+  }
   if (toolName === "inspect_images") {
     return { approved: true };
   }
-  if (isToolAutoApproved(toolName)) {
+  if (ruleDecision.action === "allow" || isToolAutoApproved(toolName)) {
     return { approved: true };
   }
   const preview = previewText(request.input);

@@ -24,3 +24,13 @@ test("marks missing values as defaults", () => {
     "model=gpt-4.1 protocol=openai-compatible contextWindow=default maxInputTokens=default maxTokens=default reasoning_effort=off temperature=0.2"
   );
 });
+
+test("renders the medium default effort in the timing line", () => {
+  assert.equal(
+    formatTurnRequestParams({
+      model: "claude-sonnet-4-5",
+      reasoningEffort: "medium",
+    }),
+    "model=claude-sonnet-4-5 protocol=openai-compatible contextWindow=default maxInputTokens=default maxTokens=default reasoning_effort=medium temperature=not-sent"
+  );
+});

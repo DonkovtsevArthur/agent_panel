@@ -140,7 +140,8 @@ export interface AgentModel {
   supportsVision?: boolean;
   /**
    * Уровень reasoning_effort для thinking-моделей (Claude 3.5+/4, Kimi,
-   * GLM-4.5+ через OpenAI-compatible гейтвей). Пусто = default по capability ("high").
+   * GLM-4.5+ через OpenAI-compatible гейтвей). Пусто = глобальная настройка
+   * agentPanel.reasoningEffort, затем default по capability ("medium").
    * Допустимо: "low" | "medium" | "high" | "xhigh".
    * Если задано — модель считается поддерживающей reasoning в UI селекторе.
    */
@@ -297,6 +298,16 @@ export interface AgentPanelConfig {
    * strict OpenAI endpoints reject the unknown content-part field.
    */
   promptCache: {
+    enabled: boolean;
+  };
+  /**
+   * Pi's `codemode` tool: the model writes a JS script that runs in a QuickJS
+   * sandbox, calls the session's tools in parallel and returns only the script
+   * output to the context. Off by default — it changes model behavior, and a
+   * script reaches every callable tool (including hidden / deferred ones via
+   * `ALL_TOOLS`), which widens the tool surface a prompt can exercise.
+   */
+  codemode: {
     enabled: boolean;
   };
   /**
@@ -882,6 +893,9 @@ export function getConfig(): AgentPanelConfig {
     promptCache: {
       enabled: cfg.get<boolean>("promptCache.enabled") === true,
     },
+    codemode: {
+      enabled: cfg.get<boolean>("codemode.enabled") === true,
+    },
     tools: (() => {
       const raw = cfg.get<unknown>("tools.approvals");
       const approvals: ToolApprovalsConfig = {};
@@ -1080,7 +1094,20 @@ export function resolveModelNeedsVisionHelper(
 }
 
 /**
- * reasoning_effort для модели: явный из конфига → default по capability.
+ * Глобальный дефолт уровня (`agentPanel.reasoningEffort`).
+ * undefined — настройка пустая / значение не из REASONING_EFFORT_LEVELS.
+ */
+function globalReasoningEffort(): ReasoningEffortLevel | undefined {
+  return normalizeReasoningEffort(
+    vscode.workspace
+      .getConfiguration("agentPanel")
+      .get<string>("reasoningEffort")
+  );
+}
+
+/**
+ * reasoning_effort для модели: явный из конфига → глобальная настройка
+ * agentPanel.reasoningEffort → default по capability → "medium".
  * undefined — модель не поддерживает reasoning_effort (не отправляем поле).
  */
 export function resolveModelReasoningEffort(
@@ -1097,10 +1124,18 @@ export function resolveModelReasoningEffort(
   if (!capabilities.supportsReasoningEffort) {
     return undefined;
   }
+  // Явный reasoningEffort модели в Settings лежит в
+  // capabilities.reasoningEffortDefault (resolveModelCapabilities кладёт
+  // override туда же), поэтому читаем его напрямую, а registry-дефолт —
+  // уже без override: иначе глобальная настройка не встала бы между ними.
+  const registryDefault = normalizeReasoningEffort(
+    resolveModelCapabilities(id).reasoningEffortDefault
+  );
   return clampReasoningEffortToLevels(
-    normalizeReasoningEffort(capabilities.reasoningEffortDefault) ||
-      normalizeReasoningEffort(fromConfig?.reasoningEffort) ||
-      "high",
+    normalizeReasoningEffort(fromConfig?.reasoningEffort) ||
+      globalReasoningEffort() ||
+      registryDefault ||
+      "medium",
     capabilities.reasoningEffortLevels
   );
 }
@@ -1147,8 +1182,9 @@ export function resolveModelSupportsReasoningEffort(
 
 /**
  * Сырой ключ настроек, от которых зависит getEnabledModels(): models/providers
- * (providerId моделей) + legacy baseUrl/apiKey (fallback-провайдер). Смена
- * любого значения → пересчёт; чтение четырёх значений и сравнение строк дешевле
+ * (providerId моделей) + legacy baseUrl/apiKey (fallback-провайдер) + глобальный
+ * reasoningEffort (кормит reasoningEffortDefault селектора). Смена любого
+ * значения → пересчёт; чтение пяти значений и сравнение строк дешевле
  * полного парса конфига, поэтому инвалидация по событиям не нужна.
  */
 let enabledModelsCache: AgentModel[] | undefined;
@@ -1162,6 +1198,8 @@ function enabledModelsSettingsKey(
     cfg.get<unknown>("providers"),
     cfg.get<unknown>("baseUrl"),
     cfg.get<unknown>("apiKey"),
+    // Глобальный дефолт уровня кормит reasoningEffortDefault селектора.
+    cfg.get<unknown>("reasoningEffort"),
     // Plugin installs/toggles do not touch settings — include the plugin
     // state so a new contributed provider/model invalidates this cache
     // (listHarborPlugins is itself cached with a short TTL).

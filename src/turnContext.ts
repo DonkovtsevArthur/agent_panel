@@ -235,12 +235,17 @@ function relativeFromFsPath(fsPath: string): string {
   }
 }
 
-function buildRecentlyViewedMessage(extraPaths: string[] = []): string {
+export function buildRecentlyViewedMessage(
+  extraPaths: string[] = [],
+  alreadyListed?: ReadonlySet<string>
+): string {
   const seen = new Set<string>();
   const paths: string[] = [];
   const push = (rel: string) => {
     const key = rel.replace(/\\/g, "/").trim();
-    if (!key || seen.has(key)) {
+    // The editor-state block already names the active file and the visible
+    // editors — listing them again here is pure duplicate payload.
+    if (!key || seen.has(key) || alreadyListed?.has(key)) {
       return;
     }
     seen.add(key);
@@ -302,6 +307,31 @@ function openFileTargetPaths(): string[] {
   return [...new Set(paths.map((p) => p.replace(/\\/g, "/")).filter(Boolean))];
 }
 
+/** Paths the editor-state block already names (active file + open/visible
+ * editors) — used to keep `Recently viewed / open files` from repeating them.
+ * Exported for tests. */
+export function listedEditorPaths(editorText: string): Set<string> {
+  const listed = new Set<string>();
+  const activePrefix = "- Active file: ";
+  const visiblePrefix = "- Open/visible editors: ";
+  for (const line of String(editorText || "").split("\n")) {
+    if (line.startsWith(activePrefix)) {
+      const value = line.slice(activePrefix.length).trim();
+      if (value && !value.startsWith("none") && !value.startsWith("untitled")) {
+        listed.add(value);
+      }
+    } else if (line.startsWith(visiblePrefix)) {
+      for (const part of line.slice(visiblePrefix.length).split(",")) {
+        const value = part.trim();
+        if (value && !value.startsWith("untitled")) {
+          listed.add(value);
+        }
+      }
+    }
+  }
+  return listed;
+}
+
 export async function buildTurnContextBlock(options: {
   skipActiveFilePrefetch?: boolean;
   lastAgentEditedPaths?: string[];
@@ -310,19 +340,20 @@ export async function buildTurnContextBlock(options: {
   /**
    * Follow-up turn of a live session: keep the cheap live-state parts
    * (editor state, git, diagnostics, enclosing symbol, agent-edited paths)
-   * and drop the heavy ones (active-file prefetch, workspace rules,
-   * terminal snapshot, recently viewed) — they were already sent on the
-   * session's first turn and stay in its history.
+   * and drop the heavy ones (active-file prefetch, workspace rules, dev
+   * runtime map, terminal snapshot, recently viewed) — they were already
+   * sent on the session's first turn and stay in its history.
    */
   slim?: boolean;
 }): Promise<string> {
   const blocks: PrioritizedBlock[] = [];
 
   // --- Priority 1: editor state (tiny, always relevant) ---
+  let editorText = "";
   try {
-    const editor = buildEditorContextMessage();
-    if (editor.trim()) {
-      blocks.push({ text: editor.trim(), priority: 1 });
+    editorText = buildEditorContextMessage().trim();
+    if (editorText) {
+      blocks.push({ text: editorText, priority: 1 });
     }
   } catch {
     /* headless / stub */
@@ -425,16 +456,20 @@ export async function buildTurnContextBlock(options: {
   }
 
   // --- Priority 8: dev runtime map (docker-compose / .env names) ---
-  try {
-    const roots = (vscode.workspace.workspaceFolders || []).map(
-      (folder) => folder.uri.fsPath
-    );
-    const runtime = buildRuntimeServicesMessage(roots);
-    if (runtime.trim()) {
-      blocks.push({ text: runtime.trim(), priority: 8 });
+  // Static repo-derived content: only the session's first turn needs it
+  // (follow-ups already carry it in history — same rule as workspace rules).
+  if (!options.slim) {
+    try {
+      const roots = (vscode.workspace.workspaceFolders || []).map(
+        (folder) => folder.uri.fsPath
+      );
+      const runtime = buildRuntimeServicesMessage(roots);
+      if (runtime.trim()) {
+        blocks.push({ text: runtime.trim(), priority: 8 });
+      }
+    } catch {
+      /* headless / no workspace */
     }
-  } catch {
-    /* headless / no workspace */
   }
 
   // --- Priority 8: terminal snapshot ---
@@ -462,7 +497,10 @@ export async function buildTurnContextBlock(options: {
   // --- Priority 9: recently viewed (lowest) ---
   const recentViewed = options.slim
     ? ""
-    : buildRecentlyViewedMessage(extras.recentFiles || []);
+    : buildRecentlyViewedMessage(
+        extras.recentFiles || [],
+        listedEditorPaths(editorText)
+      );
   if (recentViewed) {
     blocks.push({ text: recentViewed, priority: 9 });
   }

@@ -46,6 +46,7 @@ test("Kimi request quirks come from the registry", () => {
   assert.equal(kimi.omitTemperature, true);
   assert.equal(kimi.requiresReasoningContentForToolCalls, true);
   assert.equal(kimi.minimumOutputTokens, KIMI_MIN_MAX_TOKENS);
+  assert.equal(kimi.reasoningEffortDefault, "medium");
 
   assert.equal(resolveModelRequestMaxTokens("kimi-k2.6", 4096), KIMI_MIN_MAX_TOKENS);
   assert.equal(resolveModelRequestMaxTokens("kimi-k2.6", 4096, 2048), 4096);
@@ -61,7 +62,7 @@ test("Kimi context window floors undersized Settings values to 128k", () => {
 test("Claude 3.5+/4 supports reasoning_effort, Claude 3.0 does not", () => {
   const haiku4 = resolveModelCapabilities("claude-haiku-4-5");
   assert.equal(haiku4.supportsReasoningEffort, true);
-  assert.equal(haiku4.reasoningEffortDefault, "high");
+  assert.equal(haiku4.reasoningEffortDefault, "medium");
   // Extended thinking требует default temperature — поле опускаем.
   assert.equal(haiku4.omitTemperature, true);
   // max_tokens должен превышать thinking-бюджет.
@@ -171,7 +172,13 @@ test("DeepSeek V4 exposes reasoning effort without the unsupported medium level"
   for (const id of ["deepseek-v4.1-flash", "DeepSeek-V4-Flash"]) {
     const caps = resolveModelCapabilities(id);
     assert.equal(caps.supportsReasoningEffort, true, id);
-    assert.equal(caps.reasoningEffortDefault, "high", id);
+    assert.equal(caps.reasoningEffortDefault, "medium", id);
+    // `medium` не входит в уровни DeepSeek — resolve поднимает его до `high`.
+    assert.equal(
+      clampReasoningEffortToLevels(caps.reasoningEffortDefault, caps.reasoningEffortLevels),
+      "high",
+      id
+    );
     assert.deepEqual(caps.reasoningEffortLevels, ["none", "low", "high", "xhigh"], id);
     assert.equal(caps.supportsVision, false, id);
   }
@@ -200,4 +207,15 @@ test("reasoning none: only where listed, sent as reasoning_effort none", () => {
   assert.deepEqual(toRuntimeReasoningOptions("low"), { thinking: true, reasoningEffort: "low" });
   assert.deepEqual(reasoningOffRequestOptions("none"), { reasoning_effort: "none" });
   assert.equal(reasoningOffRequestOptions("low"), undefined);
+});
+
+test("registry reasoning defaults are medium (a global setting may raise them)", () => {
+  for (const id of ["Kimi-K2.5", "claude-sonnet-4-5", "glm-4.6", "DeepSeek-V4-Flash"]) {
+    const caps = resolveModelCapabilities(id);
+    assert.equal(caps.supportsReasoningEffort, true, id);
+    assert.equal(caps.reasoningEffortDefault, "medium", id);
+  }
+  // Глобальная настройка agentPanel.reasoningEffort встаёт между явным
+  // уровнем модели и capability default — приоритет проверяет
+  // tests/piReasoningLevels.test.js (resolveModelReasoningEffort).
 });

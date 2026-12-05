@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const Module = require("node:module");
 const path = require("node:path");
 
@@ -19,6 +20,15 @@ const {
   imageDataUrlToPiImage,
   userQuestionRefersToPriorImages,
 } = require(path.join(OUT, "piTurnPrompt.js"));
+const {
+  buildRecentlyViewedMessage,
+  listedEditorPaths,
+} = require(path.join(OUT, "turnContext.js"));
+const {
+  harborEvidenceRulesForLanguage,
+  harborVerifyRulesForLanguage,
+  harborVisionInspectRulesForLanguage,
+} = require(path.join(OUT, "i18n.js"));
 
 const PNG_DATA_URL = "data:image/png;base64,aGVsbG8=";
 

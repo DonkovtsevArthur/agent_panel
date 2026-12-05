@@ -5,7 +5,9 @@
  * a custom TLS agent, while Harbor's gateway uses an internal CA. This proxy
  * listens on 127.0.0.1, forwards to the real provider over HTTPS with the
  * pinned/NODE_EXTRA_CA_CERTS chain, injects a fresh key per request and retries
- * once on 401. Pi then talks to plain HTTP on loopback.
+ * once on 401. Upstream sockets are pooled on keep-alive agents (one per trust
+ * chain), so the TLS handshake runs once per pool instead of every request.
+ * Pi then talks to plain HTTP on loopback.
  *
  * Replaced on a later stage by a `globalThis.fetch` wrapper (see
  * docs/pi-runtime-spike.md §3.4).
@@ -52,6 +54,14 @@ const CA_CANDIDATES = [
  */
 const CONNECT_TIMEOUT_MS = 10_000;
 
+/**
+ * Upstream keep-alive pool bounds: headroom for parallel turns (the connect
+ * timeout clock starts when the request is created, so it must not cover a
+ * queue wait) while keeping the number of idle gateway sockets small.
+ */
+const MAX_SOCKETS = 32;
+const MAX_FREE_SOCKETS = 8;
+
 function expandHome(p: string): string {
   return p.startsWith("~") ? path.join(os.homedir(), p.slice(1)) : p;
 }
@@ -93,6 +103,26 @@ function isTrustChainError(error: unknown): boolean {
     )
   );
 }
+ const describeError = (error: unknown): string => {
+   const err = error as
+     | (Error & { code?: string; errors?: ReadonlyArray<unknown> })
+     | undefined;
+   const own = String(err?.message || "").trim();
+   if (own) return own;
+   // Node ≥20 resolves `localhost` to IPv4+IPv6 and reports a refused
+   // connection as an AggregateError with an EMPTY message — the code and the
+   // per-address reasons live on the aggregate only. Surface them, or the 502
+   // body and the `error=` log line would carry nothing useful.
+   const code = String(err?.code || "").trim();
+   const inner = (Array.isArray(err?.errors) ? err.errors : [])
+     .map((entry) => {
+       const e = entry as { code?: string; message?: string } | undefined;
+       return String(e?.message || e?.code || "").trim();
+     })
+     .filter(Boolean);
+   const parts = [code, ...inner].filter(Boolean);
+   return [...new Set(parts)].join(": ") || "unknown upstream error";
+ };
 
 export function startProviderProxy(options: ProviderProxyOptions): Promise<ProviderProxy> {
   const target = new URL(options.targetBase);
@@ -104,6 +134,19 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
   // after 10 — streaming resets it on every chunk, so only a silent upstream
   // trips it.
   const timeoutMs = options.timeoutMs ?? 180000;
+
+  // TLS options live on the agents, not on each request: one keep-alive pool
+  // per trust chain (the configured CA vs the default store), so a reused
+  // socket never carries another chain's context and the handshake — along
+  // with building the secure context — runs per pool, not per request.
+  const poolOptions = {
+    keepAlive: true,
+    maxSockets: MAX_SOCKETS,
+    maxFreeSockets: MAX_FREE_SOCKETS,
+    rejectUnauthorized,
+  };
+  const caAgent = ca ? new https.Agent({ ...poolOptions, ca }) : undefined;
+  const storeAgent = new https.Agent({ ...poolOptions });
 
   const forward = (
     req: http.IncomingMessage,
@@ -119,7 +162,7 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
         res.writeHead(502, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
-            error: { message: error instanceof Error ? error.message : String(error) },
+            error: { message: describeError(error) },
           })
         );
         return;
@@ -162,8 +205,9 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
               authorization: `Bearer ${key}`,
               "content-length": body.length,
             },
-            ...(useCustomCa && ca ? { ca } : {}),
-            rejectUnauthorized,
+            // Reuse a pooled socket for this trust chain; a fresh TLS
+            // handshake happens only when the pool has no free socket.
+            agent: useCustomCa && caAgent ? caAgent : storeAgent,
             timeout: timeoutMs,
           },
           (upstreamRes) => {
@@ -205,9 +249,10 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
             sendAttempt(false);
             return;
           }
-          emit(`error=${error.message}`);
+          const detail = describeError(error);
+          emit(`error=${detail}`);
           if (!res.headersSent) res.writeHead(502, { "content-type": "application/json" });
-          res.end(JSON.stringify({ error: { message: error.message } }));
+          res.end(JSON.stringify({ error: { message: detail } }));
         });
         upstream.end(body);
       };
@@ -232,7 +277,14 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
       resolve({
         baseUrl: `http://127.0.0.1:${address.port}`,
         caSource: source,
-        close: () => new Promise((done) => server.close(() => done())),
+        close: () =>
+          new Promise<void>((done) => {
+            // Free pooled upstream sockets first, then stop the loopback
+            // listener — otherwise keep-alive connections outlive the proxy.
+            caAgent?.destroy();
+            storeAgent.destroy();
+            server.close(() => done());
+          }),
       });
     });
   });

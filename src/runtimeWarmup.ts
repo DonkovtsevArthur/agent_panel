@@ -5,6 +5,8 @@
  *
  * - MCP: `prewarmCustomServers()` starts the connects now — by the first turn
  *   `awaitPendingCustomServers` (≤20s after reload) rarely holds the turn.
+ *   Call only after `initMcpManager`: before it `getMcpManager()` is
+ *   undefined and this half is skipped.
  * - Runtime: Pi builds its models context (imports the pi chunk).
  *
  * Fire-and-forget and best-effort: failures are dropped, the first turn pays

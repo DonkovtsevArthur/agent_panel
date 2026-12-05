@@ -110,7 +110,7 @@ export const MODEL_CAPABILITY_REGISTRY: readonly ModelCapabilityRule[] = [
       omitContentForToolCalls: true,
       // K2.5 / K3 thinking: same OpenAI-style reasoning_effort as Claude.
       supportsReasoningEffort: true,
-      reasoningEffortDefault: "high",
+      reasoningEffortDefault: "medium",
     },
   },
   {
@@ -125,7 +125,7 @@ export const MODEL_CAPABILITY_REGISTRY: readonly ModelCapabilityRule[] = [
     pattern: /claude.*(?:3[-.][5-9]|[4-9])/i,
     capabilities: {
       supportsReasoningEffort: true,
-      reasoningEffortDefault: "high",
+      reasoningEffortDefault: "medium",
       omitTemperature: true,
       minimumOutputTokens: 16_000,
       stripReasoningOnEcho: true,
@@ -137,7 +137,7 @@ export const MODEL_CAPABILITY_REGISTRY: readonly ModelCapabilityRule[] = [
     pattern: /glm[-_.]?(?:4\.?[5-9]|[5-9])/i,
     capabilities: {
       supportsReasoningEffort: true,
-      reasoningEffortDefault: "high",
+      reasoningEffortDefault: "medium",
       omitTemperature: true,
       minimumOutputTokens: 16_000,
     },
@@ -149,7 +149,7 @@ export const MODEL_CAPABILITY_REGISTRY: readonly ModelCapabilityRule[] = [
     pattern: /deepseek[-_.]?v4/i,
     capabilities: {
       supportsReasoningEffort: true,
-      reasoningEffortDefault: "high",
+      reasoningEffortDefault: "medium",
       reasoningEffortLevels: ["none", "low", "high", "xhigh"],
     },
   },

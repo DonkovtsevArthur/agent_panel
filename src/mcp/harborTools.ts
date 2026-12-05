@@ -102,9 +102,17 @@ export async function harborMcpToolFingerprint(
     // servers that are still connecting after a reload.
     await mcp.awaitPendingCustomServers();
     const tools = await mcp.listOpenAiTools(readonlyOnly);
-    return tools
-      .map((tool) => String(tool.function?.name || "").trim())
-      .filter(Boolean)
+    // Dedup before sorting: the same name listed twice (a server re-announcing
+    // its tools mid-reconnect, two exposures of one tool) is the same effective
+    // tool set, so it must not move the fingerprint and recreate the session
+    // for nothing. Trim + drop blanks keep empty entries out of the string.
+    return Array.from(
+      new Set(
+        tools
+          .map((tool) => String(tool.function?.name || "").trim())
+          .filter(Boolean)
+      )
+    )
       .sort()
       .join(",");
   } catch {

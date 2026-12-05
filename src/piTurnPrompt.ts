@@ -9,8 +9,9 @@
  *   `agentPanel.turnContext.followUps`;
  * - images: pixels to a vision-capable model, otherwise a description from the
  *   vision helper (`describeChatImagesForMainModel`) with the raw pixels dropped;
- * - per-turn nudges: verify edits, sub-agents, vision inspect, todo plan card,
- *   history-images reminder, Figma runtime note.
+ * - per-turn nudges: verify edits, sub-agents, todo plan card,
+ *   history-images reminder, Figma runtime note (vision-inspect rules stay in
+ *   the append system prompt — no per-turn copy).
  *
  * Pure turn assembly — the runtime owns session/tools. The turn runner keeps
  * its own inline version (it interleaves ALS sinks and timing phases); both
@@ -39,7 +40,6 @@ import {
   appendSubagentsRuntimeNudge,
   appendTodoRuntimeNudge,
   appendVerifyRuntimeNudge,
-  appendVisionInspectRuntimeNudge,
   harborFigmaUnavailableNoteForLanguage,
   resolveUiLanguage,
 } from "./i18n";
@@ -376,11 +376,9 @@ export async function buildPiTurnPrompt(
     config.subagents.enabled !== false,
     lang
   );
-  prompt = appendVisionInspectRuntimeNudge(
-    prompt,
-    needsVisionHelper && imageBundle.urls.length > 0,
-    lang
-  );
+  // Vision-inspect rules ride in the append system prompt
+  // (`harborVisionInspectRulesForLanguage`, same `needsVisionHelper` gate),
+  // so no per-turn copy here.
   prompt = appendTodoRuntimeNudge(
     prompt,
     enableTodoTool && needsPlanCard(input.userText || ""),

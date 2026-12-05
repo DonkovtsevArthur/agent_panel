@@ -12,7 +12,8 @@ Module._load = function (request, ...rest) {
   return originalLoad.call(this, request, ...rest);
 };
 
-const { baseUrlSuggestsPromptCache } = require(path.join(OUT, "config.js"));
+const { baseUrlSuggestsPromptCache, resolveProviderPromptCache } = require(path.join(OUT, "config.js"));
+const { piPromptCacheCompat } = require(path.join(OUT, "runtime/piTurnRunner.js"));
 
 test("prompt cache is on by default — unknown gateways keep it", () => {
   for (const url of [
@@ -38,4 +39,58 @@ test("strict OpenAI endpoints are the only opt-out", () => {
   ]) {
     assert.equal(baseUrlSuggestsPromptCache(url), false, url);
   }
+});
+
+test("global flag flows settings → config → provider compat", () => {
+  const install = (settings) =>
+    stub.HarborHeadless.install({ workspaceRoot: process.cwd(), settings });
+
+  // Global on, provider without an override → cache markers reach compat.
+  install({
+    agentPanel: {
+      promptCache: { enabled: true },
+      providers: [{ id: "p1", baseUrl: "https://gw.example/v1" }],
+    },
+  });
+  assert.equal(resolveProviderPromptCache("p1"), true);
+  assert.deepEqual(piPromptCacheCompat("openai-compatible", resolveProviderPromptCache("p1")), {
+    cacheControlFormat: "anthropic",
+    promptCacheKeyMode: "enabled",
+  });
+
+  // Per-provider opt-out wins over the global flag (documented override).
+  install({
+    agentPanel: {
+      promptCache: { enabled: true },
+      providers: [{ id: "p1", baseUrl: "https://gw.example/v1", promptCache: false }],
+    },
+  });
+  assert.equal(resolveProviderPromptCache("p1"), false);
+  assert.equal(
+    piPromptCacheCompat("openai-compatible", resolveProviderPromptCache("p1")),
+    undefined
+  );
+
+  // Global off, no override → markerless.
+  install({
+    agentPanel: {
+      promptCache: { enabled: false },
+      providers: [{ id: "p1", baseUrl: "https://gw.example/v1" }],
+    },
+  });
+  assert.equal(resolveProviderPromptCache("p1"), false);
+  assert.equal(
+    piPromptCacheCompat("openai-compatible", resolveProviderPromptCache("p1")),
+    undefined
+  );
+
+  // Unknown provider id falls back to the global flag instead of crashing.
+  install({ agentPanel: { promptCache: { enabled: true } } });
+  assert.equal(resolveProviderPromptCache("missing"), true);
+  assert.deepEqual(
+    piPromptCacheCompat("openai-compatible", resolveProviderPromptCache("missing")),
+    { cacheControlFormat: "anthropic", promptCacheKeyMode: "enabled" }
+  );
+
+  install({});
 });

@@ -186,3 +186,72 @@ test("instructionFingerprint: order matters (addendum precedes Harbor rules)", (
     instructionFingerprint(["b", "a"])
   );
 });
+
+/** Source under test — same style as the other Pi runner wiring tests. */
+const read = (rel) => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
+
+test("append prompt: spawn_agent rules are gated by the setting AND spawnDepth", () => {
+  const src = read("src/runtime/piTurnRunner.ts");
+  assert.match(
+    src,
+    /enableSpawnAgent\s*=\s*config\.subagents\?\.enabled\s*!==\s*false\s*&&\s*spawnDepth\s*===\s*0/
+  );
+  assert.match(src, /enableSpawnAgent\s*\?\s*harborSubagentsRulesForLanguage\(lang\)/);
+  // The session builder passes its own depth (child sessions get no rules);
+  // the session fingerprint must stay root-depth so reuse is unaffected.
+  assert.match(
+    src,
+    /appendSystemPrompt:\s*buildPiAppendPrompt\(options,\s*readonlyMode,\s*spawnDepth\)/
+  );
+  assert.match(src, /buildPiAppendPrompt\(options,\s*piTurnReadonlyMode\(options\)\)/);
+});
+
+test("append prompt: rule gates stay in sync with tool registration", () => {
+  const src = read("src/runtime/piTurnRunner.ts");
+  // verify + evidence blocks ride the same gate as the verify_edits tool.
+  const verifyGates = src.match(
+    /harborModeId !== "ask" && harborModeId !== "plan" && !readonlyMode;/g
+  );
+  assert.ok(
+    (verifyGates || []).length >= 2,
+    "verify rules and enableVerifyEdits must share one expression"
+  );
+  assert.match(src, /verifyRulesEnabled\s*\?\s*harborVerifyRulesForLanguage\(lang\)/);
+  assert.match(src, /verifyRulesEnabled\s*\?\s*harborEvidenceRulesForLanguage\(lang\)/);
+  // update_todo rules ride the same gate as the update_todo tool.
+  const todoGates = src.match(/const enableTodoTool = harborModeId !== "ask";/g);
+  assert.ok(
+    (todoGates || []).length >= 2,
+    "todo rules and enableTodoTool must share one expression"
+  );
+  assert.match(src, /enableTodoTool\s*\?\s*harborTodoRulesForLanguage\(lang,\s*harborModeId\)/);
+});
+
+test("instructionFingerprint: content-based — an mtime touch cannot move it", () => {
+  const fx = fixture({ globalText: "stable content" });
+  try {
+    const parts = [fx.globalPath, "harbor rules"];
+    const before = instructionFingerprint(parts);
+    const past = new Date(Date.now() - 60_000);
+    fs.utimesSync(fx.globalPath, past, past);
+    const after = instructionFingerprint(parts);
+    assert.equal(after, before, "hash follows content, not file metadata or time");
+    assert.match(after, /^[0-9a-f]{40}$/, "plain sha1 hex — no salt or timestamp");
+  } finally {
+    cleanup(fx.root);
+  }
+});
+
+test("append prompt and session fingerprint blocks never read the clock or random", () => {
+  const src = read("src/runtime/piTurnRunner.ts");
+  const start = src.indexOf("function buildPiAppendPrompt(");
+  const end = src.indexOf("function createPiActivateTool");
+  assert.ok(start >= 0 && end > start, "both source blocks found");
+  const block = src.slice(start, end);
+  assert.doesNotMatch(block, /Date\.now|Math\.random|new Date\(/);
+  // Both call sites (the turn pre-check and createLiveSession) hash the same
+  // payload with the same helper, so the stored fingerprint matches the one
+  // the reuse check compares against — identical inputs, identical hash.
+  assert.equal((src.match(/piInstructionsFingerprint\(options\)/g) || []).length, 2);
+  assert.equal((src.match(/piSessionFingerprint\(/g) || []).length, 3);
+});
