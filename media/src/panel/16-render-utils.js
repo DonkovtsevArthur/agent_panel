@@ -1,62 +1,9 @@
 
-  function escapeHtml(value) {
-    return String(value)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
-
-  const FILE_EXT =
-    "ts|tsx|js|jsx|mjs|cjs|json|css|scss|less|sass|md|mdx|py|go|rs|java|kt|kts|vue|svelte|html|htm|yml|yaml|toml|xml|svg|sh|bash|zsh|env|lock|swift|dart|php|rb|cs|cpp|cc|cxx|h|hpp|sql|graphql|gql|proto|txt|csv|gitignore|dockerignore|editorconfig";
-
-  function isFilePath(value) {
-    const s = String(value || "").trim();
-    if (!s || /\s/.test(s) || s.includes("://")) {
-      return false;
-    }
-    if (/^https?:\/\//i.test(s)) {
-      return false;
-    }
-    if (s.includes("/")) {
-      if (new RegExp(`\\.(?:${FILE_EXT})$`, "i").test(s)) {
-        return true;
-      }
-      if (/^(?:\.\/|\.\.\/)?(?:[\w.\u2026-]+\/)+[\w.\u2026-]+$/.test(s)) {
-        return true;
-      }
-      return false;
-    }
-    return new RegExp(`^[\\w.-]+\\.(?:${FILE_EXT})$`, "i").test(s);
-  }
-
   function fileLinkHtml(path) {
     const full = String(path || "");
     const safePath = escapeHtml(full);
     const label = escapeHtml(pathBasename(full));
     return `<a class="md-file" href="#" data-path="${safePath}" title="${safePath}">${label}</a>`;
-  }
-
-  function splitTrailingPunctuation(url) {
-    let href = String(url);
-    let trailing = "";
-    while (href.length > 8 && /[*_~.,);:!?]$/.test(href)) {
-      trailing = href.slice(-1) + trailing;
-      href = href.slice(0, -1);
-    }
-    return { href, trailing };
-  }
-
-  // Chat models glue sentence punctuation onto file paths ("…see foo.ts.");
-  // a trailing dot/comma must stay outside the clickable link.
-  function splitFilePathPunctuation(path) {
-    let href = String(path);
-    let trailing = "";
-    while (href.length > 4 && /[.,;:!?)\]]$/.test(href)) {
-      trailing = href.slice(-1) + trailing;
-      href = href.slice(0, -1);
-    }
-    return { href, trailing };
   }
 
   function linkifyPlainText(raw, alreadyEscaped) {
@@ -106,60 +53,6 @@
     return html;
   }
 
-  function parseCodeFenceMeta(langRaw) {
-    const lang = String(langRaw || "").trim();
-    if (!lang) {
-      return { language: "", path: "", startLine: 0, endLine: 0 };
-    }
-    // language start:end:path  (напр. css 27:29:src/foo.module.css)
-    const langCite = lang.match(
-      /^([\w.+#-]+)\s+(\d+)(?::(\d+))?:(.+)$/
-    );
-    if (langCite) {
-      return {
-        language: langCite[1],
-        path: langCite[4].trim(),
-        startLine: Number(langCite[2]),
-        endLine: langCite[3] ? Number(langCite[3]) : Number(langCite[2]),
-      };
-    }
-    // start:end:path  или  start:path
-    const cite = lang.match(/^(\d+)(?::(\d+))?:(.+)$/);
-    if (cite) {
-      const startLine = Number(cite[1]);
-      const endLine = cite[2] ? Number(cite[2]) : startLine;
-      return {
-        language: "",
-        path: cite[3].trim(),
-        startLine,
-        endLine,
-      };
-    }
-    // language path:start-end  /  language path:start
-    const withPath = lang.match(
-      /^([\w.+#-]+)\s+(.+?):(\d+)(?:-(\d+))?$/
-    );
-    if (withPath) {
-      return {
-        language: withPath[1],
-        path: withPath[2].trim(),
-        startLine: Number(withPath[3]),
-        endLine: withPath[4] ? Number(withPath[4]) : Number(withPath[3]),
-      };
-    }
-    // language path
-    const langPath = lang.match(/^([\w.+#-]+)\s+(\S.+)$/);
-    if (langPath && (langPath[2].includes("/") || langPath[2].includes("."))) {
-      return {
-        language: langPath[1],
-        path: langPath[2].trim(),
-        startLine: 0,
-        endLine: 0,
-      };
-    }
-    return { language: lang, path: "", startLine: 0, endLine: 0 };
-  }
-
   /**
    * Citation-fence ```start:end:path ... ``` — вытаскиваем до marked,
    * чтобы пути вроде foo.module.css и CSS с ~= не ломали разбор.
@@ -202,32 +95,13 @@
   }
 
   function replaceCitationFences(raw, compact) {
-    const blocks = [];
-    // ```27:29:path/to/file.module.css ... ```
-    const re =
-      /(^|\n)[ \t]*(`{3,}|~{3,})[ \t]*(\d+:\d+:[^\n]+|\d+:[^\n]+)\r?\n([\s\S]*?)\r?\n?[ \t]*\2[ \t]*(?=\r?\n|$)/g;
-    const out = String(raw || "").replace(
-      re,
-      (full, lead, _fence, meta, body) => {
-        const id = blocks.length;
-        blocks.push(
-          compact
-            ? renderUserFileChip(parseCodeFenceMeta(meta.trim()))
-            : renderCodeBlockHtml(body.replace(/\r/g, ""), meta.trim())
-        );
-        return `${lead}\n\n\u0002CITE${id}\u0002\n\n`;
-      }
+    const { text, fences } = extractCitationFences(raw);
+    const blocks = fences.map((f) =>
+      compact
+        ? renderUserFileChip(parseCodeFenceMeta(f.meta))
+        : renderCodeBlockHtml(f.body, f.meta)
     );
-    return { text: out, blocks };
-  }
-
-  function restoreCitationFences(html, blocks) {
-    if (!blocks.length) {
-      return html;
-    }
-    return String(html || "").replace(/\u0002CITE(\d+)\u0002/g, (_, id) => {
-      return blocks[Number(id)] || "";
-    });
+    return { text, blocks };
   }
 
   /**
@@ -671,7 +545,7 @@
       groups.get(folder).forEach(({ path, action }) => {
         const tmp = document.createElement("span");
         tmp.innerHTML = planFileChipHtml(path);
-        const chip = tmp.firstChild;
+        const chip = /** @type {HTMLElement | null} */ (tmp.firstChild);
         chip.classList.add(action.cls);
         const icon = document.createElement("span");
         icon.className = "material-symbols-outlined proposed-plan-file-icon";
@@ -867,7 +741,7 @@
     if (!(card instanceof HTMLElement)) {
       return;
     }
-    const body = card.querySelector(".proposed-plan-body");
+    const body = /** @type {HTMLElement | null} */ (card.querySelector(".proposed-plan-body"));
     if (!body) {
       return;
     }
@@ -875,7 +749,7 @@
     body.hidden = collapsed;
     card.querySelectorAll("[data-plan-action='toggle']").forEach((toggle) => {
       toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
-      toggle.title = collapsed
+      /** @type {HTMLElement} */ (toggle).title = collapsed
         ? t("proposedPlanExpand")
         : t("proposedPlanCollapse");
     });

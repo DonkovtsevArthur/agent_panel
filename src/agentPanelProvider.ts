@@ -1440,7 +1440,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         }
         void this.saveStore();
         this.postAgentsList();
-        const renamed: Record<string, unknown> = {
+        const renamed: Extract<HostToWebview, { type: "agentRenamed" }> = {
           type: "agentRenamed",
           agentId: agent.id,
           name: agent.name,
@@ -1448,7 +1448,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         if (agent.id === this.store.activeAgentId) {
           renamed.branches = buildBranchesList(this.store, agent.id);
         }
-        this.postChat(renamed as HostToWebview);
+        this.postChat(renamed);
       }
     );
   }
@@ -2459,7 +2459,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     const providerConnStatus = this.getProviderConnStatusForModel(
       this.selectedModel
     );
-    const payload: Record<string, unknown> = {
+    const payload: Extract<HostToWebview, { type: "showChat" }> = {
       type: "showChat",
       models,
       selectedModel: this.selectedModel,
@@ -2498,7 +2498,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     ) {
       payload.highlightMessageIndex = highlightMessageIndex;
     }
-    this.postChat(payload as HostToWebview);
+    this.postChat(payload);
     this.ensureProviderProbe(this.selectedModel);
     this.scheduleScmRefresh();
   }
@@ -2780,7 +2780,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           );
           this.saveStore();
           this.postAgentsList();
-          const renamed: Record<string, unknown> = {
+          const renamed: Extract<HostToWebview, { type: "agentRenamed" }> = {
             type: "agentRenamed",
             agentId: agent.id,
             name: agent.name,
@@ -2788,7 +2788,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           if (agent.id === this.store.activeAgentId) {
             renamed.branches = buildBranchesList(this.store, agent.id);
           }
-          this.postChat(renamed as HostToWebview);
+          this.postChat(renamed);
         }
         break;
       }
@@ -4134,6 +4134,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         this.isChatRunCurrent(runChatId, runRef) &&
         this.isActiveChat(runChatId)
       ) {
+        // Spread + stamp: the union shares no `chatId`, so this one cast stays.
         this.postChat({ ...message, chatId: runChatId } as HostToWebview);
       }
     };
@@ -5119,12 +5120,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       }
       void this.writeStoreOnly();
     };
-    const postToRunChat = (message: Record<string, unknown>): void => {
+    const postToRunChat = (message: HostToWebview): void => {
       if (
         this.isChatRunCurrent(runChatId, runRef) &&
         this.isViewingChat(runChatId)
       ) {
-        this.postChat(message as HostToWebview);
+        this.postChat(message);
       }
     };
 
@@ -5318,12 +5319,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       }
       void this.writeStoreOnly();
     };
-    const postToRunChat = (message: Record<string, unknown>): void => {
+    const postToRunChat = (message: HostToWebview): void => {
       if (
         this.isChatRunCurrent(runChatId, runRef) &&
         this.isViewingChat(runChatId)
       ) {
-        this.postChat(message as HostToWebview);
+        this.postChat(message);
       }
     };
 

@@ -252,7 +252,7 @@
         if (editComposer) {
           applyModeAccentToElement(editComposer, editModeId);
         }
-        const input = body.querySelector(".msg-edit-input");
+        const input = /** @type {HTMLTextAreaElement | HTMLInputElement | null} */ (body.querySelector(".msg-edit-input"));
         if (input) {
           input.value = editingUserText;
         }

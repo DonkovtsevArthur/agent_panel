@@ -1,4 +1,8 @@
 
+  // Module-local audio handle. This is its only user, so it lives here instead
+  // of the shared 02-dom-refs state — see docs/ui-ts-module-plan.md, phase 3.
+  let notificationAudioContext = null;
+
   function ensureNotificationAudioContext() {
     const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextCtor) {
@@ -37,7 +41,8 @@
     oscillator.stop(start + duration + 0.02);
   }
 
-  function playRunFinishedSound(outcome) {
+  // The one entry point the rest of the panel calls (20-message-router.js).
+  export function playRunFinishedSound(outcome) {
     const ctx = ensureNotificationAudioContext();
     if (!ctx) {
       return;

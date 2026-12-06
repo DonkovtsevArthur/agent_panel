@@ -803,7 +803,7 @@
       label.textContent = shortModelChip(full);
     }
     if (trigger) {
-      trigger.title = full;
+      /** @type {HTMLElement} */ (trigger).title = full;
     }
     updateEditReasonPickerUI();
     closeEditModelMenu();
@@ -816,7 +816,7 @@
     return (
       option.getAttribute("data-model-id") ||
       option.getAttribute("data-id") ||
-      option.dataset.id ||
+      /** @type {HTMLElement} */ (option).dataset.id ||
       ""
     );
   }
@@ -1080,7 +1080,7 @@
     const supported = modelSupportsReasoning(
       editingModelId || selectedModelId
     );
-    picker.hidden = !supported;
+    /** @type {HTMLElement} */ (picker).hidden = !supported;
     if (!supported) {
       closeEditReasonMenu();
       return;
@@ -1094,7 +1094,7 @@
       label.textContent = reasonLevelLabel(level);
     }
     if (trigger) {
-      trigger.title = `${t("intelligence")}: ${reasonLevelLabel(level)}`;
+      /** @type {HTMLElement} */ (trigger).title = `${t("intelligence")}: ${reasonLevelLabel(level)}`;
     }
   }
 
@@ -1145,7 +1145,7 @@
 
   function openEditReasonMenu() {
     const picker = getEditReasonPicker();
-    if (!picker || picker.hidden) {
+    if (!picker || /** @type {HTMLElement} */ (picker).hidden) {
       return;
     }
     closeMenu();
@@ -1385,7 +1385,7 @@
     if (!last) {
       return;
     }
-    const index = Number(last.dataset.index);
+    const index = Number(/** @type {HTMLElement} */ (last).dataset.index);
     const actionsHtml = assistantActionsHtml(index, true);
 
     const parent = last.parentElement;
@@ -1514,7 +1514,7 @@
       contextRingEl.insertBefore(pctEl, contextRingEl.firstChild);
     }
     const showPct = pct >= 0.5;
-    pctEl.hidden = !showPct;
+    /** @type {HTMLElement} */ (pctEl).hidden = !showPct;
     pctEl.textContent = showPct ? `${pctLabel}%` : "";
     contextRingEl.classList.toggle("has-pct", showPct);
     const usedLabel = formatTokenCount(contextUsed);

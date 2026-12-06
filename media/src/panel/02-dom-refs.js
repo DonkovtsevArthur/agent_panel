@@ -491,4 +491,3 @@
   // the prompt cache (per-call, not cumulative). Shown as its own tooltip line.
   let lastPromptTokens = 0;
   let lastCacheReadTokens = 0;
-  let notificationAudioContext = null;

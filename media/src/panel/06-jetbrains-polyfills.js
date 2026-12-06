@@ -161,7 +161,7 @@
   installJetBrainsChromeUx();
 
   /** JCEF OSR often skips paints after DOM updates until a click — nudge it. */
-  function forceHarborUiRepaint() {
+  export function forceHarborUiRepaint() {
     if (!harborHostAvailable()) {
       return;
     }
@@ -777,7 +777,7 @@
    * Mode/model edit pickers and edit-save open/act on pointerdown — click is
    * unreliable in OSR and a delayed synthetic click would toggle/double-fire.
    */
-  function installHarborClickPolyfill() {
+  export function installHarborClickPolyfill() {
     if (!harborHostAvailable()) {
       return;
     }

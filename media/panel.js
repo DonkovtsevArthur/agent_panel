@@ -2011,6 +2011,9 @@ const CORPORATE_PROVIDER_PRESETS = [
   // the prompt cache (per-call, not cumulative). Shown as its own tooltip line.
   let lastPromptTokens = 0;
   let lastCacheReadTokens = 0;
+
+  // Module-local audio handle. This is its only user, so it lives here instead
+  // of the shared 02-dom-refs state — see docs/ui-ts-module-plan.md, phase 3.
   let notificationAudioContext = null;
 
   function ensureNotificationAudioContext() {
@@ -2051,6 +2054,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     oscillator.stop(start + duration + 0.02);
   }
 
+  // The one entry point the rest of the panel calls (20-message-router.js).
   function playRunFinishedSound(outcome) {
     const ctx = ensureNotificationAudioContext();
     if (!ctx) {
@@ -6464,7 +6468,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       label.textContent = shortModelChip(full);
     }
     if (trigger) {
-      trigger.title = full;
+      /** @type {HTMLElement} */ (trigger).title = full;
     }
     updateEditReasonPickerUI();
     closeEditModelMenu();
@@ -6477,7 +6481,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     return (
       option.getAttribute("data-model-id") ||
       option.getAttribute("data-id") ||
-      option.dataset.id ||
+      /** @type {HTMLElement} */ (option).dataset.id ||
       ""
     );
   }
@@ -6741,7 +6745,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     const supported = modelSupportsReasoning(
       editingModelId || selectedModelId
     );
-    picker.hidden = !supported;
+    /** @type {HTMLElement} */ (picker).hidden = !supported;
     if (!supported) {
       closeEditReasonMenu();
       return;
@@ -6755,7 +6759,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       label.textContent = reasonLevelLabel(level);
     }
     if (trigger) {
-      trigger.title = `${t("intelligence")}: ${reasonLevelLabel(level)}`;
+      /** @type {HTMLElement} */ (trigger).title = `${t("intelligence")}: ${reasonLevelLabel(level)}`;
     }
   }
 
@@ -6806,7 +6810,7 @@ const CORPORATE_PROVIDER_PRESETS = [
 
   function openEditReasonMenu() {
     const picker = getEditReasonPicker();
-    if (!picker || picker.hidden) {
+    if (!picker || /** @type {HTMLElement} */ (picker).hidden) {
       return;
     }
     closeMenu();
@@ -7046,7 +7050,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (!last) {
       return;
     }
-    const index = Number(last.dataset.index);
+    const index = Number(/** @type {HTMLElement} */ (last).dataset.index);
     const actionsHtml = assistantActionsHtml(index, true);
 
     const parent = last.parentElement;
@@ -7175,7 +7179,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       contextRingEl.insertBefore(pctEl, contextRingEl.firstChild);
     }
     const showPct = pct >= 0.5;
-    pctEl.hidden = !showPct;
+    /** @type {HTMLElement} */ (pctEl).hidden = !showPct;
     pctEl.textContent = showPct ? `${pctLabel}%` : "";
     contextRingEl.classList.toggle("has-pct", showPct);
     const usedLabel = formatTokenCount(contextUsed);
@@ -16490,6 +16494,105 @@ const CORPORATE_PROVIDER_PRESETS = [
     setComposerScmActions(files, files.length > 0);
   }
 
+  /**
+   * Feed time separators and long-bubble collapsing — pure date helpers and
+   * predicates, no DOM and no panel state.
+   *
+   * Extracted from 21-feed-ux.js so the separator/collapse rules can be covered
+   * by real behavioral tests (tests/feedTime.test.js) instead of greps over the
+   * bundle. Loaded both into the bundle and directly by tests; the CommonJS
+   * export is inert inside the webview. See docs/ui-ts-module-plan.md, phase 2.
+   */
+
+  /** Long user bubble (a pasted log) gets collapsed past this many lines. */
+  const FEED_LONG_USER_LINES = 10;
+  /** …or past this many characters, whichever trips first. */
+  const FEED_LONG_USER_CHARS = 900;
+  /** A gap at least this long is worth a dated separator between turns. */
+  const FEED_TIME_GAP_MS = 60 * 60 * 1000;
+
+  function feedDayStart(ts) {
+    const d = new Date(ts);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  }
+
+  /** "today" | "yesterday" | "other" по локальной дате. */
+  function feedDayKind(ts, now = Date.now()) {
+    const today = feedDayStart(now);
+    const day = feedDayStart(ts);
+    if (day >= today) {
+      return "today";
+    }
+    if (day >= today - 86_400_000) {
+      return "yesterday";
+    }
+    return "other";
+  }
+
+  /**
+   * Нужен ли разделитель перед ходом: да, если с прошлого сообщения прошёл час
+   * либо сменился день. Первый ход чата с известным временем тоже получает
+   * заголовок с датой — чтобы было видно, когда разговор начался.
+   */
+  function shouldInsertTimeSeparator(ts, prev, isFirstTurn) {
+    if (!prev && !isFirstTurn) {
+      return false;
+    }
+    if (
+      prev &&
+      ts - prev < FEED_TIME_GAP_MS &&
+      feedDayStart(ts) === feedDayStart(prev)
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Сворачивать ли длинное сообщение пользователя. Build handoff (`isPlan`)
+   * сворачивается всегда: там переключатель открывает план под чипом, а не
+   * поднимает клэмп однострочного чипа.
+   */
+  function shouldCollapseLongUser({ isPlan, lines, charCount }) {
+    if (
+      !isPlan &&
+      lines <= FEED_LONG_USER_LINES &&
+      charCount <= FEED_LONG_USER_CHARS
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = {
+      FEED_LONG_USER_LINES,
+      FEED_LONG_USER_CHARS,
+      FEED_TIME_GAP_MS,
+      feedDayStart,
+      feedDayKind,
+      shouldInsertTimeSeparator,
+      shouldCollapseLongUser,
+    };
+  }
+
+  /**
+   * Pure text/markdown preparation helpers — no DOM, no panel state.
+   *
+   * Extracted from 16-render-utils.js so they can be covered by real behavioral
+   * tests (tests/markdownPrep.test.js) instead of greps over the bundle.
+   * See docs/ui-ts-module-plan.md, phase 2.
+   *
+   * This file is loaded two ways:
+   *  - concatenated into media/panel.js (scripts/build-panel.js), where these
+   *    become IIFE-scope declarations exactly as before;
+   *  - required directly by tests, hence the CommonJS export at the bottom —
+   *    `module` is undefined inside the webview, so the guard is inert there.
+   */
+
+  const FILE_EXT =
+    "ts|tsx|js|jsx|mjs|cjs|json|css|scss|less|sass|md|mdx|py|go|rs|java|kt|kts|vue|svelte|html|htm|yml|yaml|toml|xml|svg|sh|bash|zsh|env|lock|swift|dart|php|rb|cs|cpp|cc|cxx|h|hpp|sql|graphql|gql|proto|txt|csv|gitignore|dockerignore|editorconfig";
+
   function escapeHtml(value) {
     return String(value)
       .replace(/&/g, "&amp;")
@@ -16497,9 +16600,6 @@ const CORPORATE_PROVIDER_PRESETS = [
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
   }
-
-  const FILE_EXT =
-    "ts|tsx|js|jsx|mjs|cjs|json|css|scss|less|sass|md|mdx|py|go|rs|java|kt|kts|vue|svelte|html|htm|yml|yaml|toml|xml|svg|sh|bash|zsh|env|lock|swift|dart|php|rb|cs|cpp|cc|cxx|h|hpp|sql|graphql|gql|proto|txt|csv|gitignore|dockerignore|editorconfig";
 
   function isFilePath(value) {
     const s = String(value || "").trim();
@@ -16519,13 +16619,6 @@ const CORPORATE_PROVIDER_PRESETS = [
       return false;
     }
     return new RegExp(`^[\\w.-]+\\.(?:${FILE_EXT})$`, "i").test(s);
-  }
-
-  function fileLinkHtml(path) {
-    const full = String(path || "");
-    const safePath = escapeHtml(full);
-    const label = escapeHtml(pathBasename(full));
-    return `<a class="md-file" href="#" data-path="${safePath}" title="${safePath}">${label}</a>`;
   }
 
   function splitTrailingPunctuation(url) {
@@ -16548,53 +16641,6 @@ const CORPORATE_PROVIDER_PRESETS = [
       href = href.slice(0, -1);
     }
     return { href, trailing };
-  }
-
-  function linkifyPlainText(raw, alreadyEscaped) {
-    const tokens = [];
-    let text = String(raw || "");
-
-    text = text.replace(/@([^\s@]+)/g, (full, path) => {
-      const id = tokens.length;
-      tokens.push(renderMentionChip(path));
-      return `\u0001T${id}\u0001`;
-    });
-
-    text = text.replace(/(https?:\/\/[^\s<>"'`]+)/g, (url) => {
-      const { href, trailing } = splitTrailingPunctuation(url);
-      if (!/^https?:\/\/\S+$/i.test(href)) {
-        return url;
-      }
-      const id = tokens.length;
-      tokens.push(
-        `<a class="md-link" href="${escapeHtml(href)}" data-href="${escapeHtml(
-          href
-        )}">${escapeHtml(href)}</a>`
-      );
-      return `\u0001T${id}\u0001${trailing}`;
-    });
-
-    text = text.replace(
-      new RegExp(
-        `(?<![\\w./-])((?:\\.?\\.?/)?(?:[\\w.\\u2026-]+/)+[\\w.\\u2026-]+(?:\\.(?:${FILE_EXT}))?|[\\w.\\u2026-]+\\.(?:${FILE_EXT}))(?![\\w./-])`,
-        "gi"
-      ),
-      (full, path) => {
-        const { href, trailing } = splitFilePathPunctuation(path);
-        if (!isFilePath(href)) {
-          return full;
-        }
-        const id = tokens.length;
-        tokens.push(fileLinkHtml(href));
-        return `\u0001T${id}\u0001${trailing}`;
-      }
-    );
-
-    const html = (alreadyEscaped ? text : escapeHtml(text)).replace(
-      /\u0001T(\d+)\u0001/g,
-      (_, id) => tokens[Number(id)] || ""
-    );
-    return html;
   }
 
   function parseCodeFenceMeta(langRaw) {
@@ -16652,6 +16698,111 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   /**
+   * Citation-fence ```start:end:path … ``` — вытаскиваем до marked, чтобы пути
+   * вроде foo.module.css и CSS с ~= не ломали разбор.
+   *
+   * Pure: только вырезает блоки и расставляет плейсхолдеры. Рендер каждого
+   * блока остаётся у вызывающего (replaceCitationFences в 16-render-utils.js).
+   *
+   * @returns {{ text: string, fences: Array<{ meta: string, body: string, lead: string }> }}
+   */
+  function extractCitationFences(raw) {
+    const fences = [];
+    // ```27:29:path/to/file.module.css ... ```
+    const re =
+      /(^|\n)[ \t]*(`{3,}|~{3,})[ \t]*(\d+:\d+:[^\n]+|\d+:[^\n]+)\r?\n([\s\S]*?)\r?\n?[ \t]*\2[ \t]*(?=\r?\n|$)/g;
+    const text = String(raw || "").replace(
+      re,
+      (full, lead, _fence, meta, body) => {
+        const id = fences.length;
+        fences.push({
+          meta: meta.trim(),
+          body: body.replace(/\r/g, ""),
+          lead,
+        });
+        return `${lead}\n\n\u0002CITE${id}\u0002\n\n`;
+      }
+    );
+    return { text, fences };
+  }
+
+  function restoreCitationFences(html, blocks) {
+    if (!blocks.length) {
+      return html;
+    }
+    return String(html || "").replace(/\u0002CITE(\d+)\u0002/g, (_, id) => {
+      return blocks[Number(id)] || "";
+    });
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = {
+      FILE_EXT,
+      escapeHtml,
+      isFilePath,
+      splitTrailingPunctuation,
+      splitFilePathPunctuation,
+      parseCodeFenceMeta,
+      extractCitationFences,
+      restoreCitationFences,
+    };
+  }
+
+  function fileLinkHtml(path) {
+    const full = String(path || "");
+    const safePath = escapeHtml(full);
+    const label = escapeHtml(pathBasename(full));
+    return `<a class="md-file" href="#" data-path="${safePath}" title="${safePath}">${label}</a>`;
+  }
+
+  function linkifyPlainText(raw, alreadyEscaped) {
+    const tokens = [];
+    let text = String(raw || "");
+
+    text = text.replace(/@([^\s@]+)/g, (full, path) => {
+      const id = tokens.length;
+      tokens.push(renderMentionChip(path));
+      return `\u0001T${id}\u0001`;
+    });
+
+    text = text.replace(/(https?:\/\/[^\s<>"'`]+)/g, (url) => {
+      const { href, trailing } = splitTrailingPunctuation(url);
+      if (!/^https?:\/\/\S+$/i.test(href)) {
+        return url;
+      }
+      const id = tokens.length;
+      tokens.push(
+        `<a class="md-link" href="${escapeHtml(href)}" data-href="${escapeHtml(
+          href
+        )}">${escapeHtml(href)}</a>`
+      );
+      return `\u0001T${id}\u0001${trailing}`;
+    });
+
+    text = text.replace(
+      new RegExp(
+        `(?<![\\w./-])((?:\\.?\\.?/)?(?:[\\w.\\u2026-]+/)+[\\w.\\u2026-]+(?:\\.(?:${FILE_EXT}))?|[\\w.\\u2026-]+\\.(?:${FILE_EXT}))(?![\\w./-])`,
+        "gi"
+      ),
+      (full, path) => {
+        const { href, trailing } = splitFilePathPunctuation(path);
+        if (!isFilePath(href)) {
+          return full;
+        }
+        const id = tokens.length;
+        tokens.push(fileLinkHtml(href));
+        return `\u0001T${id}\u0001${trailing}`;
+      }
+    );
+
+    const html = (alreadyEscaped ? text : escapeHtml(text)).replace(
+      /\u0001T(\d+)\u0001/g,
+      (_, id) => tokens[Number(id)] || ""
+    );
+    return html;
+  }
+
+  /**
    * Citation-fence ```start:end:path ... ``` — вытаскиваем до marked,
    * чтобы пути вроде foo.module.css и CSS с ~= не ломали разбор.
    */
@@ -16693,32 +16844,13 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function replaceCitationFences(raw, compact) {
-    const blocks = [];
-    // ```27:29:path/to/file.module.css ... ```
-    const re =
-      /(^|\n)[ \t]*(`{3,}|~{3,})[ \t]*(\d+:\d+:[^\n]+|\d+:[^\n]+)\r?\n([\s\S]*?)\r?\n?[ \t]*\2[ \t]*(?=\r?\n|$)/g;
-    const out = String(raw || "").replace(
-      re,
-      (full, lead, _fence, meta, body) => {
-        const id = blocks.length;
-        blocks.push(
-          compact
-            ? renderUserFileChip(parseCodeFenceMeta(meta.trim()))
-            : renderCodeBlockHtml(body.replace(/\r/g, ""), meta.trim())
-        );
-        return `${lead}\n\n\u0002CITE${id}\u0002\n\n`;
-      }
+    const { text, fences } = extractCitationFences(raw);
+    const blocks = fences.map((f) =>
+      compact
+        ? renderUserFileChip(parseCodeFenceMeta(f.meta))
+        : renderCodeBlockHtml(f.body, f.meta)
     );
-    return { text: out, blocks };
-  }
-
-  function restoreCitationFences(html, blocks) {
-    if (!blocks.length) {
-      return html;
-    }
-    return String(html || "").replace(/\u0002CITE(\d+)\u0002/g, (_, id) => {
-      return blocks[Number(id)] || "";
-    });
+    return { text, blocks };
   }
 
   /**
@@ -17162,7 +17294,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       groups.get(folder).forEach(({ path, action }) => {
         const tmp = document.createElement("span");
         tmp.innerHTML = planFileChipHtml(path);
-        const chip = tmp.firstChild;
+        const chip = /** @type {HTMLElement | null} */ (tmp.firstChild);
         chip.classList.add(action.cls);
         const icon = document.createElement("span");
         icon.className = "material-symbols-outlined proposed-plan-file-icon";
@@ -17358,7 +17490,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (!(card instanceof HTMLElement)) {
       return;
     }
-    const body = card.querySelector(".proposed-plan-body");
+    const body = /** @type {HTMLElement | null} */ (card.querySelector(".proposed-plan-body"));
     if (!body) {
       return;
     }
@@ -17366,7 +17498,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     body.hidden = collapsed;
     card.querySelectorAll("[data-plan-action='toggle']").forEach((toggle) => {
       toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
-      toggle.title = collapsed
+      /** @type {HTMLElement} */ (toggle).title = collapsed
         ? t("proposedPlanExpand")
         : t("proposedPlanCollapse");
     });
@@ -18345,7 +18477,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         if (editComposer) {
           applyModeAccentToElement(editComposer, editModeId);
         }
-        const input = body.querySelector(".msg-edit-input");
+        const input = /** @type {HTMLTextAreaElement | HTMLInputElement | null} */ (body.querySelector(".msg-edit-input"));
         if (input) {
           input.value = editingUserText;
         }
@@ -23871,14 +24003,11 @@ const CORPORATE_PROVIDER_PRESETS = [
    * которое могло бы разойтись с лентой после перерисовки.
    * =================================================================== */
 
-  const FEED_LONG_USER_LINES = 10;
   /** Turn map: distance between stacked ticks (px), before shrinking. */
   const FEED_TICK_STEP = 8;
   /** Below this list height (px) the turn map is not drawn (layout not ready). */
   const FEED_MAP_MIN_HEIGHT = 80;
   let feedMapRetryTimer = 0;
-  const FEED_LONG_USER_CHARS = 900;
-  const FEED_TIME_GAP_MS = 60 * 60 * 1000;
   const FEED_JUMP_DISTANCE_PX = 240;
 
   let feedOverlayEl = null;
@@ -23895,11 +24024,6 @@ const CORPORATE_PROVIDER_PRESETS = [
     return UI_LANG === "ru" ? "ru-RU" : "en-US";
   }
 
-  function feedDayStart(ts) {
-    const d = new Date(ts);
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  }
-
   function feedClock(ts) {
     try {
       return new Date(ts).toLocaleTimeString(feedLocale(), {
@@ -23909,19 +24033,6 @@ const CORPORATE_PROVIDER_PRESETS = [
     } catch {
       return "";
     }
-  }
-
-  /** "today" | "yesterday" | "other" по локальной дате. */
-  function feedDayKind(ts) {
-    const today = feedDayStart(Date.now());
-    const day = feedDayStart(ts);
-    if (day >= today) {
-      return "today";
-    }
-    if (day >= today - 86_400_000) {
-      return "yesterday";
-    }
-    return "other";
   }
 
   function feedShortDate(ts) {
@@ -23986,14 +24097,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       prevTurn = prevTurn.previousElementSibling;
     }
     const isFirstTurn = !prevTurn;
-    if (!prev && !isFirstTurn) {
-      return;
-    }
-    if (
-      prev &&
-      ts - prev < FEED_TIME_GAP_MS &&
-      feedDayStart(ts) === feedDayStart(prev)
-    ) {
+    if (!shouldInsertTimeSeparator(ts, prev, isFirstTurn)) {
       return;
     }
     const prevEl = turnEl.previousElementSibling;
@@ -24042,11 +24146,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     const lines = isPlan
       ? stripPlanImplementWrapper(raw).split("\n").length
       : raw.split("\n").length;
-    if (
-      !isPlan &&
-      lines <= FEED_LONG_USER_LINES &&
-      raw.length <= FEED_LONG_USER_CHARS
-    ) {
+    if (!shouldCollapseLongUser({ isPlan, lines, charCount: raw.length })) {
       return;
     }
     if (el.querySelector(":scope > .msg-expand")) {
@@ -24170,7 +24270,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       feedMapEl.className = "feed-turn-map";
       feedMapEl.hidden = true;
       feedMapEl.addEventListener("click", (event) => {
-        const tick = event.target.closest("[data-turn]");
+        const tick = /** @type {HTMLElement | null} */ (event.target).closest("[data-turn]");
         if (!tick) {
           return;
         }
@@ -24220,7 +24320,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       feedMapEl.addEventListener("mouseover", showTip);
       feedMapEl.addEventListener("focusin", showTip);
       feedMapEl.addEventListener("mouseout", (event) => {
-        const next = event.relatedTarget;
+        const next = /** @type {HTMLElement | null} */ (event.relatedTarget);
         if (!next || !next.closest?.(".feed-turn-tick")) {
           hideTip();
         }
@@ -24432,7 +24532,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     messagesEl.addEventListener(
       "click",
       (event) => {
-        const expand = event.target.closest?.(".msg-expand");
+        const expand = /** @type {HTMLElement | null} */ (event.target).closest?.(".msg-expand");
         if (expand && messagesEl.contains(expand)) {
           event.preventDefault();
           event.stopPropagation();

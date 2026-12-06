@@ -11,14 +11,11 @@
    * которое могло бы разойтись с лентой после перерисовки.
    * =================================================================== */
 
-  const FEED_LONG_USER_LINES = 10;
   /** Turn map: distance between stacked ticks (px), before shrinking. */
   const FEED_TICK_STEP = 8;
   /** Below this list height (px) the turn map is not drawn (layout not ready). */
   const FEED_MAP_MIN_HEIGHT = 80;
   let feedMapRetryTimer = 0;
-  const FEED_LONG_USER_CHARS = 900;
-  const FEED_TIME_GAP_MS = 60 * 60 * 1000;
   const FEED_JUMP_DISTANCE_PX = 240;
 
   let feedOverlayEl = null;
@@ -35,11 +32,6 @@
     return UI_LANG === "ru" ? "ru-RU" : "en-US";
   }
 
-  function feedDayStart(ts) {
-    const d = new Date(ts);
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  }
-
   function feedClock(ts) {
     try {
       return new Date(ts).toLocaleTimeString(feedLocale(), {
@@ -49,19 +41,6 @@
     } catch {
       return "";
     }
-  }
-
-  /** "today" | "yesterday" | "other" по локальной дате. */
-  function feedDayKind(ts) {
-    const today = feedDayStart(Date.now());
-    const day = feedDayStart(ts);
-    if (day >= today) {
-      return "today";
-    }
-    if (day >= today - 86_400_000) {
-      return "yesterday";
-    }
-    return "other";
   }
 
   function feedShortDate(ts) {
@@ -126,14 +105,7 @@
       prevTurn = prevTurn.previousElementSibling;
     }
     const isFirstTurn = !prevTurn;
-    if (!prev && !isFirstTurn) {
-      return;
-    }
-    if (
-      prev &&
-      ts - prev < FEED_TIME_GAP_MS &&
-      feedDayStart(ts) === feedDayStart(prev)
-    ) {
+    if (!shouldInsertTimeSeparator(ts, prev, isFirstTurn)) {
       return;
     }
     const prevEl = turnEl.previousElementSibling;
@@ -182,11 +154,7 @@
     const lines = isPlan
       ? stripPlanImplementWrapper(raw).split("\n").length
       : raw.split("\n").length;
-    if (
-      !isPlan &&
-      lines <= FEED_LONG_USER_LINES &&
-      raw.length <= FEED_LONG_USER_CHARS
-    ) {
+    if (!shouldCollapseLongUser({ isPlan, lines, charCount: raw.length })) {
       return;
     }
     if (el.querySelector(":scope > .msg-expand")) {
@@ -310,7 +278,7 @@
       feedMapEl.className = "feed-turn-map";
       feedMapEl.hidden = true;
       feedMapEl.addEventListener("click", (event) => {
-        const tick = event.target.closest("[data-turn]");
+        const tick = /** @type {HTMLElement | null} */ (event.target).closest("[data-turn]");
         if (!tick) {
           return;
         }
@@ -360,7 +328,7 @@
       feedMapEl.addEventListener("mouseover", showTip);
       feedMapEl.addEventListener("focusin", showTip);
       feedMapEl.addEventListener("mouseout", (event) => {
-        const next = event.relatedTarget;
+        const next = /** @type {HTMLElement | null} */ (event.relatedTarget);
         if (!next || !next.closest?.(".feed-turn-tick")) {
           hideTip();
         }
@@ -572,7 +540,7 @@
     messagesEl.addEventListener(
       "click",
       (event) => {
-        const expand = event.target.closest?.(".msg-expand");
+        const expand = /** @type {HTMLElement | null} */ (event.target).closest?.(".msg-expand");
         if (expand && messagesEl.contains(expand)) {
           event.preventDefault();
           event.stopPropagation();

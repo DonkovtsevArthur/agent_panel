@@ -11,7 +11,9 @@
 // Run manually after editing files under media/src/panel/:
 //   node scripts/build-panel.js
 //
-// Not wired into `npm run compile` — rebuild explicitly when you change a module.
+// `npm run compile` and `npm run lint:media` both build the panel first.
+// The esbuild switch is phase 4 of docs/ui-ts-module-plan.md; until then this
+// concatenating path is the shipping one.
 
 const fs = require("fs");
 const path = require("path");
@@ -41,6 +43,9 @@ const MODULES = [
   "13-settings-persist-modes.js",
   "14-agents-archive.js",
   "15-plan-build-scm.js",
+  // Pure helpers — also require()-able by tests/*.test.js (phase 2).
+  "lib/feed-time.js",
+  "lib/markdown-prep.js",
   "16-render-utils.js",
   "17-message-render.js",
   "18-pickers-and-send.js",
@@ -49,6 +54,43 @@ const MODULES = [
   "21-feed-ux.js",
   "22-context-popover.js",
 ];
+
+/**
+ * ES-module syntax shim (docs/ui-ts-module-plan.md, phase 3).
+ *
+ * Modules are being migrated to real ES modules one at a time. Until the whole
+ * panel is converted and the build switches to esbuild (phase 4), this
+ * concatenating build strips the module syntax: inside the shared IIFE the
+ * names are already in scope, so an import/export there would be a no-op — and
+ * `import` is not even legal outside a module.
+ *
+ * Modules that have not been converted yet contain no such syntax, so their
+ * bytes reach the bundle exactly as before: the migration stays invisible in
+ * the output until phase 4.
+ *
+ * Returns the stripped text plus `lineMap`, where `lineMap[i]` is the 1-based
+ * line the i-th emitted line had in the source module — scripts/typecheck-panel.js
+ * needs it to report diagnostics against the file the developer edits.
+ */
+function stripModuleSyntax(source) {
+  const out = [];
+  const lineMap = [];
+  const lines = source.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*import\s/.test(line)) continue;
+    if (/^\s*import["']/.test(line)) continue;
+    if (/^\s*export\s*\{[^}]*\}\s*;?\s*$/.test(line)) continue;
+    out.push(
+      line.replace(
+        /^(\s*)export\s+(?=(?:async\s+)?(?:function|class|const|let|var)\b)/,
+        "$1"
+      )
+    );
+    lineMap.push(i + 1);
+  }
+  return { text: out.join("\n"), lineMap };
+}
 
 function build() {
   const parts = [];
@@ -61,7 +103,7 @@ function build() {
     // boundaries are meaningful (they reproduce the original file's
     // spacing); trimming them here previously dropped 10 separator blank
     // lines across the file.
-    parts.push(fs.readFileSync(filePath, "utf8"));
+    parts.push(stripModuleSyntax(fs.readFileSync(filePath, "utf8")).text);
   }
   const body = parts.join("");
   const out = body.endsWith("\n") ? `${body}})();\n` : `${body}\n})();\n`;
@@ -72,7 +114,7 @@ function build() {
 // Exported for scripts/typecheck-panel.js, which rebuilds the bundle and maps
 // type-check diagnostics back to the module they came from. The build output
 // itself is unchanged by this.
-module.exports = { MODULES, SRC_DIR, OUT_FILE, build };
+module.exports = { MODULES, SRC_DIR, OUT_FILE, build, stripModuleSyntax };
 
 if (require.main === module) {
   build();

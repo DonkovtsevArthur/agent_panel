@@ -6,12 +6,11 @@
 #
 # Format: file(line,col): TSnnnn  — deliberately message-free, so a TypeScript
 # upgrade that rewords an error cannot break the gate.
-media/src/panel/01-bootstrap-i18n.js(9,5): TS2304
 media/src/panel/02-dom-refs.js(177,28): TS2339
 media/src/panel/02-dom-refs.js(178,26): TS2339
 media/src/panel/02-dom-refs.js(245,46): TS2339
 media/src/panel/02-dom-refs.js(291,46): TS2339
-media/src/panel/03-notifications.js(3,60): TS2551
+media/src/panel/03-notifications.js(7,60): TS2551
 media/src/panel/04-i18n-apply.js(102,9): TS1345
 media/src/panel/04-i18n-apply.js(113,29): TS1345
 media/src/panel/04-i18n-apply.js(122,14): TS2339
@@ -43,13 +42,6 @@ media/src/panel/06-jetbrains-polyfills.js(933,40): TS2339
 media/src/panel/06-jetbrains-polyfills.js(934,28): TS2339
 media/src/panel/07-composer-dom.js(704,24): TS2339
 media/src/panel/07-composer-dom.js(84,15): TS2339
-media/src/panel/08-scroll-and-turns.js(1083,12): TS2339
-media/src/panel/08-scroll-and-turns.js(1097,15): TS2339
-media/src/panel/08-scroll-and-turns.js(1148,27): TS2339
-media/src/panel/08-scroll-and-turns.js(1388,31): TS2339
-media/src/panel/08-scroll-and-turns.js(1517,11): TS2339
-media/src/panel/08-scroll-and-turns.js(806,15): TS2339
-media/src/panel/08-scroll-and-turns.js(819,14): TS2339
 media/src/panel/09-timeline-tools.js(1340,10): TS2339
 media/src/panel/09-timeline-tools.js(1341,10): TS2339
 media/src/panel/09-timeline-tools.js(1375,10): TS2339
@@ -257,25 +249,6 @@ media/src/panel/14-agents-archive.js(558,23): TS2339
 media/src/panel/15-plan-build-scm.js(262,35): TS2339
 media/src/panel/15-plan-build-scm.js(276,12): TS2339
 media/src/panel/15-plan-build-scm.js(281,36): TS2339
-media/src/panel/16-render-utils.js(675,14): TS2339
-media/src/panel/16-render-utils.js(875,10): TS2339
-media/src/panel/16-render-utils.js(878,14): TS2339
-media/src/panel/16-render-utils.js(903,16): TS2304
-media/src/panel/16-render-utils.js(907,26): TS2304
-media/src/panel/16-render-utils.js(907,57): TS2304
-media/src/panel/16-render-utils.js(907,9): TS2304
-media/src/panel/16-render-utils.js(908,14): TS2304
-media/src/panel/16-render-utils.js(910,26): TS2304
-media/src/panel/16-render-utils.js(910,9): TS2304
-media/src/panel/16-render-utils.js(912,16): TS2304
-media/src/panel/16-render-utils.js(912,39): TS2304
-media/src/panel/16-render-utils.js(913,22): TS2304
-media/src/panel/16-render-utils.js(913,51): TS2304
-media/src/panel/16-render-utils.js(914,19): TS2304
-media/src/panel/16-render-utils.js(914,38): TS2304
-media/src/panel/16-render-utils.js(915,14): TS2304
-media/src/panel/16-render-utils.js(915,28): TS2304
-media/src/panel/17-message-render.js(257,17): TS2339
 media/src/panel/18-pickers-and-send.js(1027,31): TS2345
 media/src/panel/18-pickers-and-send.js(1552,39): TS2339
 media/src/panel/18-pickers-and-send.js(1563,33): TS2339
@@ -289,10 +262,8 @@ media/src/panel/18-pickers-and-send.js(1755,42): TS2339
 media/src/panel/18-pickers-and-send.js(1762,40): TS2339
 media/src/panel/18-pickers-and-send.js(1771,32): TS2339
 media/src/panel/18-pickers-and-send.js(1782,32): TS2339
-media/src/panel/18-pickers-and-send.js(1823,5): TS2322
 media/src/panel/18-pickers-and-send.js(27,16): TS2339
 media/src/panel/18-pickers-and-send.js(579,36): TS2339
-media/src/panel/18-pickers-and-send.js(689,5): TS2322
 media/src/panel/18-pickers-and-send.js(711,18): TS2339
 media/src/panel/18-pickers-and-send.js(713,23): TS2339
 media/src/panel/18-pickers-and-send.js(716,19): TS2339
@@ -300,7 +271,6 @@ media/src/panel/18-pickers-and-send.js(719,21): TS2339
 media/src/panel/18-pickers-and-send.js(724,19): TS2339
 media/src/panel/18-pickers-and-send.js(730,17): TS2339
 media/src/panel/18-pickers-and-send.js(739,15): TS2339
-media/src/panel/18-pickers-and-send.js(814,5): TS2322
 media/src/panel/18-pickers-and-send.js(851,14): TS2339
 media/src/panel/18-pickers-and-send.js(932,43): TS2339
 media/src/panel/18-pickers-and-send.js(943,45): TS2339
@@ -386,9 +356,3 @@ media/src/panel/19-clipboard-bindings.js(928,36): TS2339
 media/src/panel/19-clipboard-bindings.js(936,38): TS2339
 media/src/panel/19-clipboard-bindings.js(982,56): TS2339
 media/src/panel/19-clipboard-bindings.js(994,25): TS2339
-media/src/panel/21-feed-ux.js(313,35): TS2339
-media/src/panel/21-feed-ux.js(364,28): TS2339
-media/src/panel/21-feed-ux.js(461,7): TS2322
-media/src/panel/21-feed-ux.js(575,37): TS2339
-media/src/panel/22-context-popover.js(370,5): TS2322
-media/src/panel/22-context-popover.js(386,5): TS2322

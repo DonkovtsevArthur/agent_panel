@@ -22,7 +22,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 
-const { MODULES, SRC_DIR, OUT_FILE, build } = require("./build-panel");
+const { MODULES, SRC_DIR, OUT_FILE, build, stripModuleSyntax } = require("./build-panel");
 
 const ROOT = path.join(__dirname, "..");
 const TSCONFIG = path.join(ROOT, "media", "tsconfig.json");
@@ -37,9 +37,9 @@ function buildLineMap() {
   const map = [];
   let offset = 0;
   for (const name of MODULES) {
-    const source = fs.readFileSync(path.join(SRC_DIR, name), "utf8");
-    map.push({ name, startOffset: offset, source });
-    offset += source.length;
+    const stripped = stripModuleSyntax(fs.readFileSync(path.join(SRC_DIR, name), "utf8"));
+    map.push({ name, startOffset: offset, source: stripped.text, lineMap: stripped.lineMap });
+    offset += stripped.text.length;
   }
   return map;
 }
@@ -69,8 +69,11 @@ function locate(lineMap, bundle, line) {
     return { file: "media/panel.js", line };
   }
   const relPath = `media/src/panel/${found.name}`;
-  const lineInModule = bundle.slice(found.startOffset, offset).split("\n").length;
-  return { file: relPath, line: lineInModule };
+  const strippedLine = bundle.slice(found.startOffset, offset).split("\n").length;
+  // The module-syntax shim may have dropped lines, so the emitted line number
+  // is not necessarily the line in the file the developer edits.
+  const sourceLine = (found.lineMap && found.lineMap[strippedLine - 1]) || strippedLine;
+  return { file: relPath, line: sourceLine };
 }
 
 /** The source line an entry points at, trimmed — for human-readable output. */
