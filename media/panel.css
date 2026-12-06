@@ -133,6 +133,15 @@ body {
   --chat-max-width: 760px;
 }
 
+/*
+ * Fullscreen editor tab (host sends `fullscreenState`): more horizontal room
+ * than the sidebar, so widen the reading column. Inert on JetBrains, which
+ * never sends the message.
+ */
+body.harbor-fullscreen {
+  --chat-max-width: 1080px;
+}
+
 #messages {
   flex: 1;
   overflow-y: auto;

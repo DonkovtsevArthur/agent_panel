@@ -67,7 +67,7 @@ export interface FigmaSelectionPayload {
 }
 
 export type ChatSearchScope = "all" | "current";
-export type ChatSearchRole = "any" | "user" | "assistant";
+export type ChatSearchRole = "all" | "user" | "assistant";
 export type ChatSearchDate = "any" | "today" | "week" | "month";
 
 export interface IncomingAttachment {
@@ -110,6 +110,10 @@ export type WebviewToHost =
       reasoningEffort?: string;
       attachments?: IncomingAttachment[];
       hideUser?: boolean;
+      /** Queued send from the webview — echoed back as `sendAccepted`. */
+      clientSendId?: string;
+      /** True when the turn runs in TDD mode. */
+      tddMode?: boolean;
     }
   | { type: "regenerate"; agentMode?: string; reasoningEffort?: string }
   | {
@@ -147,12 +151,14 @@ export type WebviewToHost =
       reasoningEffort: string;
       chatId?: string;
     }
-  | { type: "openFile"; path: string }
+  | { type: "openFile"; path: string; line?: number }
   | { type: "openFileDiff"; path: string }
   | {
       type: "openPlanMarkdown";
       text: string;
       reveal?: "editor" | "preview";
+      /** Card «Edit»: reveal the existing Plan.md as is (keep user edits). */
+      keepExisting?: boolean;
     }
   | {
       type: "requestLivePlanForBuild";
@@ -238,65 +244,321 @@ export type WebviewToHost =
       apiKey?: string;
       rejectUnauthorized?: boolean;
       caBundlePath?: string;
-    };
+    }
+  // --- agent / session lifecycle (VS Code panel) ---
+  | { type: "duplicateAgent"; agentId: string }
+  | { type: "pinAgent"; agentId: string; pinned: boolean }
+  // --- checkpoints ---
+  | {
+      type: "compareCheckpoint";
+      chatId?: string;
+      checkpointRunCount?: number;
+    }
+  | {
+      type: "restoreCheckpoint";
+      chatId?: string;
+      checkpointRunCount?: number;
+    }
+  // --- composer / send pipeline ---
+  | { type: "requestClipboardImage" }
+  | { type: "requestLivePlanStatus" }
+  | {
+      type: "tddChanged";
+      tddMode: boolean;
+      chatId?: string;
+    }
+  /** Debug echo of the ghost-text suggestion state; consumed by the host log. */
+  | { type: "promptSuggestionDebug"; text: string }
+  // --- IDE bridge (JetBrains JCEF) ---
+  /** CSS cursor the webview settled on; lets JCEF chrome follow pointer intent. */
+  | { type: "jcefChrome"; cursor: string }
+  /** Webview layout changed in a way JCEF must repaint around. */
+  | { type: "uiRepaint" }
+  /** Corporate gateway (Gennadiy) sign-in requested from Settings. */
+  | { type: "gennadiyLogin" }
+  // --- VS Code host surface ---
+  /** Re-read the user slash-command directory (.harbor/commands). */
+  | { type: "slashCommandsRefresh" }
+  /** Toggle the fullscreen editor chat tab. */
+  | { type: "toggleFullscreen" }
+  /** The user answered a tool-approval prompt. */
+  | { type: "toolApprovalResult"; requestId: string; approved: boolean };
 
-/** IDE host → webview (subset of types used for JetBrains MVP + VS Code). */
+// ---------------------------------------------------------------------------
+// Host -> webview payload shapes.
+//
+// Derived from how the host builds each message (src/agentPanelProvider.ts,
+// src/headlessPanelHost.ts) and which properties the webview reads
+// (media/src/panel/20-message-router.js). A variant stays closed unless the
+// host really spreads an open object into it (`init`, `step`, `idle`, ...) —
+// those keep an index signature so the union stays assignable.
+// ---------------------------------------------------------------------------
+
+/** One chat message row as painted by the webview. */
+export interface UiMessageLike {
+  role: string;
+  text?: string;
+  ts?: string | number;
+  model?: string;
+  detail?: unknown;
+  reasoning?: unknown;
+  attachments?: unknown;
+  step?: unknown;
+}
+
+/** One model row in the composer's model picker. */
+export interface UiModelLike {
+  id: string;
+  label?: string;
+  provider?: string;
+  providerId?: string;
+  disabled?: boolean;
+}
+
+/** One agent row in the agents rail / archive list. */
+export interface UiAgentLike {
+  id: string;
+  name?: string;
+  active?: boolean;
+  pinned?: boolean;
+  archived?: boolean;
+  preview?: string;
+  time?: string;
+}
+
+/** The sticky status line snapshot carried on `init` / `showChat`. */
+export interface UiStatusLike {
+  text?: string;
+  hidden?: boolean;
+  phase?: string;
+  modelLabel?: string;
+}
+
+/**
+ * The large state snapshot the webview gets on `init` and `showChat`. Both
+ * messages are built from the same fields, so they share this shape.
+ */
+export interface ChatSurfaceState {
+  models?: UiModelLike[];
+  selectedModel?: string;
+  selectedMode?: string;
+  selectedTddMode?: boolean;
+  selectedReasoningEffort?: string;
+  uiMessages?: UiMessageLike[];
+  busy?: boolean;
+  runStartedAt?: number;
+  canRegenerate?: boolean;
+  screen?: string;
+  agentId?: string;
+  agentName?: string;
+  chatId?: string;
+  chatTitle?: string;
+  contextUsed?: number;
+  contextMax?: number;
+  contextBreakdown?: unknown;
+  fontSize?: number;
+  scrollTop?: number;
+  highlightMessageIndex?: number;
+  branches?: unknown[];
+  status?: UiStatusLike | null;
+  totalInputTokens?: number;
+  totalOutputTokens?: number;
+  totalCacheReadTokens?: number;
+  totalCacheWriteTokens?: number;
+  lastPromptTokens?: number;
+  lastCacheReadTokens?: number;
+}
+
+/** IDE host -> webview. */
 export type HostToWebview =
-  | { type: "init"; [key: string]: unknown }
-  | { type: "showChat"; [key: string]: unknown }
-  | { type: "showAgents"; [key: string]: unknown }
-  | { type: "showArchive"; [key: string]: unknown }
-  | { type: "showSettings"; [key: string]: unknown }
+  | ({ type: "init" } & ChatSurfaceState & { [key: string]: unknown })
+  | ({ type: "showChat" } & ChatSurfaceState & { [key: string]: unknown })
+  | { type: "showAgents"; busy?: boolean; runStartedAt?: number }
+  | { type: "showArchive"; busy?: boolean; runStartedAt?: number }
+  | {
+      type: "showSettings";
+      openMcp?: boolean;
+      settingsCategory?: string;
+      busy?: boolean;
+      runStartedAt?: number;
+    }
   | { type: "uiFontSize"; fontSize: number }
-  | { type: "agentsList"; [key: string]: unknown }
-  | { type: "archiveList"; [key: string]: unknown }
-  | { type: "append"; role: string; text: string; chatId?: string }
+  | {
+      type: "agentsList";
+      agents: UiAgentLike[];
+      archivedCount: number;
+      activeAgentId?: string;
+      screen?: string;
+    }
+  | {
+      type: "archiveList";
+      agents: UiAgentLike[];
+      screen?: string;
+    }
+  | {
+      type: "append";
+      role: string;
+      text: string;
+      chatId?: string;
+      attachments?: unknown;
+      detail?: unknown;
+      reasoning?: unknown;
+      step?: unknown;
+    }
   | { type: "assistantDelta"; text: string; chatId?: string }
-  | { type: "assistantDone"; [key: string]: unknown }
+  | {
+      type: "assistantDone";
+      text?: string;
+      ts?: string | number;
+      chatId?: string;
+      model?: string;
+      modelLabel?: string;
+      reasoning?: unknown;
+      [key: string]: unknown;
+    }
   | { type: "assistantStreamClear"; chatId?: string }
   | { type: "reasoning"; text: string; chatId?: string }
-  | { type: "status"; [key: string]: unknown }
-  | { type: "idle"; chatId?: string }
-  | { type: "stopped"; [key: string]: unknown }
-  | { type: "review"; [key: string]: unknown }
-  | { type: "runFailed"; [key: string]: unknown }
-  | { type: "runFinished"; [key: string]: unknown }
+  // --- core turn-event forwarding (VS Code `handleCoreEvent`) ---
+  // Same payloads as `step` / `assistantDelta` / `reasoning`; the panel routes
+  // them into the same handlers, so a turn may arrive over either path.
+  | {
+      type: "turnStep";
+      stepId?: string;
+      chatId?: string;
+      durationMs?: number;
+      runDurationMs?: number;
+      runOutputTokens?: number;
+      ttftMs?: number;
+      [key: string]: unknown;
+    }
+  | {
+      type: "turnDelta";
+      text: string;
+      chatId?: string;
+      reasoning?: unknown;
+      final?: boolean;
+    }
+  | { type: "turnReasoning"; text: string; chatId?: string }
+  /** Fullscreen editor tab opened/closed — the panel widens its reading column. */
+  | { type: "fullscreenState"; enabled: boolean }
+  | {
+      type: "status";
+      text?: string;
+      chatId?: string;
+      hidden?: boolean;
+      phase?: string;
+      modelLabel?: string;
+    }
+  | { type: "idle"; chatId?: string; [key: string]: unknown }
+  | { type: "stopped"; chatId?: string }
+  | {
+      type: "review";
+      files?: unknown[];
+      showScm?: boolean;
+      [key: string]: unknown;
+    }
+  | {
+      type: "runFailed";
+      text?: string;
+      chatId?: string;
+      detail?: unknown;
+    }
+  | { type: "runFinished"; outcome: string; chatId?: string }
   | {
       type: "runDuration";
       runDurationMs: number;
-      /** Time-to-first-token (ms), when known. */
       ttftMs?: number;
-      /** Output tokens of the turn (sum of per-call completion tokens). */
       runOutputTokens?: number;
       chatId?: string;
     }
-  | { type: "step"; [key: string]: unknown }
-  | { type: "contextUsage"; [key: string]: unknown }
-  | { type: "modelsUpdated"; [key: string]: unknown }
-  | { type: "modesUpdated"; [key: string]: unknown }
-  | { type: "mcpServers"; [key: string]: unknown }
+  | {
+      type: "step";
+      stepId?: string;
+      chatId?: string;
+      durationMs?: number;
+      runDurationMs?: number;
+      runOutputTokens?: number;
+      ttftMs?: number;
+      [key: string]: unknown;
+    }
+  | {
+      type: "contextUsage";
+      used?: number;
+      max?: number;
+      totalInputTokens?: number;
+      totalOutputTokens?: number;
+      totalCacheReadTokens?: number;
+      totalCacheWriteTokens?: number;
+      promptTokens?: number;
+      cacheReadTokens?: number;
+      breakdown?: unknown;
+      [key: string]: unknown;
+    }
+  | {
+      type: "modelsUpdated";
+      models: UiModelLike[];
+      selectedModel?: string;
+      selectedReasoningEffort?: string;
+    }
+  | { type: "modesUpdated"; modes: unknown }
+  | { type: "mcpServers"; servers: unknown[] }
   | { type: "mcpNotice"; text: string }
-  | { type: "skillsList"; [key: string]: unknown }
-  | { type: "pluginsList"; [key: string]: unknown }
-  | { type: "figmaStatus"; [key: string]: unknown }
-  | { type: "figmaNeedsConnect"; [key: string]: unknown }
-  | { type: "attachmentsAdded"; [key: string]: unknown }
-  | { type: "fileSearchResults"; [key: string]: unknown }
-  | { type: "chatSearchResults"; [key: string]: unknown }
-  | { type: "providerConnStatus"; [key: string]: unknown }
-  | { type: "providerModelsListed"; [key: string]: unknown }
+  | {
+      type: "skillsList";
+      skills?: unknown[];
+      directories?: unknown[];
+      enabled?: boolean;
+      [key: string]: unknown;
+    }
+  | {
+      type: "pluginsList";
+      plugins?: unknown[];
+      stateFile?: string;
+      [key: string]: unknown;
+    }
+  | { type: "figmaStatus"; status: unknown }
+  | { type: "figmaNeedsConnect"; chatId?: string }
+  | { type: "attachmentsAdded"; attachments: unknown[] }
+  | { type: "fileSearchResults"; requestId: string; files: unknown[] }
+  | {
+      type: "chatSearchResults";
+      requestId: string;
+      hits: unknown[];
+    }
+  | { type: "providerConnStatus"; status: unknown }
+  | {
+      type: "providerModelsListed";
+      requestId: string;
+      providerId: string;
+      models: unknown[];
+      error?: string;
+    }
   | { type: "copied" }
   | { type: "clipboardText"; requestId: string; text: string }
   | { type: "openChatSearch" }
-  | { type: "messagesReplaced"; [key: string]: unknown }
-  | { type: "regenerateState"; [key: string]: unknown }
-  | { type: "scmButtons"; [key: string]: unknown }
-  | { type: "agentRenamed"; [key: string]: unknown }
+  | {
+      type: "messagesReplaced";
+      uiMessages: UiMessageLike[];
+      selectedModel?: string;
+      canRegenerate?: boolean;
+    }
+  | {
+      type: "regenerateState";
+      canRegenerate: boolean;
+      selectedModel?: string;
+    }
+  | { type: "scmButtons"; reviews: unknown[]; chatId?: string }
+  | {
+      type: "agentRenamed";
+      agentId: string;
+      name: string;
+      branches?: unknown[];
+    }
   | { type: "promptSuggestion"; chatId: string; text: string }
-  | { type: "livePlanForBuild"; [key: string]: unknown }
+  | { type: "livePlanForBuild"; requestId: string; text: string }
   | { type: "insertComposerText"; text: string }
-  | { type: "insertComposerSelection"; [key: string]: unknown }
-  | { type: "insertComposerMentions"; [key: string]: unknown }
+  | { type: "insertComposerSelection"; selection: unknown }
+  | { type: "insertComposerMentions"; paths: string[] }
   | {
       type: "figmaSelectionChanged";
       selection: FigmaSelectionPayload;
@@ -315,7 +577,38 @@ export type HostToWebview =
       value: unknown;
       requestId: string;
     }
-  | { type: "figmaClientStorageSaved"; key: string; requestId?: string };
+  | { type: "figmaClientStorageSaved"; key: string; requestId?: string }
+  // --- attachments / clipboard round-trips ---
+  /** The host found no readable URIs for a drop; the panel falls back to its own File objects. */
+  | { type: "attachUrisEmpty"; dropId?: string }
+  /** Reply to `requestClipboardImage`; `found: false` triggers the paste fallback. */
+  | { type: "clipboardImageResult"; requestId?: string; found?: boolean }
+  // --- settings / commands ---
+  | { type: "settings"; settings: Record<string, unknown> }
+  | {
+      type: "slashCommandsList";
+      commands: Array<{
+        name: string;
+        description?: string;
+        source?: string;
+        [key: string]: unknown;
+      }>;
+    }
+  // --- composer / send pipeline ---
+  /** The IDE intercepted Ctrl/Cmd+C — the webview copies its own selection. */
+  | { type: "copySelection" }
+  | { type: "livePlanStatus"; text?: string }
+  /** The host accepted a queued send; lets the panel drop its pending placeholder. */
+  | { type: "sendAccepted"; chatId?: string; clientSendId: string }
+  /**
+   * SCM discard confirmed — commit/discard actions stay disabled until the run
+   * posts `idle`. Mirrors the SCM strip's busy state on the host.
+   */
+  | { type: "discardStarted"; chatId?: string }
+  /** SCM discard aborted (no chat, a run is active, or the user kept changes). */
+  | { type: "discardCancelled"; chatId?: string }
+  /** Chat history wiped; the panel must reset feed + composer state. */
+  | { type: "cleared"; chatId?: string };
 
 /** JSON-RPC methods: JetBrains Kotlin ↔ Node sidecar. */
 export type SidecarMethod =

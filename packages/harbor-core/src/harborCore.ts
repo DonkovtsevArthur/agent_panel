@@ -196,7 +196,12 @@ export class HarborCore {
         return { ok: true };
       }
       case "figmaRefreshStatus":
-        this.postToWebview({ type: "figmaStatus", connected: false });
+        this.postToWebview({
+          type: "figmaStatus",
+          // Shape is FigmaStatusPayload (state/enabled) — `connected` was never
+          // read by the panel, which fell back to its default status instead.
+          status: { state: "disconnected", enabled: true },
+        });
         return { ok: true };
       case "mcpRefreshList":
         this.postToWebview({ type: "mcpServers", servers: [] });
@@ -227,7 +232,9 @@ export class HarborCore {
       this.emit("turn.failed", { error: err });
       this.postToWebview({
         type: "runFailed",
-        message: err,
+        // The panel reads `msg.text` — `message` was dropped on the floor, so
+        // JetBrains never showed the failure reason.
+        text: String(err),
       });
       this.emit("turn.idle", { reason: "failed" });
       return { ok: false, error: err };
@@ -243,7 +250,7 @@ export class HarborCore {
         this.emit("turn.failed", { error: result.error });
         this.postToWebview({
           type: "runFailed",
-          message: result.error,
+          text: result.error,
         });
       }
       this.emit("turn.idle", { reason: result.ok ? "done" : "failed" });
@@ -252,7 +259,7 @@ export class HarborCore {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.emit("turn.failed", { error: message });
-      this.postToWebview({ type: "runFailed", message });
+      this.postToWebview({ type: "runFailed", text: message });
       this.emit("turn.idle", { reason: "failed" });
       return { ok: false, error: message };
     } finally {

@@ -1,0 +1,54 @@
+{
+  // Type-check for the webview panel (media/panel.js and its types).
+  //
+  // The panel is shipped as a plain text concatenation of the IIFE fragments in
+  // media/src/panel/*.js (scripts/build-panel.js). A fragment cannot be parsed
+  // on its own — 01-bootstrap-i18n.js opens the `(function () {` that the build
+  // script closes — so the unit of type-checking is the built bundle, and
+  // scripts/typecheck-panel.js maps every diagnostic back to the module and
+  // line it came from (the build concatenates verbatim, so the mapping is
+  // exact and verified at runtime).
+  //
+  // This config NEVER emits: there is no TS build step in the shipping path.
+  // Its only job is to catch type errors — above all a host <-> panel protocol
+  // desync — before the bundle is rebuilt and shipped.
+  //
+  //   npm run lint:media          -- gate: build + type-check vs. baseline
+  //   npm run lint:media:update   -- regenerate scripts/panel-type-baseline.txt
+  //
+  // Strictness is introduced gradually (docs/ui-ts-module-plan.md, phase 0):
+  // only the checks listed below are on, and known errors are held in the
+  // baseline instead of being fixed all at once. A newly enabled flag lands
+  // together with its baseline cleanup.
+  //
+  // JSDoc types use the `@panel/*` alias (never a relative import) so the same
+  // annotation resolves both from a source module and from the bundle.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+
+    "target": "ES2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+
+    "baseUrl": ".",
+    "paths": {
+      "@panel/*": ["src/panel/*"]
+    },
+
+    // Gradual strictness — deliberately off for now:
+    "strict": false,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true
+  },
+  "include": ["panel.js", "src/panel/types/**/*.ts"]
+}

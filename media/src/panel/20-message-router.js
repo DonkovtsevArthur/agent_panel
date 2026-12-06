@@ -21,6 +21,7 @@
   }
 
   window.addEventListener("message", (event) => {
+    /** @type {import("@panel/types/protocol").PanelHostMessage} */
     const msg = event.data;
     switch (msg.type) {
       case "init":
@@ -188,6 +189,14 @@
         if (UI_SURFACE === "settings" && settingsScreen && settingsScreen.hidden) {
           showScreen("settings");
         }
+        break;
+      case "fullscreenState":
+        // Fullscreen editor tab: give the reading column more room than the
+        // sidebar allows (media/panel.css → body.harbor-fullscreen).
+        document.body.classList.toggle(
+          "harbor-fullscreen",
+          Boolean(msg.enabled)
+        );
         break;
       case "uiFontSize":
         applyUiFontSize(msg.fontSize);
@@ -521,6 +530,7 @@
         sendImplementPlanWithText(text);
         break;
       }
+      case "turnStep":
       case "step":
         upsertAgentStep(msg);
         // Late host stamp of the full run duration — keep the cached copy in
@@ -589,6 +599,7 @@
       case "scmButtons":
         applyScmButtons(msg.reviews || []);
         break;
+      case "turnDelta":
       case "assistantDelta":
         if (msg.chatId && activeChatId && msg.chatId !== activeChatId) {
           break;
@@ -796,6 +807,7 @@
         }
         break;
       }
+      case "turnReasoning":
       case "reasoning":
         // Live Thinking comes from step events. Late/duplicate reasoning
         // messages must not open a second card after seal.
@@ -856,6 +868,7 @@
             )
           ) {
             const failedGroup = [...messagesEl.querySelectorAll(".tool-group")].find(
+              /** @param {HTMLElement} g */
               (g) => g.dataset.failed === "1" || timelineLooksLikeTransportFailure(g)
             );
             if (failedGroup) {
@@ -886,6 +899,14 @@
           setIdleAndDrain();
         }
         break;
+      case "discardStarted":
+        // SCM discard runs on the host — hold the busy state so the SCM strip's
+        // commit/discard actions stay disabled until the run posts `idle`.
+        setBusy(true);
+        break;
+      case "discardCancelled":
+        setBusy(false);
+        break;
       case "cleared":
         messagesEl.innerHTML = "";
         uiMessagesCache = [];
@@ -910,6 +931,15 @@
         clearMessageQueue(activeChatId || msg.chatId);
         setBusy(false);
         break;
+      default: {
+        // Exhaustiveness guard (docs/ui-ts-module-plan.md, phase 1): a message
+        // added to HostToWebview without a `case` above fails to compile here.
+        // At runtime an unknown message from a newer host is ignored.
+        /** @type {never} */
+        const _unhandled = msg;
+        void _unhandled;
+        break;
+      }
     }
   });
 

@@ -1519,7 +1519,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   },
 ];
   const messagesEl = document.getElementById("messages");
-  const promptEl = document.getElementById("prompt");
+  const promptEl = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("prompt"));
   const sendBtn = document.getElementById("sendBtn");
   const composerPlusEl = document.getElementById("composerPlus");
   const composerPlusBtn = document.getElementById("composerPlusBtn");
@@ -1660,7 +1660,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   const providerConnStatusEl = document.getElementById("providerConnStatus");
   const openChatSearchBtn = document.getElementById("openChatSearchBtn");
   const chatSearchPanel = document.getElementById("chatSearchPanel");
-  const chatSearchInput = document.getElementById("chatSearchInput");
+  const chatSearchInput = /** @type {HTMLInputElement | null} */ (document.getElementById("chatSearchInput"));
   const closeChatSearchBtn = document.getElementById("closeChatSearchBtn");
   const chatSearchResults = document.getElementById("chatSearchResults");
   const contextRingEl = document.getElementById("contextRing");
@@ -22926,6 +22926,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   window.addEventListener("message", (event) => {
+    /** @type {import("@panel/types/protocol").PanelHostMessage} */
     const msg = event.data;
     switch (msg.type) {
       case "init":
@@ -23093,6 +23094,14 @@ const CORPORATE_PROVIDER_PRESETS = [
         if (UI_SURFACE === "settings" && settingsScreen && settingsScreen.hidden) {
           showScreen("settings");
         }
+        break;
+      case "fullscreenState":
+        // Fullscreen editor tab: give the reading column more room than the
+        // sidebar allows (media/panel.css → body.harbor-fullscreen).
+        document.body.classList.toggle(
+          "harbor-fullscreen",
+          Boolean(msg.enabled)
+        );
         break;
       case "uiFontSize":
         applyUiFontSize(msg.fontSize);
@@ -23426,6 +23435,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         sendImplementPlanWithText(text);
         break;
       }
+      case "turnStep":
       case "step":
         upsertAgentStep(msg);
         // Late host stamp of the full run duration — keep the cached copy in
@@ -23494,6 +23504,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       case "scmButtons":
         applyScmButtons(msg.reviews || []);
         break;
+      case "turnDelta":
       case "assistantDelta":
         if (msg.chatId && activeChatId && msg.chatId !== activeChatId) {
           break;
@@ -23701,6 +23712,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         }
         break;
       }
+      case "turnReasoning":
       case "reasoning":
         // Live Thinking comes from step events. Late/duplicate reasoning
         // messages must not open a second card after seal.
@@ -23761,6 +23773,7 @@ const CORPORATE_PROVIDER_PRESETS = [
             )
           ) {
             const failedGroup = [...messagesEl.querySelectorAll(".tool-group")].find(
+              /** @param {HTMLElement} g */
               (g) => g.dataset.failed === "1" || timelineLooksLikeTransportFailure(g)
             );
             if (failedGroup) {
@@ -23791,6 +23804,14 @@ const CORPORATE_PROVIDER_PRESETS = [
           setIdleAndDrain();
         }
         break;
+      case "discardStarted":
+        // SCM discard runs on the host — hold the busy state so the SCM strip's
+        // commit/discard actions stay disabled until the run posts `idle`.
+        setBusy(true);
+        break;
+      case "discardCancelled":
+        setBusy(false);
+        break;
       case "cleared":
         messagesEl.innerHTML = "";
         uiMessagesCache = [];
@@ -23815,6 +23836,15 @@ const CORPORATE_PROVIDER_PRESETS = [
         clearMessageQueue(activeChatId || msg.chatId);
         setBusy(false);
         break;
+      default: {
+        // Exhaustiveness guard (docs/ui-ts-module-plan.md, phase 1): a message
+        // added to HostToWebview without a `case` above fails to compile here.
+        // At runtime an unknown message from a newer host is ignored.
+        /** @type {never} */
+        const _unhandled = msg;
+        void _unhandled;
+        break;
+      }
     }
   });
 

@@ -1,6 +1,6 @@
 # План: TypeScript + разбивка UI на модули
 
-Статус: план (утверждён, к выполнению). Дата: 2026-07.
+Статус: в работе (фазы 0–1 выполнены, проверены). Дата: 2026-07.
 
 ## Зачем
 
@@ -122,3 +122,102 @@ ES-модуль.
 - фазы 0–2 ≈ одна неделя;
 - фазы 3–4 ≈ 1–2 недели;
 - фаза 5 — фоново, правилом при любой правке.
+
+## Прогресс
+
+### Фаза 0 — страховочная сеть ✅ (выполнена)
+
+- `media/tsconfig.json`: `allowJs` + `checkJs` + `noEmit`, строгость выключена
+  по флагам (включается по одному вместе с чисткой базлайна).
+- Проверять приходится **собранный бандл**, а не исходники: модули — фрагменты
+  одного IIFE (`01-bootstrap-i18n.js` открывает скобку) и поодиночке не
+  парсятся. `scripts/typecheck-panel.js` запускает сборку, гоняет `tsc` по
+  `media/panel.js` и отображает каждую ошибку обратно в модуль и строку
+  (конкатенация дословная — отображение точное и проверяется перед гонкой).
+- Базлайн: `scripts/panel-type-baseline.txt` — **432** известные ошибки,
+  ключ `file(line,col): TSnnnn` без текста сообщения (обновление TS не ломает
+  гейт). Новая ошибка = падение; `npm run lint:media:update` принимает текущие.
+- Гейт: `npm run lint` = `tsc --noEmit && npm run lint:media`. Проверено: сборка
+  `media/panel.js` байт-в-байт не изменилась, храповик ловит новую ошибку и
+  показывает строку модуля.
+
+### Фаза 1 — типы протокола ✅ (выполнена полностью)
+
+- Инвентаризация фактического словаря: 55 `case` в `20-message-router.js` и
+  **69** типов в 108 вызовах `host.postMessage(...)` (включая payload,
+  собираемый в переменную).
+- Контракт дополнен **19** недостающими сообщениями в
+  `packages/harbor-host-protocol/src/index.ts`: 11 в `WebviewToHost`
+  (`compareCheckpoint`, `restoreCheckpoint`, `duplicateAgent`, `pinAgent`,
+  `requestClipboardImage`, `requestLivePlanStatus`, `tddChanged`,
+  `promptSuggestionDebug`, `jcefChrome`, `uiRepaint`, `gennadiyLogin`) и 8 в
+  `HostToWebview` (`attachUrisEmpty`, `clipboardImageResult`, `settings`,
+  `slashCommandsList`, `copySelection`, `livePlanStatus`, `sendAccepted`,
+  `cleared`). Только добавления — ничего не удалено.
+- `media/src/panel/types/protocol.ts` — единственная точка импорта типов для
+  панели, JSDoc через алиас `@panel/*` (имя, а не относительный путь: после
+  конкатенации относительный путь резолвился бы от бандла).
+- `tests/panelProtocol.test.js` — хранитель контракта в обе стороны: router
+  `case` ↔ `HostToWebview`, `host.postMessage` ↔ `WebviewToHost`, с отдельным
+  списком `FIGMA_SURFACE_MESSAGES` для Figma-ката. Проверен негативной пробой
+  (лишнее сообщение в контракте валит тест и называет его).
+
+- Payload-формы расписаны по доказательствам: как хост собирает каждое
+  сообщение (`src/agentPanelProvider.ts`, `src/headlessPanelHost.ts`) и какие
+  поля читает панель. Общие снимки вынесены в `UiMessageLike` / `UiModelLike` /
+  `UiAgentLike` / `UiStatusLike` / `ChatSurfaceState`; вариант остаётся
+  «закрытым», если хост не спредит в него открытый объект.
+- `msg` в роутере типизирован как `PanelHostMessage` (= `HostToWebview` без
+  четырёх Figma-сообщений — их получает только отдельный бандл
+  `media/src/panel-figma/`). Exhaustive-гард — `default`-ветка с JSDoc
+  `@type {never}` над `const _unhandled = msg;`. Проверен пробой: добавление
+  варианта в контракт без `case` даёт `TS2322: Type '{ type: "zzGuardProbe" }'
+  is not assignable to type 'never'` прямо на этой строке.
+- Побочный выигрыш: типизация `promptEl` / `chatSearchInput` в `02-dom-refs.js`
+  закрыла каскад ошибок в пяти модулях — базлайн сократился **432 → 386**.
+
+- Контракт сведён к одному источнику: `packages/harbor-core/src/protocol.ts`
+  держал локальную копию (`{ type: string }`-заглушки) — теперь ре-экспортирует
+  `@harbor/host-protocol` (резолюшн через `paths`, чтобы `build:core` остался
+  самодостаточным без `npm install`).
+- Сведение к реальному контракту сразу нашло **4 рассинхрона в `harbor-core`**:
+  `runFailed` шлётся с полем `message`, а панель читает `text` (текст ошибки
+  терялся на JetBrains), и `figmaStatus` шлётся с `connected`, а панель читает
+  `status` (`FigmaStatusPayload`). Исправлено на отправке.
+- В контракт добавлены 3 типа, которые панель шлёт, а VS Code-хост принимает,
+  но контракт не объявлял: `slashCommandsRefresh`, `toggleFullscreen`,
+  `toolApprovalResult`.
+- Дописан роутинг для 4 сообщений, которые шлись в никуда: `turnStep` /
+  `turnDelta` / `turnReasoning` — алиасы на `step` / `assistantDelta` /
+  `reasoning` (те же обработчики, fallthrough-метки), `fullscreenState` —
+  класс `body.harbor-fullscreen` и расширение `--chat-max-width` в
+  `media/panel.css`. Проверено: exhaustive-гард зелёный, значит у каждого
+  варианта контракта есть `case`.
+
+### Дальше
+
+- `types/domain.ts` (`UiMessage`, `AgentsStoreV2`, `Settings`) — перенос общих
+  доменных типов из `src/sessionStore.ts`; логично делать в фазе 3 вместе с
+  раскруткой состояния.
+- ✅ **Третья копия контракта сведена**: локальный `type WebviewToHost` в
+  `src/agentPanelProvider.ts` заменён импортом `@harbor/host-protocol`. Понадобился
+  резолюшн на **собранные `.d.ts`** — корневой `rootDir: "src"` не пропускает
+  `.ts` из `packages/` на эмите (проверено: TS6059), поэтому добавлен
+  `npm run build:protocol`, подключённый в `compile` и `lint`.
+- ✅ **`postChat(message: HostToWebview)` типизирован** — 85+ точек отправки
+  проверяются контрактом. Это сразу нашло и починило: `ChatSearchRole` в каноне
+  был `"any"`, а панель шлёт `"all"`; `tddChanged.tddMode` был `string` при
+  фактическом `boolean`; не хватало `send.tddMode` / `send.clientSendId` /
+  `openFile.line` / `openPlanMarkdown.keepExisting`; и ещё два сообщения
+  `discardStarted` / `discardCancelled`, которые шлись, но не рутились.
+- `discardStarted` / `discardCancelled` теперь рутятся в `setBusy(true/false)` —
+  SCM-лента не залипает в disabled (см. комментарий хоста в
+  `handleDiscardChanges`).
+
+### Дальше
+
+- Дотянуть типы там, где сообщение собирается инкрементально: 6 точек ходят через
+  `as HostToWebview` (замыкания `postToRunChat`, `renamed`, `payload`). Это
+  осознанная граница — точный тип там требует переписывания сборщиков.
+- `types/domain.ts` (`UiMessage`, `AgentsStoreV2`, `Settings`) — вместе с фазой 3.
+- Фазы 2–4 по плану без изменений.

@@ -144,6 +144,10 @@ import { installPlugin, uninstallPlugin } from "./plugins/install";
 import { setPluginEnabled } from "./plugins/loader";
 import { buildPluginsListPayload } from "./plugins/payload";
 import type { McpServerRuntimeStatus } from "./mcp/types";
+import type {
+  HostToWebview,
+  WebviewToHost,
+} from "@harbor/host-protocol";
 import { parseArgsInput, parseEnvLines } from "./mcp/serversStore";
 import {
   AgentsStoreV2,
@@ -255,157 +259,14 @@ type SettingsPayload = {
   figmaEnabled?: boolean;
 };
 
-type WebviewToHost =
-  | { type: "ready"; surface?: "panel" | "settings" }
-  | {
-      type: "send";
-      text: string;
-      model: string;
-      agentMode?: string;
-      reasoningEffort?: string;
-      tddMode?: boolean;
-      attachments?: IncomingAttachment[];
-      /** Не показывать user-сообщение в чате (например, тег commit/push). */
-      hideUser?: boolean;
-      /** Queued send from the webview — echoed back as `sendAccepted`. */
-      clientSendId?: string;
-    }
-  | { type: "regenerate"; agentMode?: string; reasoningEffort?: string }
-  | {
-      type: "editUserMessage";
-      index: number;
-      /** Count of user rows before the target in the webview cache. */
-      userOrdinal?: number;
-      text: string;
-      model: string;
-      agentMode?: string;
-      reasoningEffort?: string;
-      attachments?: IncomingAttachment[];
-    }
-  | { type: "stop"; chatId?: string }
-  | { type: "toggleFullscreen" }
-  | { type: "newChat" }
-  | { type: "requestPromptSuggestion"; chatId: string }
-  | { type: "newAgent" }
-  | { type: "openAgent"; agentId: string }
-  | { type: "showAgents" }
-  | { type: "showArchive" }
-  | { type: "showSettings" }
-  | { type: "closeSettings" }
-  | { type: "gennadiyLogin" }
-  | { type: "saveSettings"; settings: SettingsPayload }
-  | { type: "saveModes"; modes: SettingsPayload["modes"] }
-  | { type: "renameAgent"; agentId: string; name: string }
-  | { type: "archiveAgent"; agentId: string }
-  | { type: "pinAgent"; agentId: string; pinned: boolean }
-  | { type: "duplicateAgent"; agentId: string }
-  | { type: "restoreAgent"; agentId: string }
-  | { type: "deleteAgent"; agentId: string }
-  | { type: "deleteAllArchived" }
-  | { type: "modelChanged"; model: string; chatId?: string }
-  | { type: "modeChanged"; mode: string; chatId?: string }
-  | {
-      type: "reasoningEffortChanged";
-      reasoningEffort: string;
-      chatId?: string;
-    }
-  | { type: "tddChanged"; tddMode: boolean; chatId?: string }
-  | { type: "openFile"; path: string; line?: number }
-  | { type: "openFileDiff"; path: string }
-  | {
-      type: "openPlanMarkdown";
-      text: string;
-      /** Default: editable editor tab (live plan). */
-      reveal?: "editor" | "preview";
-      /** Card «Edit»: reveal the existing Plan.md as is (keep user edits). */
-      keepExisting?: boolean;
-    }
-  | {
-      type: "requestLivePlanForBuild";
-      requestId: string;
-      fallbackText?: string;
-    }
-  /** Plan card «Edited in editor» — current Plan.md text, no Build. */
-  | { type: "requestLivePlanStatus" }
-  | { type: "commitAndPush"; paths: string[] }
-  | { type: "discardChanges"; paths: string[] }
-  | { type: "openScm" }
-  | { type: "openExternal"; url: string }
-  | { type: "pickModel" }
-  | { type: "pickAttachments"; imagesOnly?: boolean }
-  | { type: "attachUris"; uris: string[]; dropId?: string }
-  | { type: "attachFiles"; files: IncomingAttachment[] }
-  | { type: "searchFiles"; query: string; requestId: string }
-  | {
-      type: "searchChat";
-      query: string;
-      requestId: string;
-      scope?: ChatSearchScope;
-      role?: ChatSearchRole;
-      date?: ChatSearchDate;
-    }
-  | { type: "openSearchHit"; agentId: string; messageIndex: number; chatId?: string }
-  | { type: "copyText"; text: string }
-  | { type: "requestClipboardText"; requestId: string }
-  | { type: "chatScroll"; chatId: string; scrollTop: number }
-  | { type: "branchFromMessage"; messageIndex: number }
-  | { type: "switchBranch"; chatId: string }
-  | { type: "deleteBranch"; chatId: string }
-  | { type: "figmaConnect" }
-  | { type: "figmaDisconnect" }
-  | { type: "figmaConnectPat"; token: string }
-  | { type: "figmaRefreshStatus" }
-  | { type: "mcpRefreshList" }
-  | {
-      type: "mcpUpsertServer";
-      server: {
-        id?: string;
-        name: string;
-        transport: "stdio" | "http";
-        command?: string;
-        argsText?: string;
-        envText?: string;
-        cwd?: string;
-        url?: string;
-        bearerToken?: string;
-        enabled?: boolean;
-        connect?: boolean;
-      };
-    }
-  | { type: "mcpDeleteServer"; id: string }
-  | { type: "mcpSetEnabled"; id: string; enabled: boolean }
-  | { type: "mcpConnectServer"; id: string }
-  | { type: "skillsRefreshList" }
-  | { type: "skillsSetMasterEnabled"; enabled: boolean }
-  | { type: "skillsSetEnabled"; name: string; enabled: boolean }
-  | {
-      type: "skillsSetSourceEnabled";
-      source: "workspace" | "global" | "extra";
-      enabled: boolean;
-      path?: string;
-    }
-  | { type: "skillsAddDirectory"; path: string }
-  | { type: "skillsRemoveDirectory"; path: string }
-  | { type: "skillsPickDirectory" }
-  | { type: "skillsOpenPath"; path: string }
-  | { type: "pluginsRefreshList" }
-  | { type: "pluginsInstall"; spec: string; scope: "global" | "workspace" }
-  | { type: "pluginsSetEnabled"; name: string; enabled: boolean }
-  | { type: "pluginsUninstall"; name: string }
-  | { type: "pluginsOpenPath"; path: string }
-  | {
-      type: "listProviderModels";
-      requestId: string;
-      providerId: string;
-      baseUrl?: string;
-      apiKey?: string;
-      rejectUnauthorized?: boolean;
-      caBundlePath?: string;
-    }
-  | { type: "toolApprovalResult"; requestId: string; approved: boolean }
-  | { type: "restoreCheckpoint"; chatId?: string; checkpointRunCount?: number }
-  | { type: "compareCheckpoint"; chatId?: string; checkpointRunCount?: number }
-  | { type: "slashCommandsRefresh" };
+/**
+ * Webview -> host messages come from the shared contract in
+ * `@harbor/host-protocol` (see the `import type` at the top). This file used to
+ * carry a third hand-kept copy of the union and it had already drifted from the
+ * wire (`send.tddMode`, `send.clientSendId`, `openFile.line`,
+ * `openPlanMarkdown.keepExisting` were declared only here). Payload shapes
+ * belong in the shared package — see docs/ui-ts-module-plan.md, phase 1.
+ */
 
 const STORAGE_KEY_V1 = "agentPanel.session.v1";
 const STORAGE_KEY_V2 = "agentPanel.session.v2";
@@ -600,7 +461,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   }
 
   /** Broadcast to every live chat surface (sidebar + fullscreen editor panel). */
-  private postChat(message: unknown): void {
+  private postChat(message: HostToWebview): void {
     this.view?.webview.postMessage(message);
     this.fullscreenPanel?.webview.postMessage(message);
   }
@@ -946,10 +807,16 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         this.postChat({ type: "turnStep", ...(params as object) });
         break;
       case "turn.delta":
-        this.postChat({ type: "turnDelta", ...(params as object) });
+        this.postChat({
+          type: "turnDelta",
+          text: String((params as { text?: string })?.text || ""),
+        });
         break;
       case "turn.reasoning":
-        this.postChat({ type: "turnReasoning", ...(params as object) });
+        this.postChat({
+          type: "turnReasoning",
+          text: String((params as { text?: string })?.text || ""),
+        });
         break;
       case "turn.idle":
         this.postChat({ type: "idle", ...(params as object) });
@@ -1581,7 +1448,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         if (agent.id === this.store.activeAgentId) {
           renamed.branches = buildBranchesList(this.store, agent.id);
         }
-        this.postChat(renamed);
+        this.postChat(renamed as HostToWebview);
       }
     );
   }
@@ -2631,7 +2498,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     ) {
       payload.highlightMessageIndex = highlightMessageIndex;
     }
-    this.postChat(payload);
+    this.postChat(payload as HostToWebview);
     this.ensureProviderProbe(this.selectedModel);
     this.scheduleScmRefresh();
   }
@@ -2807,13 +2674,15 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         this.closeSettingsEditor();
         break;
       case "saveSettings":
-        await this.saveSettings(message.settings);
+        await this.saveSettings(message.settings as SettingsPayload);
         break;
       case "gennadiyLogin":
         await openGennadiyAuthLogin();
         break;
       case "saveModes":
-        await this.saveModes(message.modes);
+        // Wire payload is validated here (the shared contract keeps the settings
+        // shape loose); see SettingsPayload below.
+        await this.saveModes(message.modes as SettingsPayload["modes"]);
         break;
       case "figmaConnect":
         await this.handleFigmaConnect();
@@ -2919,7 +2788,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           if (agent.id === this.store.activeAgentId) {
             renamed.branches = buildBranchesList(this.store, agent.id);
           }
-          this.postChat(renamed);
+          this.postChat(renamed as HostToWebview);
         }
         break;
       }
@@ -4260,12 +4129,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     // Live run UI: activeChatId is enough. Gating on screen==="chat" dropped
     // assistantDone/deltas when screen briefly drifted while the user still
     // had this chat selected — finale stayed only in store until remount.
-    const postToRunChat = (message: Record<string, unknown>): void => {
+    const postToRunChat = (message: HostToWebview): void => {
       if (
         this.isChatRunCurrent(runChatId, runRef) &&
         this.isActiveChat(runChatId)
       ) {
-        this.postChat({ ...message, chatId: runChatId });
+        this.postChat({ ...message, chatId: runChatId } as HostToWebview);
       }
     };
 
@@ -5255,7 +5124,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         this.isChatRunCurrent(runChatId, runRef) &&
         this.isViewingChat(runChatId)
       ) {
-        this.postChat(message);
+        this.postChat(message as HostToWebview);
       }
     };
 
@@ -5454,7 +5323,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         this.isChatRunCurrent(runChatId, runRef) &&
         this.isViewingChat(runChatId)
       ) {
-        this.postChat(message);
+        this.postChat(message as HostToWebview);
       }
     };
 

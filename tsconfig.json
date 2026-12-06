@@ -8,6 +8,11 @@
     "sourceMap": true,
     "strict": true,
     "esModuleInterop": true,
+    "baseUrl": ".",
+    // Shared webview <-> host contract. Resolved to the sibling package's
+    // emitted `.d.ts`, never its source: a `.ts` outside `src/` trips `rootDir`
+    // on emit. `npm run compile` / `npm run lint` build that package first.
+    "paths": { "@harbor/host-protocol": ["packages/harbor-host-protocol/dist/index"] },
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },

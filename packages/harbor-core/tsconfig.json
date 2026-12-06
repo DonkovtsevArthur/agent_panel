@@ -9,7 +9,16 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "forceConsistentCasingInFileNames": true
+    "forceConsistentCasingInFileNames": true,
+    // `@harbor/host-protocol` is a `file:` dependency but the root install has
+    // no workspaces, so it is not materialized in node_modules. Resolve it to
+    // the sibling package's emitted types instead — `npm run build:core` builds
+    // that package first. Keeps this package self-contained while still
+    // speaking the one shared contract (docs/ui-ts-module-plan.md, phase 1).
+    "baseUrl": ".",
+    "paths": {
+      "@harbor/host-protocol": ["../harbor-host-protocol/dist/index"]
+    }
   },
   "include": ["src/**/*"]
 }

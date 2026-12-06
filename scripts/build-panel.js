@@ -69,4 +69,11 @@ function build() {
   console.log(`Wrote ${OUT_FILE} from ${MODULES.length} modules in ${SRC_DIR}`);
 }
 
-build();
+// Exported for scripts/typecheck-panel.js, which rebuilds the bundle and maps
+// type-check diagnostics back to the module they came from. The build output
+// itself is unchanged by this.
+module.exports = { MODULES, SRC_DIR, OUT_FILE, build };
+
+if (require.main === module) {
+  build();
+}

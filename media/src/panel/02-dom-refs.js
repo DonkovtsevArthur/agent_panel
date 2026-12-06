@@ -1,5 +1,5 @@
   const messagesEl = document.getElementById("messages");
-  const promptEl = document.getElementById("prompt");
+  const promptEl = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("prompt"));
   const sendBtn = document.getElementById("sendBtn");
   const composerPlusEl = document.getElementById("composerPlus");
   const composerPlusBtn = document.getElementById("composerPlusBtn");
@@ -140,7 +140,7 @@
   const providerConnStatusEl = document.getElementById("providerConnStatus");
   const openChatSearchBtn = document.getElementById("openChatSearchBtn");
   const chatSearchPanel = document.getElementById("chatSearchPanel");
-  const chatSearchInput = document.getElementById("chatSearchInput");
+  const chatSearchInput = /** @type {HTMLInputElement | null} */ (document.getElementById("chatSearchInput"));
   const closeChatSearchBtn = document.getElementById("closeChatSearchBtn");
   const chatSearchResults = document.getElementById("chatSearchResults");
   const contextRingEl = document.getElementById("contextRing");
