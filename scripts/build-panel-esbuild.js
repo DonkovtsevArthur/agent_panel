@@ -28,8 +28,6 @@
 // `npm run package:corporate` all run it. The concatenating build
 // (scripts/build-panel.js) stays as the type gate's reference.
 
-const fs = require("fs");
-const os = require("os");
 const path = require("path");
 const esbuild = require("esbuild");
 
@@ -41,18 +39,17 @@ const out = outIndex === -1 ? OUT_FILE : path.resolve(argv[outIndex + 1]);
 
 // Entry: the modules in MODULES order. Order matters only for the boot module
 // (23-panel-init.js calls init…() at the end) — the rest is declarations.
-const entry = path.join(
-  fs.mkdtempSync(path.join(os.tmpdir(), "harbor-panel-entry-")),
-  "panel-entry.mjs"
-);
-fs.writeFileSync(
-  entry,
-  MODULES.map((name) => `import ${JSON.stringify(path.join(SRC_DIR, name))};`).join("\n") + "\n",
-  "utf8"
-);
+// Fed through stdin so the bundle carries no entry-file path: a temp path there
+// would make every build produce a different artifact.
+const entrySource =
+  MODULES.map((name) => `import ${JSON.stringify(path.join(SRC_DIR, name))};`).join("\n") + "\n";
 
 esbuild.buildSync({
-  entryPoints: [entry],
+  stdin: {
+    contents: entrySource,
+    resolveDir: SRC_DIR,
+    loader: "js",
+  },
   bundle: true,
   treeShaking: false,
   minify: false,
@@ -64,5 +61,4 @@ esbuild.buildSync({
   logLevel: "warning",
 });
 
-fs.rmSync(path.dirname(entry), { recursive: true, force: true });
 console.log(`Wrote ${out} (esbuild, ${MODULES.length} modules from ${SRC_DIR})`);

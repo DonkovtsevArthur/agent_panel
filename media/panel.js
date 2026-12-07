@@ -21405,11 +21405,11 @@ ${text}`;
   init21FeedUx();
   init22ContextPopover();
 
-  // ../../../private/var/folders/6l/zv_k2dmx27x2xfvn5213rb600000gn/T/harbor-panel-entry-qq1nGt/panel-entry.mjs
-  var import_panel_state20 = __toESM(require_panel_state(), 1);
-  var import_feed_time2 = __toESM(require_feed_time(), 1);
-  var import_markdown_prep15 = __toESM(require_markdown_prep(), 1);
-  var import_narration_steps2 = __toESM(require_narration_steps(), 1);
-  var import_plan_summary4 = __toESM(require_plan_summary(), 1);
-  var import_i18n_plural2 = __toESM(require_i18n_plural(), 1);
+  // <stdin>
+  var import_panel_state20 = __toESM(require_panel_state());
+  var import_feed_time2 = __toESM(require_feed_time());
+  var import_markdown_prep15 = __toESM(require_markdown_prep());
+  var import_narration_steps2 = __toESM(require_narration_steps());
+  var import_plan_summary4 = __toESM(require_plan_summary());
+  var import_i18n_plural2 = __toESM(require_i18n_plural());
 })();
