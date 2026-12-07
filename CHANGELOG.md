@@ -2,6 +2,10 @@
 
 История изменений **Harbor Agents** (Гавань агентов). Вкладка **Changelog** на странице расширения в Marketplace.
 
+## [2.9.166] — 2026-12-07
+
+- **Плагины: хуки, инструменты и страницы настроек в манифесте.** В `contributes` манифеста `harbor-plugin.json` добавлены три вклада. **Хуки** (`contributes.hooks`) реагируют на события хода — `beforeTool`, `afterTool`, `turnStart`, `turnEnd` — с фильтрами `when` (имена инструментов, regexp по входу) и действиями `block` (запрет вызова с причиной), `notify` (сообщение в ленту), `appendPrompt` (текст в system prompt) и `runCommand` (shell). **Инструменты** (`contributes.tools`) регистрируют собственные tool'ы агента на shell-команду или HTTP-запрос с подстановками `$field` / `${ENV}` / `$settings.id`; в Plan/Ask они не регистрируются. **Страницы настроек** (`contributes.settings`) дают форму в Settings → Plugins (текст/секрет, число, переключатель, список): значения хранятся в `~/.harbor/plugins-settings.json` (общий для VS Code и WebStorm), маскируются в списках и доступны хукам и инструментам. Смена набора plugin-тулов пересоздаёт живую сессию (фингерпринт). Хуки и инструменты выполняют команды без approval — как MCP-инструменты плагина. Схема: `docs/plugins-extensions.md`. Работает в VS Code и WebStorm
+
 ## [2.9.163] — 2026-12-05
 
 - **Breaking: удалён Cline runtime, ядро — только Pi.** Настройка `agentPanel.runtime` убрана из package.json, `src/config.ts`, webview и `media/panel.shell.html` — переключателя ядра больше нет; stale-значение `runtime: "cline"` в пользовательских settings просто игнорируется. Если Pi-чанк не собран или не подгрузился, ход больше не «тихо» уходит в другой рантайм, а завершается понятной ошибкой `PiUnavailableError` с подсказкой выполнить `npm run compile` (шаг bundle-pi). Из репозитория удалены `vendor/cline`, `@cline/sdk` и `out/clineBundle.js` (сняты `src/clineRuntime.ts`, `src/clineMcpTools.ts`, `src/clineNoopTelemetry.ts`, `src/ripgrepPath.ts`; Figma-ходы портированы на Pi — `src/figmaPiTurn.ts`). Откат на прежнее ядро — только через git-тег / релиз, не настройкой. Работает в VS Code и WebStorm

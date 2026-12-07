@@ -1,6 +1,6 @@
 {
   "displayName": "Harbor Agents",
-  "description": "Local agent panel for VS Code. Bring your own OpenAI-compatible API — chats stay on your machine, no Harbor backend. Generate SCM commit messages from your model.",
+  "description": "Local agent panel for VS Code. Bring your own OpenAI-compatible API — chats stay on your machine, no Harbor backend. SCM commit messages from your model; extend the agent with plugins (hooks, tools, settings).",
   "viewsContainer.title": "Harbor Agents",
   "view.name": "Agents",
   "languageModelChatProviders.harbor.displayName": "Harbor Agents",

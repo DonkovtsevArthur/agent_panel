@@ -12,6 +12,7 @@
 - **Агент по проекту** — поиск по коду, правки файлов, команды в терминале, `@file`, выделение из редактора, вложения
 - **MCP** — Figma и свои MCP-серверы (stdio / HTTP), в том числе быстрые пресеты
 - **Браузер** — через MCP-пресеты Playwright и Chrome DevTools (headless или ваш Chrome)
+- **Плагины** — хуки, свои инструменты и страницы настроек поверх агента; расширение описывается данными в `harbor-plugin.json`
 
 ## Возможности
 
@@ -45,6 +46,16 @@
 
 Конфиг своих серверов: `agentPanel.mcp.servers`. Figma: `agentPanel.figma.enabled`.
 
+## Плагины
+
+**Settings → Plugins** — расширение агента данными из репозитория (`.harbor/plugins`) или глобально (`~/.harbor/plugins`): скиллы, slash-команды, правила, MCP-серверы, LLM-провайдеры и модели, а также три исполняемых вклада:
+
+- **Хуки** (`contributes.hooks`) — реакции на события хода (`beforeTool`, `afterTool`, `turnStart`, `turnEnd`): блокировка вызовов по фильтру, уведомления в ленту, дополнения к system prompt, запуск shell-команд.
+- **Инструменты** (`contributes.tools`) — свои инструменты агента на shell или HTTP-запрос с подстановками `$field` / `${ENV}` / `$settings.id`; в Plan/Ask не регистрируются.
+- **Страницы настроек** (`contributes.settings`) — форма настроек плагина в Settings → Plugins (текст/секрет, число, переключатель, список); значения хранятся локально и доступны хукам и инструментам.
+
+Хуки и инструменты выполняют команды **без подтверждения** — ставьте плагины из доверенных источников. Схема: [docs/plugins-extensions.md](docs/plugins-extensions.md), обзор: [docs/plugins.md](docs/plugins.md).
+
 ## Требования
 
 - Visual Studio Code `1.101+`
@@ -60,6 +71,8 @@
 Подсказка: выделите код → **Harbor Agents: Add Selection to Chat** (`Cmd+Shift+L` / `Ctrl+Shift+L`).
 
 ## Основные настройки
+
+Настройки правятся в UI панели: провайдеры и модели — **Settings → Модели и провайдеры**, MCP — **Settings → MCP-серверы**, настройки плагинов — **Settings → Плагины** (у каждого плагина своя страница, значения `$settings.*` видят его хуки и инструменты). Ключи `settings.json` ниже — справочно: так настраивают вручную или через автоматизацию.
 
 - `agentPanel.providers` — список OpenAI-compatible провайдеров (`baseUrl`, `apiKey`)
 - `agentPanel.models` — список моделей (`id`, `label`, опционально `supportsVision`)
@@ -125,6 +138,7 @@ Marketplace and UI name: **Harbor Agents**.
 - **Project agent** — codebase search, file edits, terminal commands, `@file`, editor selection, attachments
 - **MCP** — Figma and your own MCP servers (stdio / HTTP), including quick presets
 - **Browser** — via Playwright and Chrome DevTools MCP presets (headless or your own Chrome)
+- **Plugins** — hooks, custom tools, and settings pages on top of the agent; extensions are declared as data in `harbor-plugin.json`
 
 ### Features
 
@@ -158,6 +172,16 @@ In the panel: **Settings → MCP Servers**.
 
 Custom servers config: `agentPanel.mcp.servers`. Figma: `agentPanel.figma.enabled`.
 
+### Plugins
+
+**Settings → Plugins** — extend the agent with data from your repo (`.harbor/plugins`) or globally (`~/.harbor/plugins`): skills, slash commands, rules, MCP servers, LLM providers and models, plus three executable contributions:
+
+- **Hooks** (`contributes.hooks`) — reactions to turn events (`beforeTool`, `afterTool`, `turnStart`, `turnEnd`): block calls by filter, notify in the stream, append to the system prompt, run shell commands.
+- **Tools** (`contributes.tools`) — your own agent tools backed by a shell command or an HTTP request, with `$field` / `${ENV}` / `$settings.id` placeholders; not registered in Plan/Ask.
+- **Settings pages** (`contributes.settings`) — a plugin settings form in Settings → Plugins (text/secret, number, toggle, select); values are stored locally and available to hooks and tools as `$settings.<id>`.
+
+Hooks and tools run commands **without approval** — install plugins from trusted sources. Schema: [docs/plugins-extensions.md](docs/plugins-extensions.md), overview: [docs/plugins.md](docs/plugins.md).
+
 ### Requirements
 
 - Visual Studio Code `1.101+`
@@ -173,6 +197,8 @@ Custom servers config: `agentPanel.mcp.servers`. Figma: `agentPanel.figma.enable
 Tip: select code → **Harbor Agents: Add Selection to Chat** (`Cmd+Shift+L` / `Ctrl+Shift+L`).
 
 ### Settings (essentials)
+
+Settings are edited in the panel's UI: providers and models under **Settings → Models & providers**, MCP under **Settings → MCP Servers**, plugin settings under **Settings → Plugins** (each plugin has its own page; its `$settings.*` values are visible to the plugin's hooks and tools). The `settings.json` keys below are a reference — for manual edits or automation.
 
 - `agentPanel.providers` — OpenAI-compatible providers (`baseUrl`, `apiKey`)
 - `agentPanel.models` — model list (`id`, `label`, optional `supportsVision`)

@@ -786,14 +786,8 @@
   __name(init02DomRefs, "init02DomRefs");
 
   // media/src/panel/corporate-config.js
-  var CORPORATE_BUILD = true;
-  var CORPORATE_PROVIDER_PRESETS = [
-    {
-      id: "gennadiy",
-      name: "Gennadiy",
-      baseUrl: "https://gennadiy-test.kube.severstal.severstalgroup.com/gennadiy/v1"
-    }
-  ];
+  var CORPORATE_BUILD = false;
+  var CORPORATE_PROVIDER_PRESETS = [];
 
   // media/src/panel/03-notifications.js
   var notificationAudioContext = null;

@@ -1,6 +1,6 @@
 {
   "displayName": "Harbor Agents",
-  "description": "Локальная агентская панель для VS Code. Свой OpenAI-compatible API — чаты у вас, без бэкенда Harbor. Генерация сообщений коммита в Source Control.",
+  "description": "Локальная агентская панель для VS Code. Свой OpenAI-compatible API — чаты у вас, без бэкенда Harbor. Генерация коммитов вашей моделью; расширение агента плагинами (хуки, инструменты, настройки).",
   "viewsContainer.title": "Гавань агентов",
   "view.name": "Агенты",
   "languageModelChatProviders.harbor.displayName": "Harbor Agents",
