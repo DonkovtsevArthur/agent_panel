@@ -1,5 +1,4 @@
-  const ARCHIVE_ICON =
-    '<span class="material-symbols-outlined" aria-hidden="true">inventory_2</span>';
+  import { panelState } from "./lib/panel-state.js";
 
   const RESTORE_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">unarchive</span>';
@@ -10,8 +9,6 @@
   const DELETE_SWEEP_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">delete_sweep</span>';
 
-  const CLOSE_ICON =
-    '<span class="material-symbols-outlined" aria-hidden="true">close</span>';
 
   const CHECK_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">check</span>';
@@ -45,14 +42,14 @@
   let chatSearchActiveIndex = -1;
   let chatSearchHighlightTimer = null;
   let chatSearchPendingRequestId = "";
-  let pendingHighlightIndex = null;
-  let pendingOpenSearch = null;
+  panelState.pendingHighlightIndex = null;
+  panelState.pendingOpenSearch = null;
   let chatSearchMatchEls = [];
   let chatSearchMatchIndex = -1;
   let restoringChatScroll = false;
   let pendingScrollSync = 0;
   /** Follow live output only while the viewport is pinned to the bottom. */
-  let stickToBottom = true;
+  panelState.stickToBottom = true;
   const NEAR_BOTTOM_PX = 80;
   let scrollBottomRaf = 0;
 
@@ -548,7 +545,7 @@
     if (settingsFigmaPatHelpBtn) {
       settingsFigmaPatHelpBtn.textContent = t("figmaOpenTokenHelp");
     }
-    renderFigmaStatus(figmaStatus);
+    renderFigmaStatus(panelState.figmaStatus);
     if (settingsCommitNote) {
       settingsCommitNote.textContent = t("commitMessagesNote");
     }
@@ -729,7 +726,7 @@
 
   let busy = false;
   let canRegenerate = false;
-  let uiMessagesCache = [];
+  panelState.uiMessagesCache = [];
   let pendingAttachments = [];
   let pendingSelections = [];
   /** @type {Array<{id: string, path: string, startLine: number, endLine: number}>} */
@@ -745,7 +742,7 @@
    * right behind the first one.
    * @type {{ id: string, chatId: string, at: number } | null}
    */
-  let pendingQueuedSend = null;
+  panelState.pendingQueuedSend = null;
   const PENDING_QUEUED_SEND_TTL_MS = 15000;
   let drainScheduled = false;
   let mentionOpen = false;
@@ -762,21 +759,21 @@
   let slashActiveIndex = 0;
   let slashQuery = "";
   let slashStart = -1;
-  let editingUserIndex = null;
-  let editingUserText = "";
-  let editingModelId = "";
-  let editingModeId = "";
-  let editingReasoningEffort = "";
-  let editingAttachments = [];
+  panelState.editingUserIndex = null;
+  panelState.editingUserText = "";
+  panelState.editingModelId = "";
+  panelState.editingModeId = "";
+  panelState.editingReasoningEffort = "";
+  panelState.editingAttachments = [];
   let editModelMenuOpen = false;
   let editModeMenuOpen = false;
   let editPlusMenuOpen = false;
   let editReasonMenuOpen = false;
   /** True while a host file picker was opened from the edit-composer "+" button. */
-  let pickAttachmentsForEdit = false;
+  panelState.pickAttachmentsForEdit = false;
   let harborEditPickerOpenedAt = 0;
   /** Timestamp of last edit-save / regenerate / branch pointer or submit. */
-  let harborEditSaveAt = 0;
+  panelState.harborEditSaveAt = 0;
   /** Timestamp of last JetBrains pointerdown for agents-rail / branch-pill switch. */
   let harborAgentNavAt = 0;
   let models = DEFAULT_MODELS.slice();
@@ -785,20 +782,20 @@
   let plusMenuOpen = false;
   let modeMenuOpen = false;
   let reasonMenuOpen = false;
-  let agentMode = "auto";
+  panelState.agentMode = "auto";
   let selectedReasoningEffort = "medium";
   let selectedTddMode = false;
   let modeEditIndex = null;
   let modeEditSource = "settings";
-  let chatModes = [];
-  let streamingEl = null;
-  let streamingRenderScheduled = false;
-  let lastRunDurationMs = 0;
-  let lastTtftMs = 0;
+  panelState.chatModes = [];
+  panelState.streamingEl = null;
+  panelState.streamingRenderScheduled = false;
+  panelState.lastRunDurationMs = 0;
+  panelState.lastTtftMs = 0;
   /** Выходные токены последнего хода — для «62 ток/с» рядом со временем. */
-  let lastRunOutputTokens = 0;
+  panelState.lastRunOutputTokens = 0;
   /** Chat the last runDuration stamp belongs to (guards cross-chat paints). */
-  let lastRunDurationChatId = "";
+  panelState.lastRunDurationChatId = "";
   let composerDragDepth = 0;
   /** Live stopwatch: wall-clock ms when the current run started. */
   let runStartedAt = 0;

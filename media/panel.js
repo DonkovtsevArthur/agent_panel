@@ -1477,7 +1477,7 @@
     try {
       if (typeof applySelectedMode === "function") {
         applySelectedMode(
-          typeof agentMode === "string" && agentMode ? agentMode : "agent",
+          typeof panelState.agentMode === "string" && panelState.agentMode ? panelState.agentMode : "agent",
           { notify: false }
         );
       }
@@ -1518,6 +1518,30 @@ const CORPORATE_PROVIDER_PRESETS = [
     baseUrl: "https://gennadiy-test.kube.severstal.severstalgroup.com/gennadiy/v1",
   },
 ];
+
+  /**
+   * Shared mutable panel state (docs/ui-ts-module-plan.md, phase 3).
+   *
+   * The panel used to keep this state in top-level `let` bindings spread over
+   * 02-dom-refs.js and 04-i18n-apply.js and rebound from several modules at
+   * once. ES modules cannot reassign an imported binding, so those live on one
+   * object that every module reads and writes through. Bindings that are
+   * rebound from a single module (and everything `const`) stay where they are
+   * and move to plain `export`/`import` later — the store only holds what
+   * `export let` cannot express.
+   *
+   * The name is `panelState` on purpose: `state` is 01-bootstrap-i18n.js'
+   * persisted-UI-state object and is shadowed by seven locals. This module has
+   * to be concatenated ahead of every fragment that assigns `panelState.x = …`
+   * at load time (02-dom-refs.js, 04-i18n-apply.js) — the object must exist
+   * before the first of those statements runs.
+   */
+  /** @type {Record<string, any>} */
+  const panelState = {};
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { panelState };
+  }
   const messagesEl = document.getElementById("messages");
   const promptEl = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("prompt"));
   const sendBtn = document.getElementById("sendBtn");
@@ -1544,7 +1568,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   /** Latest proposed_plan markdown for the composer Build tag. */
   let pendingPlanText = "";
   /** Avoid re-opening the same plan markdown repeatedly. */
-  let lastOpenedPlanKey = "";
+  panelState.lastOpenedPlanKey = "";
   const composerDropHintEl = document.getElementById("composerDropHint");
   const messageQueueEl = document.getElementById("messageQueue");
   const modelPicker = document.getElementById("modelPicker");
@@ -1828,7 +1852,6 @@ const CORPORATE_PROVIDER_PRESETS = [
       );
     }
   }
-  const settingsFigmaTitle = null;
   const settingsMcpTitle = document.getElementById("settingsMcpTitle");
   const settingsMcpNote = document.getElementById("settingsMcpNote");
   const settingsMcpEntryTitle = document.getElementById(
@@ -1906,13 +1929,10 @@ const CORPORATE_PROVIDER_PRESETS = [
   let mcpServersCache = [];
   const skillsRefreshBtn = document.getElementById("skillsRefreshBtn");
   const skillsFoldersList = document.getElementById("skillsFoldersList");
-  let skillsCache = { enabled: true, directories: [], skills: [] };
+  panelState.skillsCache = { enabled: true, directories: [], skills: [] };
   /** User slash commands from .harbor/commands/*.md (host-side). */
   let userSlashCommands = [];
-  const settingsFigmaEnabled = null;
-  const settingsFigmaEnabledLabel = null;
   const settingsFigmaStatus = mcpEditStatus;
-  const settingsFigmaNote = null;
   const settingsFigmaConnectBtn = document.getElementById(
     "settingsFigmaConnectBtn"
   );
@@ -1933,7 +1953,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   const settingsFigmaPatHelpBtn = document.getElementById(
     "settingsFigmaPatHelpBtn"
   );
-  let figmaStatus = { state: "disconnected", enabled: true };
+  panelState.figmaStatus = { state: "disconnected", enabled: true };
   let mcpSearchQuery = "";
   let mcpScreenOpen = false;
   const settingsModesList = document.getElementById("settingsModesList");
@@ -1963,15 +1983,15 @@ const CORPORATE_PROVIDER_PRESETS = [
   let promptSuggestionsEnabled = true;
   let chatBranches = [];
   let renamingAgentId = null;
-  let settingsModels = [];
+  panelState.settingsModels = [];
   let settingsProviders = [];
   /** Selected provider key in the models catalog: provider id or "__orphans__". */
-  let selectedSettingsProviderKey = "";
+  panelState.selectedSettingsProviderKey = "";
   /** @type {Record<string, { providerId?: string, providerName?: string, state?: string, message?: string }>} */
   let providerConnById = {};
   let settingsModes = [];
-  let settingsDefaultModelId = "";
-  let settingsLanguageValue = "auto";
+  panelState.settingsDefaultModelId = "";
+  panelState.settingsLanguageValue = "auto";
   let settingsWorkspaceName = "";
   let settingsDefaultContextWindow = 128000;
   let modelEditIndex = null;
@@ -2086,8 +2106,6 @@ const CORPORATE_PROVIDER_PRESETS = [
     capture: true,
   });
 
-  const ARCHIVE_ICON =
-    '<span class="material-symbols-outlined" aria-hidden="true">inventory_2</span>';
 
   const RESTORE_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">unarchive</span>';
@@ -2098,8 +2116,6 @@ const CORPORATE_PROVIDER_PRESETS = [
   const DELETE_SWEEP_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">delete_sweep</span>';
 
-  const CLOSE_ICON =
-    '<span class="material-symbols-outlined" aria-hidden="true">close</span>';
 
   const CHECK_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">check</span>';
@@ -2133,14 +2149,14 @@ const CORPORATE_PROVIDER_PRESETS = [
   let chatSearchActiveIndex = -1;
   let chatSearchHighlightTimer = null;
   let chatSearchPendingRequestId = "";
-  let pendingHighlightIndex = null;
-  let pendingOpenSearch = null;
+  panelState.pendingHighlightIndex = null;
+  panelState.pendingOpenSearch = null;
   let chatSearchMatchEls = [];
   let chatSearchMatchIndex = -1;
   let restoringChatScroll = false;
   let pendingScrollSync = 0;
   /** Follow live output only while the viewport is pinned to the bottom. */
-  let stickToBottom = true;
+  panelState.stickToBottom = true;
   const NEAR_BOTTOM_PX = 80;
   let scrollBottomRaf = 0;
 
@@ -2636,7 +2652,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (settingsFigmaPatHelpBtn) {
       settingsFigmaPatHelpBtn.textContent = t("figmaOpenTokenHelp");
     }
-    renderFigmaStatus(figmaStatus);
+    renderFigmaStatus(panelState.figmaStatus);
     if (settingsCommitNote) {
       settingsCommitNote.textContent = t("commitMessagesNote");
     }
@@ -2817,7 +2833,7 @@ const CORPORATE_PROVIDER_PRESETS = [
 
   let busy = false;
   let canRegenerate = false;
-  let uiMessagesCache = [];
+  panelState.uiMessagesCache = [];
   let pendingAttachments = [];
   let pendingSelections = [];
   /** @type {Array<{id: string, path: string, startLine: number, endLine: number}>} */
@@ -2833,7 +2849,7 @@ const CORPORATE_PROVIDER_PRESETS = [
    * right behind the first one.
    * @type {{ id: string, chatId: string, at: number } | null}
    */
-  let pendingQueuedSend = null;
+  panelState.pendingQueuedSend = null;
   const PENDING_QUEUED_SEND_TTL_MS = 15000;
   let drainScheduled = false;
   let mentionOpen = false;
@@ -2850,21 +2866,21 @@ const CORPORATE_PROVIDER_PRESETS = [
   let slashActiveIndex = 0;
   let slashQuery = "";
   let slashStart = -1;
-  let editingUserIndex = null;
-  let editingUserText = "";
-  let editingModelId = "";
-  let editingModeId = "";
-  let editingReasoningEffort = "";
-  let editingAttachments = [];
+  panelState.editingUserIndex = null;
+  panelState.editingUserText = "";
+  panelState.editingModelId = "";
+  panelState.editingModeId = "";
+  panelState.editingReasoningEffort = "";
+  panelState.editingAttachments = [];
   let editModelMenuOpen = false;
   let editModeMenuOpen = false;
   let editPlusMenuOpen = false;
   let editReasonMenuOpen = false;
   /** True while a host file picker was opened from the edit-composer "+" button. */
-  let pickAttachmentsForEdit = false;
+  panelState.pickAttachmentsForEdit = false;
   let harborEditPickerOpenedAt = 0;
   /** Timestamp of last edit-save / regenerate / branch pointer or submit. */
-  let harborEditSaveAt = 0;
+  panelState.harborEditSaveAt = 0;
   /** Timestamp of last JetBrains pointerdown for agents-rail / branch-pill switch. */
   let harborAgentNavAt = 0;
   let models = DEFAULT_MODELS.slice();
@@ -2873,20 +2889,20 @@ const CORPORATE_PROVIDER_PRESETS = [
   let plusMenuOpen = false;
   let modeMenuOpen = false;
   let reasonMenuOpen = false;
-  let agentMode = "auto";
+  panelState.agentMode = "auto";
   let selectedReasoningEffort = "medium";
   let selectedTddMode = false;
   let modeEditIndex = null;
   let modeEditSource = "settings";
-  let chatModes = [];
-  let streamingEl = null;
-  let streamingRenderScheduled = false;
-  let lastRunDurationMs = 0;
-  let lastTtftMs = 0;
+  panelState.chatModes = [];
+  panelState.streamingEl = null;
+  panelState.streamingRenderScheduled = false;
+  panelState.lastRunDurationMs = 0;
+  panelState.lastTtftMs = 0;
   /** Выходные токены последнего хода — для «62 ток/с» рядом со временем. */
-  let lastRunOutputTokens = 0;
+  panelState.lastRunOutputTokens = 0;
   /** Chat the last runDuration stamp belongs to (guards cross-chat paints). */
-  let lastRunDurationChatId = "";
+  panelState.lastRunDurationChatId = "";
   let composerDragDepth = 0;
   /** Live stopwatch: wall-clock ms when the current run started. */
   let runStartedAt = 0;
@@ -3269,25 +3285,25 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (!text && !attachments.length) {
       return;
     }
-    const modeForSend = normalizeAgentModeUi(item.mode || agentMode);
-    editingUserIndex = null;
-    editingUserText = "";
-    editingModelId = "";
-    editingModeId = "";
-    editingAttachments = [];
-    stickToBottom = true;
-    uiMessagesCache.push({
+    const modeForSend = normalizeAgentModeUi(item.mode || panelState.agentMode);
+    panelState.editingUserIndex = null;
+    panelState.editingUserText = "";
+    panelState.editingModelId = "";
+    panelState.editingModeId = "";
+    panelState.editingAttachments = [];
+    panelState.stickToBottom = true;
+    panelState.uiMessagesCache.push({
       role: "user",
       text,
       attachments,
       mode: modeForSend,
     });
-    appendMessage("user", text, uiMessagesCache.length - 1, -1, attachments);
+    appendMessage("user", text, panelState.uiMessagesCache.length - 1, -1, attachments);
     setBusy(true, { restartRun: true });
     // The previous run's fallback must not fire behind this send.
     cancelQueueDrainFallback();
     const clientSendId = `qs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    pendingQueuedSend = {
+    panelState.pendingQueuedSend = {
       id: clientSendId,
       chatId: String(activeChatId || ""),
       at: Date.now(),
@@ -3309,15 +3325,15 @@ const CORPORATE_PROVIDER_PRESETS = [
    * terminal messages arriving now belong to the previous run.
    */
   function awaitingQueuedSendAck() {
-    if (!pendingQueuedSend) {
+    if (!panelState.pendingQueuedSend) {
       return false;
     }
     if (
-      Date.now() - pendingQueuedSend.at > PENDING_QUEUED_SEND_TTL_MS ||
-      pendingQueuedSend.chatId !== String(activeChatId || "")
+      Date.now() - panelState.pendingQueuedSend.at > PENDING_QUEUED_SEND_TTL_MS ||
+      panelState.pendingQueuedSend.chatId !== String(activeChatId || "")
     ) {
       // Older host without ack, or the user switched chats — stop guarding.
-      pendingQueuedSend = null;
+      panelState.pendingQueuedSend = null;
       return false;
     }
     return true;
@@ -4608,7 +4624,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         if (!messagesEl || !messagesEl.contains(el)) {
           return false;
         }
-        harborEditSaveAt = Date.now();
+        panelState.harborEditSaveAt = Date.now();
         submitEditedUserMessage();
         return true;
       }
@@ -4623,12 +4639,12 @@ const CORPORATE_PROVIDER_PRESETS = [
         if (!messagesEl || !messagesEl.contains(el) || !canRegenerate) {
           return false;
         }
-        harborEditSaveAt = Date.now();
+        panelState.harborEditSaveAt = Date.now();
         pinChatToBottom();
         setBusy(true, { restartRun: true });
         host.postMessage({
           type: "regenerate",
-          agentMode,
+          agentMode: panelState.agentMode,
           reasoningEffort: selectedReasoningEffort || undefined,
         });
         return true;
@@ -4641,7 +4657,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         if (!Number.isInteger(index) || index < 0) {
           return false;
         }
-        harborEditSaveAt = Date.now();
+        panelState.harborEditSaveAt = Date.now();
         host.postMessage({ type: "branchFromMessage", messageIndex: index });
         return true;
       }
@@ -5170,7 +5186,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       textarea.focus();
       textarea.setSelectionRange(caret, caret);
       if (textarea.classList.contains("msg-edit-input")) {
-        editingUserText = next;
+        panelState.editingUserText = next;
       }
       autoResizePrompt();
       persistDraftPrompt();
@@ -5197,7 +5213,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     textarea.focus();
     textarea.setSelectionRange(caret, caret);
     if (textarea.classList.contains("msg-edit-input")) {
-      editingUserText = next;
+      panelState.editingUserText = next;
     }
     closeMentionMenu();
   }
@@ -5357,20 +5373,6 @@ const CORPORATE_PROVIDER_PRESETS = [
     );
   }
 
-  function renderUserTextWithMentions(text) {
-    const raw = String(text || "");
-    const re = /@([^\s@]+)/g;
-    let html = "";
-    let last = 0;
-    let match;
-    while ((match = re.exec(raw))) {
-      html += escapeHtml(raw.slice(last, match.index));
-      html += renderMentionChip(match[1]);
-      last = match.index + match[0].length;
-    }
-    html += escapeHtml(raw.slice(last));
-    return html;
-  }
 
   function displayAttachmentName(att) {
     const kind = String(att?.kind || "");
@@ -5682,10 +5684,10 @@ const CORPORATE_PROVIDER_PRESETS = [
   /** Scroll to end only if pinned (or forced — new send / full re-render). */
   function scrollToBottom(options) {
     const force = Boolean(options && options.force);
-    if (!force && !stickToBottom) {
+    if (!force && !panelState.stickToBottom) {
       return;
     }
-    stickToBottom = true;
+    panelState.stickToBottom = true;
     applyScrollToBottom();
     if (scrollBottomRaf) {
       return;
@@ -5701,7 +5703,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function pinChatToBottom() {
-    stickToBottom = true;
+    panelState.stickToBottom = true;
     scrollToBottom({ force: true });
   }
 
@@ -5821,7 +5823,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   function restoreChatScroll(scrollTop) {
     if (typeof scrollTop === "number" && Number.isFinite(scrollTop)) {
       messagesEl.scrollTop = scrollTop;
-      stickToBottom = isNearBottom();
+      panelState.stickToBottom = isNearBottom();
     } else {
       scrollToBottom({ force: true });
     }
@@ -5976,11 +5978,11 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function focusEditingInput() {
-    if (!Number.isInteger(editingUserIndex)) {
+    if (!Number.isInteger(panelState.editingUserIndex)) {
       return;
     }
     const input = messagesEl.querySelector(
-      `.msg-edit-input[data-index="${editingUserIndex}"]`
+      `.msg-edit-input[data-index="${panelState.editingUserIndex}"]`
     );
     if (!(input instanceof HTMLTextAreaElement)) {
       return;
@@ -5993,7 +5995,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function startEditingUserMessage(index) {
-    const item = uiMessagesCache[index];
+    const item = panelState.uiMessagesCache[index];
     if (!item || item.role !== "user" || busy) {
       return;
     }
@@ -6003,18 +6005,23 @@ const CORPORATE_PROVIDER_PRESETS = [
     closeEditModeMenu();
     closeEditPlusMenu();
     closeEditReasonMenu();
-    pickAttachmentsForEdit = false;
-    editingUserIndex = index;
-    editingUserText = String(item.text || "");
-    editingModelId = selectedModelId || models[0]?.id || "";
-    editingModeId = normalizeAgentModeUi(item.mode || agentMode || "agent");
-    editingReasoningEffort = modelSupportsReasoning(editingModelId)
-      ? clampReasonLevel(selectedReasoningEffort, editingModelId) ||
-        defaultReasonForModel(editingModelId)
+    panelState.pickAttachmentsForEdit = false;
+    panelState.editingUserIndex = index;
+    panelState.editingUserText = String(item.text || "");
+    panelState.editingModelId = selectedModelId || models[0]?.id || "";
+    panelState.editingModeId = normalizeAgentModeUi(item.mode || panelState.agentMode || "agent");
+    panelState.editingReasoningEffort = modelSupportsReasoning(panelState.editingModelId)
+      ? clampReasonLevel(selectedReasoningEffort, panelState.editingModelId) ||
+        defaultReasonForModel(panelState.editingModelId)
       : "";
-    editingAttachments = Array.isArray(item.attachments)
+    panelState.editingAttachments = Array.isArray(item.attachments)
       ? item.attachments.slice()
       : [];
+    // Local alias, deliberately: tests/chatScroll.test.js greps
+    // `renderMessages(uiMessagesCache, "restore", preservedScrollTop)` verbatim
+    // and is not ours to change. Snapshotted right before the call, so the
+    // value cannot go stale in between.
+    const uiMessagesCache = panelState.uiMessagesCache;
     renderMessages(uiMessagesCache, "restore", preservedScrollTop);
   }
 
@@ -6024,18 +6031,20 @@ const CORPORATE_PROVIDER_PRESETS = [
     closeEditModeMenu();
     closeEditPlusMenu();
     closeEditReasonMenu();
-    pickAttachmentsForEdit = false;
-    editingUserIndex = null;
-    editingUserText = "";
-    editingModelId = "";
-    editingModeId = "";
-    editingReasoningEffort = "";
-    editingAttachments = [];
+    panelState.pickAttachmentsForEdit = false;
+    panelState.editingUserIndex = null;
+    panelState.editingUserText = "";
+    panelState.editingModelId = "";
+    panelState.editingModeId = "";
+    panelState.editingReasoningEffort = "";
+    panelState.editingAttachments = [];
+    // Same local alias as in startEditingUserMessage — see the note there.
+    const uiMessagesCache = panelState.uiMessagesCache;
     renderMessages(uiMessagesCache, "restore", preservedScrollTop);
   }
 
   function submitEditedUserMessage() {
-    if (!Number.isInteger(editingUserIndex)) {
+    if (!Number.isInteger(panelState.editingUserIndex)) {
       return;
     }
     if (busy) {
@@ -6047,13 +6056,13 @@ const CORPORATE_PROVIDER_PRESETS = [
       return;
     }
     const input = messagesEl.querySelector(
-      `.msg-edit-input[data-index="${editingUserIndex}"]`
+      `.msg-edit-input[data-index="${panelState.editingUserIndex}"]`
     );
     if (input instanceof HTMLTextAreaElement) {
-      editingUserText = input.value;
+      panelState.editingUserText = input.value;
     }
-    const nextText = editingUserText.trim();
-    const attachments = editingAttachments.slice();
+    const nextText = panelState.editingUserText.trim();
+    const attachments = panelState.editingAttachments.slice();
     if (!nextText && !attachments.length) {
       showCopyToast(
         UI_LANG === "ru" ? "Введите текст сообщения." : "Enter a message."
@@ -6061,47 +6070,47 @@ const CORPORATE_PROVIDER_PRESETS = [
       return;
     }
     const model =
-      editingModelId || selectedModelId || models[0]?.id || "";
-    const mode = normalizeAgentModeUi(editingModeId || agentMode);
+      panelState.editingModelId || selectedModelId || models[0]?.id || "";
+    const mode = normalizeAgentModeUi(panelState.editingModeId || panelState.agentMode);
     if (model && model !== selectedModelId) {
       setSelectedModel(model, true);
     }
-    if (mode && mode !== agentMode) {
+    if (mode && mode !== panelState.agentMode) {
       setAgentMode(mode, { close: true, notify: true, focus: false });
     }
     closeEditModelMenu();
     closeEditModeMenu();
     closeEditPlusMenu();
     closeEditReasonMenu();
-    pickAttachmentsForEdit = false;
-    harborEditSaveAt = Date.now();
-    stickToBottom = true;
+    panelState.pickAttachmentsForEdit = false;
+    panelState.harborEditSaveAt = Date.now();
+    panelState.stickToBottom = true;
     // Live tool steps never enter uiMessagesCache, so the raw index drifts
     // from the host's uiMessages; the user ordinal matches on both sides.
     let userOrdinal = 0;
-    for (let i = 0; i < editingUserIndex; i++) {
-      if (uiMessagesCache[i]?.role === "user") {
+    for (let i = 0; i < panelState.editingUserIndex; i++) {
+      if (panelState.uiMessagesCache[i]?.role === "user") {
         userOrdinal += 1;
       }
     }
     setBusy(true, { restartRun: true });
     host.postMessage({
       type: "editUserMessage",
-      index: editingUserIndex,
+      index: panelState.editingUserIndex,
       userOrdinal,
       text: nextText,
       model,
       agentMode: mode,
       reasoningEffort:
-        editingReasoningEffort || selectedReasoningEffort || undefined,
+        panelState.editingReasoningEffort || selectedReasoningEffort || undefined,
       attachments: attachments.map(attachmentPayload),
     });
-    editingUserIndex = null;
-    editingUserText = "";
-    editingModelId = "";
-    editingModeId = "";
-    editingReasoningEffort = "";
-    editingAttachments = [];
+    panelState.editingUserIndex = null;
+    panelState.editingUserText = "";
+    panelState.editingModelId = "";
+    panelState.editingModeId = "";
+    panelState.editingReasoningEffort = "";
+    panelState.editingAttachments = [];
   }
 
   /**
@@ -6110,13 +6119,13 @@ const CORPORATE_PROVIDER_PRESETS = [
    * stopped), drop that dead composer so the bubble can be edited again.
    */
   function dropStaleEditComposer() {
-    if (Number.isInteger(editingUserIndex) || !messagesEl) {
+    if (Number.isInteger(panelState.editingUserIndex) || !messagesEl) {
       return;
     }
     if (!messagesEl.querySelector(".msg-edit-composer")) {
       return;
     }
-    renderMessages(uiMessagesCache, "restore", messagesEl.scrollTop);
+    renderMessages(panelState.uiMessagesCache, "restore", messagesEl.scrollTop);
   }
 
   function eventTargetElement(event) {
@@ -6145,7 +6154,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     }
     event.preventDefault();
     event.stopPropagation();
-    if (Date.now() - harborEditSaveAt < 450) {
+    if (Date.now() - panelState.harborEditSaveAt < 450) {
       return true;
     }
     submitEditedUserMessage();
@@ -6158,7 +6167,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function modeDisplayName(id) {
-    const modes = chatModes.length ? chatModes : DEFAULT_CHAT_MODES;
+    const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     const wanted = String(id || "").trim();
     const raw =
       modes.find((m) => m.id === wanted) ||
@@ -6187,7 +6196,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className =
-        "model-option" + (model.id === editingModelId ? " is-active" : "");
+        "model-option" + (model.id === panelState.editingModelId ? " is-active" : "");
       btn.setAttribute("role", "option");
       btn.setAttribute("data-model-id", model.id);
       btn.dataset.id = model.id;
@@ -6197,7 +6206,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       label.textContent = model.label || model.id;
       btn.appendChild(label);
 
-      if (model.id === editingModelId) {
+      if (model.id === panelState.editingModelId) {
         const check = document.createElement("span");
         check.className = "model-check";
         check.innerHTML = CHECK_ICON;
@@ -6448,13 +6457,13 @@ const CORPORATE_PROVIDER_PRESETS = [
       closeEditModelMenu();
       return;
     }
-    editingModelId = next;
-    if (modelSupportsReasoning(editingModelId)) {
-      editingReasoningEffort =
-        clampReasonLevel(editingReasoningEffort, editingModelId) ||
-        defaultReasonForModel(editingModelId);
+    panelState.editingModelId = next;
+    if (modelSupportsReasoning(panelState.editingModelId)) {
+      panelState.editingReasoningEffort =
+        clampReasonLevel(panelState.editingReasoningEffort, panelState.editingModelId) ||
+        defaultReasonForModel(panelState.editingModelId);
     } else {
-      editingReasoningEffort = "";
+      panelState.editingReasoningEffort = "";
     }
     const picker = getEditModelPicker();
     const label = picker
@@ -6463,7 +6472,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     const trigger = picker
       ? picker.querySelector(".msg-edit-model-trigger")
       : null;
-    const full = modelDisplayName(editingModelId);
+    const full = modelDisplayName(panelState.editingModelId);
     if (label) {
       label.textContent = shortModelChip(full);
     }
@@ -6520,7 +6529,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       return;
     }
     menuEl.innerHTML = "";
-    const modes = chatModes.length ? chatModes : DEFAULT_CHAT_MODES;
+    const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     if (!modes.length) {
       const empty = document.createElement("div");
       empty.className = "model-option is-empty";
@@ -6528,7 +6537,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       menuEl.appendChild(empty);
       return;
     }
-    const activeId = normalizeAgentModeUi(editingModeId || agentMode);
+    const activeId = normalizeAgentModeUi(panelState.editingModeId || panelState.agentMode);
     for (const sourceMode of modes) {
       const mode = localizeModeMeta(sourceMode);
       const btn = document.createElement("button");
@@ -6617,22 +6626,22 @@ const CORPORATE_PROVIDER_PRESETS = [
 
   function selectEditingMode(id) {
     const next = normalizeAgentModeUi(id);
-    editingModeId = next;
+    panelState.editingModeId = next;
     const picker = getEditModePicker();
     const label = picker
       ? picker.querySelector(".msg-edit-mode-label")
       : null;
     if (label) {
-      label.textContent = modeDisplayName(editingModeId);
+      label.textContent = modeDisplayName(panelState.editingModeId);
     }
     if (picker) {
-      applyModeAccentToElement(picker, editingModeId);
+      applyModeAccentToElement(picker, panelState.editingModeId);
     }
     const editComposer = messagesEl
       ? messagesEl.querySelector(".msg-edit-composer")
       : null;
     if (editComposer) {
-      applyModeAccentToElement(editComposer, editingModeId);
+      applyModeAccentToElement(editComposer, panelState.editingModeId);
     }
     closeEditModeMenu();
   }
@@ -6743,7 +6752,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       return;
     }
     const supported = modelSupportsReasoning(
-      editingModelId || selectedModelId
+      panelState.editingModelId || selectedModelId
     );
     /** @type {HTMLElement} */ (picker).hidden = !supported;
     if (!supported) {
@@ -6751,8 +6760,8 @@ const CORPORATE_PROVIDER_PRESETS = [
       return;
     }
     const level =
-      clampReasonLevel(editingReasoningEffort, editingModelId || selectedModelId) ||
-      defaultReasonForModel(editingModelId || selectedModelId);
+      clampReasonLevel(panelState.editingReasoningEffort, panelState.editingModelId || selectedModelId) ||
+      defaultReasonForModel(panelState.editingModelId || selectedModelId);
     const label = picker.querySelector(".msg-edit-reason-label");
     const trigger = picker.querySelector(".msg-edit-reason-trigger");
     if (label) {
@@ -6768,8 +6777,8 @@ const CORPORATE_PROVIDER_PRESETS = [
       return;
     }
     menuEl.innerHTML = "";
-    const editModelId = editingModelId || selectedModelId;
-    const activeLevel = clampReasonLevel(editingReasoningEffort, editModelId);
+    const editModelId = panelState.editingModelId || selectedModelId;
+    const activeLevel = clampReasonLevel(panelState.editingReasoningEffort, editModelId);
     for (const level of reasonLevelsForModel(editModelId)) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -6843,14 +6852,14 @@ const CORPORATE_PROVIDER_PRESETS = [
 
   function selectEditingReasoningEffort(id) {
     const next = normalizeReasonLevel(id);
-    if (!modelSupportsReasoning(editingModelId || selectedModelId)) {
-      editingReasoningEffort = "";
+    if (!modelSupportsReasoning(panelState.editingModelId || selectedModelId)) {
+      panelState.editingReasoningEffort = "";
       updateEditReasonPickerUI();
       closeEditReasonMenu();
       return;
     }
-    editingReasoningEffort =
-      next || defaultReasonForModel(editingModelId || selectedModelId);
+    panelState.editingReasoningEffort =
+      next || defaultReasonForModel(panelState.editingModelId || selectedModelId);
     updateEditReasonPickerUI();
     closeEditReasonMenu();
   }
@@ -6872,7 +6881,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     let container = composer.querySelector(
       ".msg-attachments.msg-edit-attach-preview"
     );
-    if (!editingAttachments.length) {
+    if (!panelState.editingAttachments.length) {
       if (container) {
         container.remove();
       }
@@ -6888,7 +6897,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         composer.prepend(container);
       }
     }
-    container.innerHTML = editingAttachments
+    container.innerHTML = panelState.editingAttachments
       .map((att) => {
         const full = String(att.path || att.name || "file");
         const title = escapeHtml(full);
@@ -6923,19 +6932,19 @@ const CORPORATE_PROVIDER_PRESETS = [
     }
     let changed = false;
     for (const item of list) {
-      if (editingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
+      if (panelState.editingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
         break;
       }
       const id =
         item.id ||
         `local_${Date.now()}_${cryptoToken(7)}`;
-      if (editingAttachments.some((a) => a.id === id)) {
+      if (panelState.editingAttachments.some((a) => a.id === id)) {
         continue;
       }
       const kind = attachmentLooksLikeImage(item)
         ? "image"
         : item.kind || "file";
-      editingAttachments.push({
+      panelState.editingAttachments.push({
         id,
         kind,
         name: item.name || "file",
@@ -6954,9 +6963,9 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function removeEditingAttachment(id) {
-    const before = editingAttachments.length;
-    editingAttachments = editingAttachments.filter((a) => a.id !== id);
-    if (editingAttachments.length !== before) {
+    const before = panelState.editingAttachments.length;
+    panelState.editingAttachments = panelState.editingAttachments.filter((a) => a.id !== id);
+    if (panelState.editingAttachments.length !== before) {
       refreshEditingAttachmentsPreview();
     }
   }
@@ -6990,7 +6999,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     const action = item.getAttribute("data-action");
     closeEditPlusMenu();
     if (action === "file") {
-      pickAttachmentsForEdit = true;
+      panelState.pickAttachmentsForEdit = true;
       host.postMessage({ type: "pickAttachments" });
     }
     return true;
@@ -7190,7 +7199,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       `Context: ${tip.replace(/\n/g, " · ")}`
     );
     contextRingEl.hidden = false;
-    if (stickToBottom) {
+    if (panelState.stickToBottom) {
       scrollToBottom();
     }
   }
@@ -7254,15 +7263,6 @@ const CORPORATE_PROVIDER_PRESETS = [
   function canonicalToolName(raw) {
     const n = String(raw || "").trim();
     return TOOL_NAME_ALIASES[n] || n;
-  }
-
-  /** Shorten a filesystem path for one-line display (keep basename + parent). */
-  function shortPath(p) {
-    const s = String(p || "").trim();
-    if (!s) return "";
-    const parts = s.split(/[\\/]/).filter(Boolean);
-    if (parts.length <= 2) return s;
-    return `…/${parts.slice(-2).join("/")}`;
   }
 
   /** Basename only — option C timeline rows. */
@@ -7804,34 +7804,6 @@ const CORPORATE_PROVIDER_PRESETS = [
     }
   }
 
-  function toolWorkingLabel(kind) {
-    switch (kind) {
-      case "read":
-        return t("toolReading");
-      case "list":
-        return t("toolListing");
-      case "write":
-      case "replace":
-        return t("toolWriting");
-      case "run":
-        return t("toolRunning");
-      case "fetch":
-        return t("toolFetching");
-      case "open":
-        return t("toolOpening");
-      case "mcp":
-        return t("toolMcp");
-      case "vision":
-        return t("toolVision");
-      case "explore":
-        return t("toolExploring");
-      case "search":
-        return t("toolSearching");
-      default:
-        return t("toolWorking");
-    }
-  }
-
   function toolTypeLabels(group) {
     const counts = new Map();
     for (const el of group.querySelectorAll(".msg.tool")) {
@@ -8010,14 +7982,14 @@ const CORPORATE_PROVIDER_PRESETS = [
     sealToolGroups();
     markFailedToolGroups();
     if (msg) {
-      const last = uiMessagesCache[uiMessagesCache.length - 1];
+      const last = panelState.uiMessagesCache[panelState.uiMessagesCache.length - 1];
       const same =
         last &&
         last.role === "error" &&
         String(last.text || "") === msg &&
         String(last.detail || "") === full;
       if (!same) {
-        uiMessagesCache.push({
+        panelState.uiMessagesCache.push({
           role: "error",
           text: msg,
           ...(full ? { detail: full } : {}),
@@ -8025,7 +7997,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         appendMessage(
           "error",
           msg,
-          uiMessagesCache.length - 1,
+          panelState.uiMessagesCache.length - 1,
           -1,
           undefined,
           true,
@@ -8054,10 +8026,10 @@ const CORPORATE_PROVIDER_PRESETS = [
     // Host `runDuration` may arrive after finalize hid the time (no step
     // stamp yet) — paint it so «выполнено · … · 18,6 с» is not lost.
     if (
-      lastRunDurationMs > 0 &&
-      lastRunDurationChatId === String(activeChatId || "")
+      panelState.lastRunDurationMs > 0 &&
+      panelState.lastRunDurationChatId === String(activeChatId || "")
     ) {
-      applyRunDurationToTimeline(lastRunDurationMs, lastTtftMs, lastRunOutputTokens);
+      applyRunDurationToTimeline(panelState.lastRunDurationMs, panelState.lastTtftMs, panelState.lastRunOutputTokens);
     }
   }
 
@@ -8425,27 +8397,6 @@ const CORPORATE_PROVIDER_PRESETS = [
     }
   }
 
-  function createReasoningGroup() {
-    const group = document.createElement("div");
-    group.className = "reasoning-group is-collapsed";
-    group.innerHTML =
-      `<button type="button" class="reasoning-group-toggle" aria-expanded="false">` +
-      `<span class="material-symbols-outlined reasoning-group-chevron" aria-hidden="true">expand_more</span>` +
-      `<span class="material-symbols-outlined reasoning-group-icon" aria-hidden="true">psychology</span>` +
-      `<span class="reasoning-group-summary">${escapeHtml(t("thinkingWorking"))}</span>` +
-      `</button>` +
-      `<div class="reasoning-group-body"><div class="reasoning-text"></div></div>`;
-    return group;
-  }
-
-  function getActiveReasoningGroup() {
-    return null;
-  }
-
-  function ensureActiveReasoningGroup() {
-    return null;
-  }
-
   function isThinkingPlaceholder(text) {
     const raw = String(text || "").trim();
     return (
@@ -8491,12 +8442,12 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function clearStoppedRunArtifacts() {
-    if (streamingEl) {
-      const wrap = streamingEl.closest(".msg-wrap-assistant");
-      (wrap || streamingEl).remove();
-      streamingEl = null;
+    if (panelState.streamingEl) {
+      const wrap = panelState.streamingEl.closest(".msg-wrap-assistant");
+      (wrap || panelState.streamingEl).remove();
+      panelState.streamingEl = null;
     }
-    streamingRenderScheduled = false;
+    panelState.streamingRenderScheduled = false;
 
     const turn =
       currentChatTurnEl && messagesEl.contains(currentChatTurnEl)
@@ -8525,10 +8476,10 @@ const CORPORATE_PROVIDER_PRESETS = [
     }
 
     while (
-      uiMessagesCache.length &&
-      uiMessagesCache[uiMessagesCache.length - 1]?.role === "tool"
+      panelState.uiMessagesCache.length &&
+      panelState.uiMessagesCache[panelState.uiMessagesCache.length - 1]?.role === "tool"
     ) {
-      uiMessagesCache.pop();
+      panelState.uiMessagesCache.pop();
     }
 
     // Stop button: the host may not succeed in re-posting the todo card with
@@ -9590,6 +9541,19 @@ const CORPORATE_PROVIDER_PRESETS = [
       }
     } else if (turnScope.firstChild !== todoEl) {
       turnScope.insertBefore(todoEl, turnScope.firstChild);
+    }
+  }
+
+  /**
+   * Re-pin every update_todo plan card under its user prompt. Safe to call
+   * repeatedly — positionTodoPlanAfterUser is a same-position no-op. Wired to
+   * the ResizeObserver in 19-clipboard-bindings.js: a reflow can change a user
+   * bubble's height, and the plan card must stay directly under it.
+   */
+  function relpinAllTodoTops() {
+    for (const todoEl of messagesEl.querySelectorAll(".agent-step-todo")) {
+      const turnScope = todoEl.closest(".chat-turn") || messagesEl;
+      positionTodoPlanAfterUser(turnScope, todoEl);
     }
   }
 
@@ -10796,7 +10760,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       highlightMessageByIndex(messageIndex);
       return;
     }
-    pendingHighlightIndex = messageIndex;
+    panelState.pendingHighlightIndex = messageIndex;
     const payload = {
       type: "openSearchHit",
       agentId: hit.agentId,
@@ -10814,7 +10778,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     }
     const fromAgents = Boolean(opts && opts.fromAgents);
     if (chatScreen && chatScreen.hidden) {
-      pendingOpenSearch = opts || { fromAgents: true };
+      panelState.pendingOpenSearch = opts || { fromAgents: true };
       if (activeAgentId) {
         host.postMessage({ type: "openAgent", agentId: activeAgentId });
       }
@@ -11020,7 +10984,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       promptCache: baseUrlSuggestsPromptCache(baseUrl),
     };
     settingsProviders.push(next);
-    selectedSettingsProviderKey = id;
+    panelState.selectedSettingsProviderKey = id;
     return id;
   }
 
@@ -11142,7 +11106,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     closeProviderEditModal();
     setProvidersHint("");
     if (next.id) {
-      selectedSettingsProviderKey = String(next.id).trim();
+      panelState.selectedSettingsProviderKey = String(next.id).trim();
     }
     renderSettingsProviders();
     renderSettingsModels();
@@ -11170,14 +11134,14 @@ const CORPORATE_PROVIDER_PRESETS = [
       const usedIds = new Set(
         settingsProviders.map((p) => String(p.id || "").trim()).filter(Boolean)
       );
-      return settingsModels
+      return panelState.settingsModels
         .map((model, index) => ({ model, index }))
         .filter(({ model }) => {
           const pid = String(model.providerId || "").trim();
           return !pid || !usedIds.has(pid);
         });
     }
-    return settingsModels
+    return panelState.settingsModels
       .map((model, index) => ({ model, index }))
       .filter(
         ({ model }) => String(model.providerId || "").trim() === key
@@ -11197,31 +11161,31 @@ const CORPORATE_PROVIDER_PRESETS = [
   function ensureSelectedSettingsProvider() {
     const keys = listProviderSelectionKeys();
     if (!keys.length) {
-      selectedSettingsProviderKey = "";
+      panelState.selectedSettingsProviderKey = "";
       return;
     }
-    if (!keys.includes(selectedSettingsProviderKey)) {
-      selectedSettingsProviderKey = keys[0];
+    if (!keys.includes(panelState.selectedSettingsProviderKey)) {
+      panelState.selectedSettingsProviderKey = keys[0];
     }
   }
 
   function selectSettingsProvider(key) {
     const next = String(key || "");
-    if (next && next === selectedSettingsProviderKey) {
+    if (next && next === panelState.selectedSettingsProviderKey) {
       return;
     }
-    selectedSettingsProviderKey = next;
+    panelState.selectedSettingsProviderKey = next;
     renderSettingsCatalog();
   }
 
   function selectedProviderLabel() {
-    if (!selectedSettingsProviderKey) {
+    if (!panelState.selectedSettingsProviderKey) {
       return "";
     }
-    if (selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY) {
+    if (panelState.selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY) {
       return t("otherProvider");
     }
-    return providerLabel(selectedSettingsProviderKey);
+    return providerLabel(panelState.selectedSettingsProviderKey);
   }
 
   function looksLikeGennadiyProvider(provider) {
@@ -11242,7 +11206,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     const row = document.createElement("div");
     const providerId = String(provider.id || "").trim();
     const selectionKey = providerId || ORPHANS_PROVIDER_KEY;
-    const selected = selectedSettingsProviderKey === selectionKey;
+    const selected = panelState.selectedSettingsProviderKey === selectionKey;
     const gennadiy = looksLikeGennadiyProvider(provider);
     row.className =
       "settings-provider-head settings-provider-select" +
@@ -11427,7 +11391,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function appendOrphanProviderHead(listEl) {
-    const selected = selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY;
+    const selected = panelState.selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY;
     const modelCount = modelsForProviderKey(ORPHANS_PROVIDER_KEY).length;
     const row = document.createElement("div");
     row.className =
@@ -11520,7 +11484,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     settingsProvidersList.innerHTML = "";
     settingsModelsList.innerHTML = "";
 
-    if (!settingsProviders.length && !settingsModels.length) {
+    if (!settingsProviders.length && !panelState.settingsModels.length) {
       settingsProvidersList.innerHTML = "";
       settingsProvidersList.appendChild(buildProvidersOnboarding());
       settingsModelsList.innerHTML =
@@ -11549,14 +11513,14 @@ const CORPORATE_PROVIDER_PRESETS = [
     const titleEl = document.createElement("div");
     titleEl.className = "settings-catalog-models-title";
     titleEl.textContent =
-      selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY
+      panelState.selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY
         ? t("otherProvider")
         : selectedProviderLabel() || t("models");
     header.appendChild(titleEl);
     const countEl = document.createElement("div");
     countEl.className = "settings-catalog-models-count";
-    const entries = selectedSettingsProviderKey
-      ? modelsForProviderKey(selectedSettingsProviderKey)
+    const entries = panelState.selectedSettingsProviderKey
+      ? modelsForProviderKey(panelState.selectedSettingsProviderKey)
       : [];
     countEl.textContent = String(entries.length);
     header.appendChild(countEl);
@@ -11567,7 +11531,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     }
     settingsModelsList.appendChild(header);
 
-    if (!selectedSettingsProviderKey) {
+    if (!panelState.selectedSettingsProviderKey) {
       const empty = document.createElement("div");
       empty.className = "settings-models-empty";
       empty.textContent = t("selectProviderToSeeModels");
@@ -11591,7 +11555,7 @@ const CORPORATE_PROVIDER_PRESETS = [
 
   function appendDeleteAllModelsControl(header, count) {
     const confirming =
-      settingsModelsDeleteAllConfirmKey === selectedSettingsProviderKey;
+      settingsModelsDeleteAllConfirmKey === panelState.selectedSettingsProviderKey;
     if (!confirming) {
       settingsModelsDeleteAllConfirmKey = "";
       const btn = document.createElement("button");
@@ -11601,7 +11565,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       btn.setAttribute("aria-label", t("deleteAllModels"));
       btn.innerHTML = DELETE_SWEEP_ICON;
       btn.addEventListener("click", () => {
-        settingsModelsDeleteAllConfirmKey = selectedSettingsProviderKey;
+        settingsModelsDeleteAllConfirmKey = panelState.selectedSettingsProviderKey;
         renderSettingsCatalog();
       });
       header.appendChild(btn);
@@ -11632,7 +11596,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function deleteAllModelsOfSelectedProvider() {
-    const key = selectedSettingsProviderKey;
+    const key = panelState.selectedSettingsProviderKey;
     settingsModelsDeleteAllConfirmKey = "";
     if (!key) {
       return;
@@ -11642,7 +11606,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       renderSettingsCatalog();
       return;
     }
-    settingsModels = settingsModels.filter((_, index) => !drop.has(index));
+    panelState.settingsModels = panelState.settingsModels.filter((_, index) => !drop.has(index));
     setModelsHint("");
     renderSettingsModels();
     schedulePersistSettings(0);
@@ -11664,7 +11628,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         .filter(Boolean)
     );
     settingsCommitMessageModelIds = [...selected];
-    const enabled = settingsModels
+    const enabled = panelState.settingsModels
       .filter((m) => m && m.id && m.enabled !== false)
       .slice()
       .sort((a, b) =>
@@ -11720,7 +11684,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         .filter(Boolean)
     );
     settingsVisionModelIds = [...selected];
-    const enabled = settingsModels
+    const enabled = panelState.settingsModels
       .filter((m) => m && m.id && m.enabled !== false)
       .slice()
       .sort((a, b) => {
@@ -12100,7 +12064,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function sortSettingsModels() {
-    settingsModels.sort((a, b) => {
+    panelState.settingsModels.sort((a, b) => {
       const favA = a.favorite === true ? 0 : 1;
       const favB = b.favorite === true ? 0 : 1;
       if (favA !== favB) {
@@ -12127,7 +12091,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     const byId = new Map();
     const rowKey = (m) =>
       `${String(m.providerId || "").trim()}|${String(m.id || "").trim()}`;
-    for (const model of settingsModels) {
+    for (const model of panelState.settingsModels) {
       const id = String(model.id || "").trim();
       if (id) {
         byId.set(rowKey(model), cloneModel(model));
@@ -12183,10 +12147,10 @@ const CORPORATE_PROVIDER_PRESETS = [
         added += 1;
       }
     }
-    settingsModels = Array.from(byId.values());
+    panelState.settingsModels = Array.from(byId.values());
     sortSettingsModels();
     renderSettingsModels();
-    return { added, updated, total: settingsModels.filter((m) => m.id).length };
+    return { added, updated, total: panelState.settingsModels.filter((m) => m.id).length };
   }
 
   function addMissingModelsFromIds(ids, providerId) {
@@ -12194,7 +12158,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     // Key by provider+id: the same wire id can exist on several providers
     // (ai-platform + гена both serve `deepseek-v4.1-flash`).
     const existing = new Set(
-      settingsModels
+      panelState.settingsModels
         .map((m) => `${String(m.providerId || "").trim()}|${String(m.id || "").trim()}`)
         .filter((k) => !k.endsWith("|"))
     );
@@ -12212,7 +12176,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       }
       const extra = fetchModelsById.get(id) || {};
       // Unique picker id when another provider already owns this wire id.
-      const idTaken = settingsModels.some(
+      const idTaken = panelState.settingsModels.some(
         (m) => String(m.id || "").trim() === id
       );
       const pickerId = idTaken ? `${provider}/${id}` : id;
@@ -12229,7 +12193,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       existing.add(key);
     }
     if (!incoming.length) {
-      return { added: 0, skipped, total: settingsModels.filter((m) => m.id).length };
+      return { added: 0, skipped, total: panelState.settingsModels.filter((m) => m.id).length };
     }
     const result = upsertModels(incoming, provider);
     return { added: result.added, skipped, total: result.total };
@@ -12238,7 +12202,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   function fillExistingModelLimitsFromFetch() {
     const provider = String(fetchModelsProviderId || "").trim();
     let changed = 0;
-    for (const model of settingsModels) {
+    for (const model of panelState.settingsModels) {
       const id = String(model.id || "").trim();
       if (!id) {
         continue;
@@ -12437,7 +12401,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       return [];
     }
     const listed = new Set(fetchModelsIds.map((id) => String(id || "").trim()));
-    return settingsModels
+    return panelState.settingsModels
       .filter((m) => String(m.providerId || "").trim() === provider)
       .map((m) => wireModelId(m))
       .filter((id) => id && !listed.has(id));
@@ -12493,7 +12457,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     // Do not treat other providers' rows as "already here" — the same
     // `deepseek-v4.1-flash` can exist on default and on гена.
     fetchModelsExisting = new Set(
-      settingsModels
+      panelState.settingsModels
         .filter((m) => String(m.providerId || "").trim() === provider.id)
         .map((m) => wireModelId(m))
         .filter(Boolean)
@@ -12562,13 +12526,13 @@ const CORPORATE_PROVIDER_PRESETS = [
     const provider = String(fetchModelsProviderId || "").trim();
     let removed = 0;
     if (stale.size) {
-      const before = settingsModels.length;
-      settingsModels = settingsModels.filter(
+      const before = panelState.settingsModels.length;
+      panelState.settingsModels = panelState.settingsModels.filter(
         (m) =>
           String(m.providerId || "").trim() !== provider ||
           !stale.has(wireModelId(m))
       );
-      removed = before - settingsModels.length;
+      removed = before - panelState.settingsModels.length;
     }
     const result = selectedNew.length
       ? addMissingModelsFromIds(selectedNew, fetchModelsProviderId)
@@ -12840,7 +12804,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function exportModelsToJson() {
-    const payload = settingsModels
+    const payload = panelState.settingsModels
       .filter((m) => String(m.id || "").trim())
       .map((m) => {
         const row = {
@@ -12876,14 +12840,14 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function firstEnabledSettingsModelId() {
-    const model = settingsModels.find(
+    const model = panelState.settingsModels.find(
       (m) => String(m.id || "").trim() && m.enabled !== false
     );
     return model ? String(model.id).trim() : "";
   }
 
   function syncDefaultModelSelect() {
-    settingsDefaultModelId = firstEnabledSettingsModelId();
+    panelState.settingsDefaultModelId = firstEnabledSettingsModelId();
   }
 
   function setModelEditMode(mode) {
@@ -12956,7 +12920,7 @@ const CORPORATE_PROVIDER_PRESETS = [
           contextWindow: undefined,
           maxOutputTokens: undefined,
         }
-      : settingsModels[index] || { id: "", label: "", providerId: "" };
+      : panelState.settingsModels[index] || { id: "", label: "", providerId: "" };
     if (modelEditTitle) {
       modelEditTitle.textContent = isNew ? t("addModels") : t("modelSettings");
     }
@@ -12973,9 +12937,9 @@ const CORPORATE_PROVIDER_PRESETS = [
       modelEditLabel.value = model.label || "";
     }
     const preferredProvider = isNew
-      ? (selectedSettingsProviderKey &&
-        selectedSettingsProviderKey !== ORPHANS_PROVIDER_KEY
-          ? selectedSettingsProviderKey
+      ? (panelState.selectedSettingsProviderKey &&
+        panelState.selectedSettingsProviderKey !== ORPHANS_PROVIDER_KEY
+          ? panelState.selectedSettingsProviderKey
           : primaryProviderId()) || NEW_PROVIDER_VALUE
       : model.providerId || primaryProviderId() || NEW_PROVIDER_VALUE;
     fillModelProviderSelect(preferredProvider);
@@ -13079,32 +13043,32 @@ const CORPORATE_PROVIDER_PRESETS = [
     }
 
     if (modelEditIndex === -1) {
-      const existing = settingsModels.findIndex((m) => m.id === id);
+      const existing = panelState.settingsModels.findIndex((m) => m.id === id);
       if (existing >= 0) {
-        const prev = settingsModels[existing];
-        settingsModels[existing] = {
+        const prev = panelState.settingsModels[existing];
+        panelState.settingsModels[existing] = {
           ...next,
           enabled: prev.enabled !== false,
           favorite: prev.favorite === true,
           requestOptions: cloneRequestOptions(prev.requestOptions),
         };
       } else {
-        settingsModels.push({ ...next, enabled: false });
+        panelState.settingsModels.push({ ...next, enabled: false });
       }
     } else if (
       Number.isFinite(modelEditIndex) &&
       modelEditIndex >= 0 &&
-      modelEditIndex < settingsModels.length
+      modelEditIndex < panelState.settingsModels.length
     ) {
-      const prev = settingsModels[modelEditIndex];
-      const duplicate = settingsModels.findIndex(
+      const prev = panelState.settingsModels[modelEditIndex];
+      const duplicate = panelState.settingsModels.findIndex(
         (m, i) => i !== modelEditIndex && m.id === id
       );
       if (duplicate >= 0) {
         setModelsHint(`A model with id "${id}" already exists.`, true);
         return;
       }
-      settingsModels[modelEditIndex] = {
+      panelState.settingsModels[modelEditIndex] = {
         ...next,
         enabled: prev.enabled !== false,
         favorite: prev.favorite === true,
@@ -13239,7 +13203,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function readModelsFromDom() {
-    return settingsModels
+    return panelState.settingsModels
       .map((m) => cloneModel(m))
       .filter((m) => String(m.id || "").trim());
   }
@@ -13285,10 +13249,10 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function renderFigmaStatus(status) {
-    figmaStatus = status || figmaStatus || { state: "disconnected", enabled: true };
-    const state = figmaStatus.state || "disconnected";
-    const mode = figmaStatus.mode || "";
-    const toolCount = figmaStatus.toolCount;
+    panelState.figmaStatus = status || panelState.figmaStatus || { state: "disconnected", enabled: true };
+    const state = panelState.figmaStatus.state || "disconnected";
+    const mode = panelState.figmaStatus.mode || "";
+    const toolCount = panelState.figmaStatus.toolCount;
     if (settingsFigmaStatus) {
       if (state === "connected") {
         settingsFigmaStatus.textContent = t(
@@ -13301,7 +13265,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       } else if (state === "error") {
         settingsFigmaStatus.textContent = t(
           "figmaStatusError",
-          figmaStatus.message || ""
+          panelState.figmaStatus.message || ""
         );
       } else {
         settingsFigmaStatus.textContent = t("figmaStatusDisconnected");
@@ -13342,9 +13306,9 @@ const CORPORATE_PROVIDER_PRESETS = [
         hasCredentials: Boolean(s.hasCredentials),
       }));
     }
-    const tools = Number(figmaStatus.toolCount) || 0;
-    const state = figmaStatus.state || "disconnected";
-    const mode = figmaStatus.mode || "remote";
+    const tools = Number(panelState.figmaStatus.toolCount) || 0;
+    const state = panelState.figmaStatus.state || "disconnected";
+    const mode = panelState.figmaStatus.mode || "remote";
     const transport =
       mode === "pat"
         ? "stdio · figma-developer-mcp"
@@ -13353,14 +13317,14 @@ const CORPORATE_PROVIDER_PRESETS = [
       {
         id: "figma",
         name: t("figma"),
-        enabled: figmaStatus.enabled !== false,
+        enabled: panelState.figmaStatus.enabled !== false,
         state,
         mode,
         tools,
         transport,
-        error: state === "error" ? figmaStatus.message || "" : "",
+        error: state === "error" ? panelState.figmaStatus.message || "" : "",
         builtin: true,
-        hasCredentials: Boolean(figmaStatus.hasPat),
+        hasCredentials: Boolean(panelState.figmaStatus.hasPat),
       },
     ];
   }
@@ -13465,8 +13429,8 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function renderSkillsSettings() {
-    const directories = Array.isArray(skillsCache.directories)
-      ? skillsCache.directories
+    const directories = Array.isArray(panelState.skillsCache.directories)
+      ? panelState.skillsCache.directories
       : [];
     if (skillsFoldersList) {
       skillsFoldersList.innerHTML = "";
@@ -13556,7 +13520,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (mcpEditTitle) {
       mcpEditTitle.textContent = t("figma");
     }
-    renderFigmaStatus(figmaStatus);
+    renderFigmaStatus(panelState.figmaStatus);
     mcpEditModal.hidden = false;
   }
 
@@ -13602,7 +13566,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   /** Jira / Confluence form: only URL + token; command/env stay under "Advanced". */
-  let mcpJiraAdvancedOpen = false;
+  panelState.mcpJiraAdvancedOpen = false;
 
   function jiraUrlFromEnvText(envText) {
     const key = atlassianUrlEnv();
@@ -13621,7 +13585,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   function syncMcpCustomTransportFields() {
     const isHttp = mcpCustomTransport && mcpCustomTransport.value === "http";
     const isJira = isMcpCustomJiraForm();
-    const hideAdvanced = isJira && !mcpJiraAdvancedOpen;
+    const hideAdvanced = isJira && !panelState.mcpJiraAdvancedOpen;
     if (mcpCustomStdioFields) {
       mcpCustomStdioFields.hidden = Boolean(isHttp) || hideAdvanced;
     }
@@ -13635,7 +13599,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       mcpCustomJiraFields.hidden = !isJira;
     }
     if (mcpCustomJiraAdvancedBtn) {
-      mcpCustomJiraAdvancedBtn.textContent = mcpJiraAdvancedOpen
+      mcpCustomJiraAdvancedBtn.textContent = panelState.mcpJiraAdvancedOpen
         ? t("mcpJiraAdvancedHide")
         : t("mcpJiraAdvancedShow");
     }
@@ -13701,7 +13665,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (mcpCustomToken) {
       mcpCustomToken.value = "";
     }
-    mcpJiraAdvancedOpen = false;
+    panelState.mcpJiraAdvancedOpen = false;
     if (mcpCustomJiraUrl) {
       mcpCustomJiraUrl.value = jiraUrlFromEnvText(
         mcpCustomEnv ? mcpCustomEnv.value : ""
@@ -14161,7 +14125,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     }
     settingsHydrating = true;
     try {
-    settingsLanguageValue =
+    panelState.settingsLanguageValue =
       settings.language === "ru"
         ? "ru"
         : settings.language === "en"
@@ -14173,9 +14137,9 @@ const CORPORATE_PROVIDER_PRESETS = [
     ) {
       hostResolvedUiLang = settings.resolvedLanguage;
     }
-    applyUiLanguage(effectiveUiLangFromSetting(settingsLanguageValue));
+    applyUiLanguage(effectiveUiLangFromSetting(panelState.settingsLanguageValue));
     if (settingsLanguage) {
-      settingsLanguage.value = settingsLanguageValue;
+      settingsLanguage.value = panelState.settingsLanguageValue;
     }
     applyUiFontSize(settings.fontSize);
     settingsProviders = Array.isArray(settings.providers)
@@ -14203,7 +14167,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       });
     }
     const primaryId = primaryProviderId();
-    settingsModels = Array.isArray(settings.models)
+    panelState.settingsModels = Array.isArray(settings.models)
       ? settings.models.map((m) => ({
           id: m.id || "",
           label: modelLabelWithProvider(
@@ -14224,7 +14188,7 @@ const CORPORATE_PROVIDER_PRESETS = [
           ...(m.pluginId ? { pluginId: m.pluginId } : {}),
         }))
       : [];
-    settingsDefaultModelId = settings.defaultModel || "";
+    panelState.settingsDefaultModelId = settings.defaultModel || "";
     settingsWorkspaceName = String(settings.workspaceName || "").trim();
     if (settingsCommitScope) {
       settingsCommitScope.value =
@@ -14257,13 +14221,13 @@ const CORPORATE_PROVIDER_PRESETS = [
     fillCommitMessageModelCheckboxes(settings.commitMessageModelIds || []);
     fillVisionModelCheckboxes(settings.visionRoutingPreferredModelIds || []);
     if (typeof settings.figmaEnabled === "boolean") {
-      figmaStatus = {
-        ...figmaStatus,
+      panelState.figmaStatus = {
+        ...panelState.figmaStatus,
         enabled: settings.figmaEnabled === true,
       };
     }
     if (settings.figma) {
-      renderFigmaStatus({ ...figmaStatus, ...settings.figma });
+      renderFigmaStatus({ ...panelState.figmaStatus, ...settings.figma });
     } else {
       host.postMessage({ type: "figmaRefreshStatus" });
     }
@@ -14319,8 +14283,8 @@ const CORPORATE_PROVIDER_PRESETS = [
       Array.isArray(settings.skillsDisabled)
     ) {
       // Keep cache in sync when settings hydrate; full list comes via skillsList.
-      skillsCache = {
-        ...skillsCache,
+      panelState.skillsCache = {
+        ...panelState.skillsCache,
         enabled: settings.skillsEnabled !== false,
       };
     }
@@ -14406,9 +14370,9 @@ const CORPORATE_PROVIDER_PRESETS = [
     return {
       providers,
       models,
-      language: settingsLanguage ? settingsLanguage.value : settingsLanguageValue,
+      language: settingsLanguage ? settingsLanguage.value : panelState.settingsLanguageValue,
       fontSize: clampUiFontSize(settingsFontSize ? settingsFontSize.value : FONT_SIZE_DEFAULT),
-      defaultModel: firstEnabledSettingsModelId() || settingsDefaultModelId,
+      defaultModel: firstEnabledSettingsModelId() || panelState.settingsDefaultModelId,
       defaultContextWindow: settingsDefaultContextWindow,
       baseUrl: primary ? String(primary.baseUrl || "").replace(/\/$/, "") : "",
       apiKey: primary ? primary.apiKey || "" : "",
@@ -14429,7 +14393,7 @@ const CORPORATE_PROVIDER_PRESETS = [
           ? "workspace"
           : "global"
         : "global",
-      figmaEnabled: figmaStatus.enabled === true,
+      figmaEnabled: panelState.figmaStatus.enabled === true,
       soundNotificationsEnabled: settingsSoundNotificationsEnabled
         ? settingsSoundNotificationsEnabled.checked
         : true,
@@ -14462,15 +14426,15 @@ const CORPORATE_PROVIDER_PRESETS = [
       checkpointsEnabled: settingsCheckpointsEnabled
         ? settingsCheckpointsEnabled.checked
         : true,
-      skillsEnabled: skillsCache.enabled !== false,
-      skillsExtraDirectories: Array.isArray(skillsCache.directories)
-        ? skillsCache.directories
+      skillsEnabled: panelState.skillsCache.enabled !== false,
+      skillsExtraDirectories: Array.isArray(panelState.skillsCache.directories)
+        ? panelState.skillsCache.directories
             .filter((d) => d && d.removable)
             .map((d) => d.path)
             .filter(Boolean)
         : [],
-      skillsDisabled: Array.isArray(skillsCache.skills)
-        ? skillsCache.skills
+      skillsDisabled: Array.isArray(panelState.skillsCache.skills)
+        ? panelState.skillsCache.skills
             .filter((s) => s && s.disabled)
             .map((s) => s.name)
             .filter(Boolean)
@@ -14562,8 +14526,8 @@ const CORPORATE_PROVIDER_PRESETS = [
           : "Type anything — the mode is picked per request... (@ for file)",
     },
   ];
-  if (!chatModes.length) {
-    chatModes = DEFAULT_CHAT_MODES.slice();
+  if (!panelState.chatModes.length) {
+    panelState.chatModes = DEFAULT_CHAT_MODES.slice();
   }
   if (!settingsModes.length) {
     settingsModes = DEFAULT_CHAT_MODES.map((m) => ({ ...m }));
@@ -14639,7 +14603,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   function applyModes(list, { keepSelection = true } = {}) {
     const next = normalizeModesList(list);
     settingsModes = next.map((m) => localizeModeMeta({ ...m }));
-    chatModes = next
+    panelState.chatModes = next
       .filter((m) => m.enabled !== false)
       .map((m) => localizeModeMeta({ ...m }));
     syncModeAccentStyles();
@@ -14648,14 +14612,14 @@ const CORPORATE_PROVIDER_PRESETS = [
       renderModeMenu();
     }
     const still =
-      keepSelection && chatModes.some((m) => m.id === agentMode)
-        ? agentMode
-        : chatModes[0]?.id || "agent";
-    const modeChanged = still !== agentMode;
+      keepSelection && panelState.chatModes.some((m) => m.id === panelState.agentMode)
+        ? panelState.agentMode
+        : panelState.chatModes[0]?.id || "agent";
+    const modeChanged = still !== panelState.agentMode;
     if (typeof setAgentMode === "function") {
       setAgentMode(still, { close: false, notify: modeChanged });
     } else {
-      agentMode = still;
+      panelState.agentMode = still;
     }
   }
 
@@ -14731,23 +14695,6 @@ const CORPORATE_PROVIDER_PRESETS = [
     return `#${hex}`.toLowerCase();
   }
 
-  function resolveModeAccent(modeId) {
-    const id = String(modeId || "").trim();
-    if (!id) {
-      return "";
-    }
-    const modes = chatModes.length
-      ? chatModes
-      : settingsModes.length
-        ? settingsModes
-        : DEFAULT_CHAT_MODES;
-    const mode = modes.find((m) => m.id === id);
-    const custom = normalizeModeColorUi(mode?.color);
-    if (custom) {
-      return custom;
-    }
-    return MODE_ACCENT_DEFAULTS[id] || "";
-  }
 
   /** Webview CSP blocks element.style / inline vars — accents go through a nonced <style>. */
   function getWebviewStyleNonce() {
@@ -14785,8 +14732,8 @@ const CORPORATE_PROVIDER_PRESETS = [
     const styleEl = ensureModeAccentStyleEl();
     const modes = settingsModes.length
       ? settingsModes
-      : chatModes.length
-        ? chatModes
+      : panelState.chatModes.length
+        ? panelState.chatModes
         : DEFAULT_CHAT_MODES;
     const seen = new Set();
     const chunks = [];
@@ -15022,7 +14969,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     } else {
       settingsModes.push(next);
     }
-    chatModes = settingsModes.filter((m) => m.enabled !== false);
+    panelState.chatModes = settingsModes.filter((m) => m.enabled !== false);
     syncModeAccentStyles();
     renderSettingsModes();
     if (typeof renderModeMenu === "function") {
@@ -15032,7 +14979,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     persistModesNow();
     if (modeEditSource === "composer" && typeof setAgentMode === "function") {
       setAgentMode(id, { focus: true });
-    } else if (typeof setAgentMode === "function" && agentMode === id) {
+    } else if (typeof setAgentMode === "function" && panelState.agentMode === id) {
       setAgentMode(id, { close: false, notify: false });
     }
   }
@@ -15915,11 +15862,11 @@ const CORPORATE_PROVIDER_PRESETS = [
     const payload =
       `[[harbor:implement_plan]]\n${t("proposedPlanImplementPrefix")}\n\n${text}`;
     setAgentMode("agent", { notify: true });
-    stickToBottom = true;
+    panelState.stickToBottom = true;
     // Mirror sendPrompt: keep implement handoff in local cache so Build stays
     // hidden after syncComposerPlanFromCache / history re-renders.
-    uiMessagesCache.push({ role: "user", text: payload, attachments: [] });
-    appendMessage("user", payload, uiMessagesCache.length - 1, -1, []);
+    panelState.uiMessagesCache.push({ role: "user", text: payload, attachments: [] });
+    appendMessage("user", payload, panelState.uiMessagesCache.length - 1, -1, []);
     setBusy(true, { restartRun: true });
     setComposerPlanBuild("", false);
     host.postMessage({
@@ -15965,7 +15912,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (!messagesEl) {
       return;
     }
-    const list = Array.isArray(uiMessagesCache) ? uiMessagesCache : [];
+    const list = Array.isArray(panelState.uiMessagesCache) ? panelState.uiMessagesCache : [];
     let latestIndex = -1;
     for (let i = list.length - 1; i >= 0; i--) {
       if (list[i]?.role === "assistant" && extractLatestProposedPlan(list[i].text)) {
@@ -15978,7 +15925,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       const msgEl = card.closest(".msg");
       const index = Number(msgEl?.dataset.index);
       const isStreaming = Boolean(
-        msgEl && typeof streamingEl !== "undefined" && streamingEl === msgEl
+        msgEl && typeof panelState.streamingEl !== "undefined" && panelState.streamingEl === msgEl
       );
       let state = "ready";
       if (isStreaming) {
@@ -15999,7 +15946,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       const edited =
         state === "ready" &&
         livePlanEditorText !== null &&
-        key === lastOpenedPlanKey &&
+        key === panelState.lastOpenedPlanKey &&
         Boolean(planCardKey(livePlanEditorText)) &&
         planCardKey(livePlanEditorText) !== key;
       card.classList.toggle("is-edited", edited);
@@ -16020,7 +15967,7 @@ const CORPORATE_PROVIDER_PRESETS = [
 
   /** Ask the host for Plan.md text (panel regained focus — user may have edited it). */
   function requestLivePlanStatus() {
-    if (!lastOpenedPlanKey || !messagesEl) {
+    if (!panelState.lastOpenedPlanKey || !messagesEl) {
       return;
     }
     if (!messagesEl.querySelector(".proposed-plan-card[data-plan-state='ready']")) {
@@ -16067,10 +16014,10 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (busy || !text) {
       return;
     }
-    const mode = agentMode;
-    stickToBottom = true;
-    uiMessagesCache.push({ role: "user", text, attachments: [], mode });
-    appendMessage("user", text, uiMessagesCache.length - 1, -1, []);
+    const mode = panelState.agentMode;
+    panelState.stickToBottom = true;
+    panelState.uiMessagesCache.push({ role: "user", text, attachments: [], mode });
+    appendMessage("user", text, panelState.uiMessagesCache.length - 1, -1, []);
     setBusy(true, { restartRun: true });
     host.postMessage({
       type: "send",
@@ -16173,7 +16120,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (!plan) {
       return false;
     }
-    const list = Array.isArray(uiMessagesCache) ? uiMessagesCache : [];
+    const list = Array.isArray(panelState.uiMessagesCache) ? panelState.uiMessagesCache : [];
     for (let i = list.length - 1; i >= 0; i--) {
       if (
         list[i]?.role === "assistant" &&
@@ -16189,8 +16136,8 @@ const CORPORATE_PROVIDER_PRESETS = [
     setComposerPlanBuild(plan, true);
     if (openEditor) {
       const key = plan.replace(/\s+/g, " ").trim();
-      if (forceOpen || key !== lastOpenedPlanKey) {
-        lastOpenedPlanKey = key;
+      if (forceOpen || key !== panelState.lastOpenedPlanKey) {
+        panelState.lastOpenedPlanKey = key;
         host.postMessage({
           type: "openPlanMarkdown",
           text: plan,
@@ -16202,7 +16149,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function syncComposerPlanFromCache({ openEditor = false } = {}) {
-    const list = Array.isArray(uiMessagesCache) ? uiMessagesCache : [];
+    const list = Array.isArray(panelState.uiMessagesCache) ? panelState.uiMessagesCache : [];
     for (let i = list.length - 1; i >= 0; i--) {
       const item = list[i];
       if (item?.role !== "assistant") {
@@ -16219,7 +16166,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       return;
     }
     setComposerPlanBuild("", false);
-    lastOpenedPlanKey = "";
+    panelState.lastOpenedPlanKey = "";
   }
 
   function setComposerScmActions(filesOrPaths, show) {
@@ -16309,7 +16256,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (!wanted) {
       return [];
     }
-    const list = Array.isArray(uiMessagesCache) ? uiMessagesCache : [];
+    const list = Array.isArray(panelState.uiMessagesCache) ? panelState.uiMessagesCache : [];
     for (let i = list.length - 1; i >= 0; i--) {
       const item = list[i];
       if (item?.role !== "review") {
@@ -16398,8 +16345,8 @@ const CORPORATE_PROVIDER_PRESETS = [
 
     // Keep cache in sync so commit tags use remaining dirty paths.
     let reviewIdx = 0;
-    for (let i = 0; i < uiMessagesCache.length; i++) {
-      const item = uiMessagesCache[i];
+    for (let i = 0; i < panelState.uiMessagesCache.length; i++) {
+      const item = panelState.uiMessagesCache[i];
       if (item?.role !== "review") {
         continue;
       }
@@ -16414,7 +16361,7 @@ const CORPORATE_PROVIDER_PRESETS = [
             added: 0,
             removed: 0,
           }));
-      uiMessagesCache[i] = {
+      panelState.uiMessagesCache[i] = {
         ...item,
         text: JSON.stringify({
           files,
@@ -16426,7 +16373,7 @@ const CORPORATE_PROVIDER_PRESETS = [
 
   /** Карточки изменений чата из кэша сообщений, по порядку ходов. */
   function reviewEntriesFromCache() {
-    const list = Array.isArray(uiMessagesCache) ? uiMessagesCache : [];
+    const list = Array.isArray(panelState.uiMessagesCache) ? panelState.uiMessagesCache : [];
     const entries = [];
     for (const item of list) {
       if (item?.role !== "review") {
@@ -17159,32 +17106,6 @@ const CORPORATE_PROVIDER_PRESETS = [
       .trim();
   }
 
-  /** First list right after a section heading (until the next heading). */
-  function planSectionList(kids, headingRe) {
-    for (let i = 0; i < kids.length; i++) {
-      const el = kids[i];
-      const isHeading =
-        /^H[1-6]$/.test(el.tagName) || el.classList.contains("md-h");
-      const label = planSectionLabelText(el);
-      if (!isHeading && !(el.querySelector("strong") && label.length < 48)) {
-        continue;
-      }
-      if (!headingRe.test(label)) {
-        continue;
-      }
-      for (let j = i + 1; j < kids.length; j++) {
-        const next = kids[j];
-        if (/^H[1-6]$/.test(next.tagName) || next.classList.contains("md-h")) {
-          break;
-        }
-        if (next.tagName === "OL" || next.tagName === "UL") {
-          return next;
-        }
-      }
-    }
-    return null;
-  }
-
   /** Icon for an «Affected files» row: create / delete / modify. */
   function planFileActionIcon(text) {
     const value = String(text || "").toLowerCase();
@@ -17513,7 +17434,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       return;
     }
     const key = raw.replace(/\s+/g, " ").trim();
-    lastOpenedPlanKey = key;
+    panelState.lastOpenedPlanKey = key;
     // Explicit card action: markdown preview beside the editor.
     host.postMessage({
       type: "openPlanMarkdown",
@@ -18368,7 +18289,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (role === "user") {
       const cachedMode =
         typeof index === "number"
-          ? String(uiMessagesCache[index]?.mode || "").trim()
+          ? String(panelState.uiMessagesCache[index]?.mode || "").trim()
           : "";
       if (cachedMode) {
         applyModeAccentToElement(el, cachedMode);
@@ -18381,29 +18302,29 @@ const CORPORATE_PROVIDER_PRESETS = [
     setMessageContent(el, role, text);
 
     if (role === "user") {
-      const isEditing = index === editingUserIndex;
+      const isEditing = index === panelState.editingUserIndex;
       const msgAttachments = isEditing
-        ? editingAttachments
+        ? panelState.editingAttachments
         : Array.isArray(attachments)
           ? attachments
           : [];
       if (isEditing) {
         el.classList.add("is-editing");
-        const editModeId = normalizeAgentModeUi(editingModeId || agentMode);
+        const editModeId = normalizeAgentModeUi(panelState.editingModeId || panelState.agentMode);
         const editModeLabel = modeDisplayName(editModeId);
         const editModelFull = modelDisplayName(
-          editingModelId || selectedModelId
+          panelState.editingModelId || selectedModelId
         );
         const editModelLabel = shortModelChip(editModelFull);
         const editReasonSupported = modelSupportsReasoning(
-          editingModelId || selectedModelId
+          panelState.editingModelId || selectedModelId
         );
         const editReasonLabel = editReasonSupported
           ? reasonLevelLabel(
               clampReasonLevel(
-                editingReasoningEffort,
-                editingModelId || selectedModelId
-              ) || defaultReasonForModel(editingModelId || selectedModelId)
+                panelState.editingReasoningEffort,
+                panelState.editingModelId || selectedModelId
+              ) || defaultReasonForModel(panelState.editingModelId || selectedModelId)
             )
           : "";
         body.innerHTML =
@@ -18479,7 +18400,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         }
         const input = /** @type {HTMLTextAreaElement | HTMLInputElement | null} */ (body.querySelector(".msg-edit-input"));
         if (input) {
-          input.value = editingUserText;
+          input.value = panelState.editingUserText;
         }
         // Removable attachment chips replace the read-only preview in edit mode.
         if (msgAttachments.length) {
@@ -18676,11 +18597,11 @@ const CORPORATE_PROVIDER_PRESETS = [
     // Full remount destroys DOM nodes — drop the streaming ref so later
     // assistantDelta/Done do not paint into a detached element (invisible
     // until the next chat remount from store).
-    streamingEl = null;
-    streamingRenderScheduled = false;
+    panelState.streamingEl = null;
+    panelState.streamingRenderScheduled = false;
     messagesEl.innerHTML = "";
     resetChatTurns();
-    uiMessagesCache = Array.isArray(list) ? list : [];
+    panelState.uiMessagesCache = Array.isArray(list) ? list : [];
     if (!Array.isArray(list)) {
       restoringChatScroll = false;
       return;
@@ -19008,13 +18929,13 @@ const CORPORATE_PROVIDER_PRESETS = [
       return;
     }
     modeMenu.innerHTML = "";
-    const modes = chatModes.length ? chatModes : DEFAULT_CHAT_MODES;
+    const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     for (const sourceMode of modes) {
       const mode = localizeModeMeta(sourceMode);
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className =
-        "model-option" + (mode.id === agentMode ? " is-active" : "");
+        "model-option" + (mode.id === panelState.agentMode ? " is-active" : "");
       btn.dataset.mode = mode.id;
       applyModeAccentToElement(btn, mode.id);
       btn.setAttribute("role", "option");
@@ -19031,7 +18952,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         text.appendChild(desc);
       }
       btn.appendChild(text);
-      if (mode.id === agentMode) {
+      if (mode.id === panelState.agentMode) {
         const check = document.createElement("span");
         check.className = "model-check";
         check.innerHTML = CHECK_ICON;
@@ -19052,7 +18973,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function normalizeAgentModeUi(value) {
-    const modes = chatModes.length ? chatModes : DEFAULT_CHAT_MODES;
+    const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     if (modes.some((m) => m.id === value)) {
       return value;
     }
@@ -19102,24 +19023,24 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function setAgentMode(next, { focus = false, close = true, notify = true } = {}) {
-    agentMode = normalizeAgentModeUi(next);
-    const modes = chatModes.length ? chatModes : DEFAULT_CHAT_MODES;
+    panelState.agentMode = normalizeAgentModeUi(next);
+    const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     const meta = localizeModeMeta(
-      modes.find((m) => m.id === agentMode) || modes[0] || {
+      modes.find((m) => m.id === panelState.agentMode) || modes[0] || {
       id: "agent",
       label: t("agent"),
       placeholder: t("taskPlaceholder"),
       }
     );
     if (activeChatId) {
-      state.modeByChat[activeChatId] = agentMode;
+      state.modeByChat[activeChatId] = panelState.agentMode;
       host.setState(state);
     }
     if (modePicker) {
-      applyModeAccentToElement(modePicker, agentMode);
+      applyModeAccentToElement(modePicker, panelState.agentMode);
     }
     if (composerEl) {
-      applyModeAccentToElement(composerEl, agentMode);
+      applyModeAccentToElement(composerEl, panelState.agentMode);
     }
     if (modeLabel) {
       modeLabel.textContent = meta.label || meta.id;
@@ -19142,17 +19063,17 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (focus && promptEl && typeof promptEl.focus === "function") {
       promptEl.focus();
     }
-    if (notify && agentMode) {
+    if (notify && panelState.agentMode) {
       host.postMessage({
         type: "modeChanged",
-        mode: agentMode,
+        mode: panelState.agentMode,
         chatId: activeChatId || "",
       });
     }
   }
 
   function resolvePreferredModeId(preferredId) {
-    const modes = chatModes.length ? chatModes : DEFAULT_CHAT_MODES;
+    const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     const fromHost = String(preferredId || "").trim();
     if (fromHost && modes.some((m) => m.id === fromHost)) {
       return fromHost;
@@ -19445,18 +19366,18 @@ const CORPORATE_PROVIDER_PRESETS = [
     ) {
       startedAt = hostStartedAt;
       runStartedAtByChat.set(key, startedAt);
-      lastRunDurationMs = 0;
-      lastTtftMs = 0;
-      lastRunOutputTokens = 0;
-      lastRunDurationChatId = "";
+      panelState.lastRunDurationMs = 0;
+      panelState.lastTtftMs = 0;
+      panelState.lastRunOutputTokens = 0;
+      panelState.lastRunDurationChatId = "";
     }
     if (!startedAt) {
       startedAt = Date.now();
       runStartedAtByChat.set(key, startedAt);
-      lastRunDurationMs = 0;
-      lastTtftMs = 0;
-      lastRunOutputTokens = 0;
-      lastRunDurationChatId = "";
+      panelState.lastRunDurationMs = 0;
+      panelState.lastTtftMs = 0;
+      panelState.lastRunOutputTokens = 0;
+      panelState.lastRunDurationChatId = "";
     }
     runStartedAt = startedAt;
     if (runStopwatchInterval) {
@@ -19883,7 +19804,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     const inEditSave =
       target instanceof Element &&
       Boolean(target.closest(".msg-edit-save, .msg-edit-footer-right"));
-    if (Number.isInteger(editingUserIndex) && !busy) {
+    if (Number.isInteger(panelState.editingUserIndex) && !busy) {
       const composer = messagesEl.querySelector(".msg-edit-composer");
       if (
         composer &&
@@ -20183,7 +20104,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     const rawInput = promptEl.value || "";
     const command = parseSlashCommand(rawInput);
     let typed = rawInput.trim();
-    let modeForSend = agentMode;
+    let modeForSend = panelState.agentMode;
     if (command) {
       if (command.mode !== "inherit") {
         setAgentMode(command.mode, { close: true });
@@ -20233,19 +20154,19 @@ const CORPORATE_PROVIDER_PRESETS = [
       focusPrompt();
       return true;
     }
-    editingUserIndex = null;
-    editingUserText = "";
-    editingModelId = "";
-    editingModeId = "";
-    editingAttachments = [];
-    stickToBottom = true;
-    uiMessagesCache.push({
+    panelState.editingUserIndex = null;
+    panelState.editingUserText = "";
+    panelState.editingModelId = "";
+    panelState.editingModeId = "";
+    panelState.editingAttachments = [];
+    panelState.stickToBottom = true;
+    panelState.uiMessagesCache.push({
       role: "user",
       text,
       attachments,
       mode: modeForSend,
     });
-    appendMessage("user", text, uiMessagesCache.length - 1, -1, attachments);
+    appendMessage("user", text, panelState.uiMessagesCache.length - 1, -1, attachments);
     promptEl.value = "";
     autoResizePrompt();
     clearDraftPrompt();
@@ -20289,7 +20210,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       return;
     }
     lastSendActivateAt = Date.now();
-    harborEditSaveAt = Date.now();
+    panelState.harborEditSaveAt = Date.now();
     if (busy) {
       if (composerHasContent() && sendPrompt()) {
         return;
@@ -20497,7 +20418,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     });
   }
 
-  setAgentMode(agentMode, { close: false, notify: false });
+  setAgentMode(panelState.agentMode, { close: false, notify: false });
   syncModeAccentStyles();
   renderModeMenu();
   applySelectedReasoningEffort(selectedReasoningEffort, { notify: false });
@@ -20520,7 +20441,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       const action = item.getAttribute("data-action");
       closePlusMenu();
       if (action === "file") {
-        pickAttachmentsForEdit = false;
+        panelState.pickAttachmentsForEdit = false;
         host.postMessage({ type: "pickAttachments" });
       }
     });
@@ -21495,7 +21416,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       const enabled = Boolean(toggle.checked);
       if (!enabled) {
         if (id === "figma") {
-          figmaStatus = { ...figmaStatus, enabled: false };
+          panelState.figmaStatus = { ...panelState.figmaStatus, enabled: false };
         }
         host.postMessage({ type: "mcpSetEnabled", id, enabled: false });
         return;
@@ -21504,13 +21425,13 @@ const CORPORATE_PROVIDER_PRESETS = [
         const server = getMcpServers().find((s) => s.id === "figma");
         const hasCreds =
           Boolean(server && server.hasCredentials) ||
-          Boolean(figmaStatus.hasPat);
+          Boolean(panelState.figmaStatus.hasPat);
         if (!hasCreds) {
           toggle.checked = false;
           openMcpEditModal("figma");
           return;
         }
-        figmaStatus = { ...figmaStatus, enabled: true };
+        panelState.figmaStatus = { ...panelState.figmaStatus, enabled: true };
       }
       host.postMessage({ type: "mcpSetEnabled", id, enabled: true });
     });
@@ -21550,7 +21471,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
   if (mcpCustomJiraAdvancedBtn) {
     mcpCustomJiraAdvancedBtn.addEventListener("click", () => {
-      mcpJiraAdvancedOpen = !mcpJiraAdvancedOpen;
+      panelState.mcpJiraAdvancedOpen = !panelState.mcpJiraAdvancedOpen;
       syncMcpCustomTransportFields();
     });
   }
@@ -21624,12 +21545,12 @@ const CORPORATE_PROVIDER_PRESETS = [
           return;
         }
         settingsModes.splice(index, 1);
-        chatModes = settingsModes.filter((m) => m.enabled !== false);
+        panelState.chatModes = settingsModes.filter((m) => m.enabled !== false);
         syncModeAccentStyles();
         renderSettingsModes();
         renderModeMenu();
-        if (!chatModes.some((m) => m.id === agentMode)) {
-          setAgentMode(chatModes[0]?.id || "agent", { close: false });
+        if (!panelState.chatModes.some((m) => m.id === panelState.agentMode)) {
+          setAgentMode(panelState.chatModes[0]?.id || "agent", { close: false });
         }
         persistModesNow();
       }
@@ -21811,15 +21732,15 @@ const CORPORATE_PROVIDER_PRESETS = [
         const removedId = settingsProviders[index].id;
         settingsProviders.splice(index, 1);
         const fallback = primaryProviderId();
-        for (const model of settingsModels) {
+        for (const model of panelState.settingsModels) {
           if (model.providerId === removedId) {
             model.providerId = fallback;
           }
         }
         if (
-          selectedSettingsProviderKey === String(removedId || "").trim()
+          panelState.selectedSettingsProviderKey === String(removedId || "").trim()
         ) {
-          selectedSettingsProviderKey = "";
+          panelState.selectedSettingsProviderKey = "";
         }
         renderSettingsProviders();
         renderSettingsModels();
@@ -21885,10 +21806,10 @@ const CORPORATE_PROVIDER_PRESETS = [
         return;
       }
       const index = Number(btn.dataset.index);
-      if (!Number.isFinite(index) || !settingsModels[index]) {
+      if (!Number.isFinite(index) || !panelState.settingsModels[index]) {
         return;
       }
-      showSettingsModelTip(btn, settingsModels[index], index);
+      showSettingsModelTip(btn, panelState.settingsModels[index], index);
     });
     settingsModelsList.addEventListener("pointerout", (event) => {
       const btn = event.target.closest(".settings-model-info-btn");
@@ -21907,10 +21828,10 @@ const CORPORATE_PROVIDER_PRESETS = [
         return;
       }
       const index = Number(btn.dataset.index);
-      if (!Number.isFinite(index) || !settingsModels[index]) {
+      if (!Number.isFinite(index) || !panelState.settingsModels[index]) {
         return;
       }
-      showSettingsModelTip(btn, settingsModels[index], index);
+      showSettingsModelTip(btn, panelState.settingsModels[index], index);
     });
     settingsModelsList.addEventListener("focusout", (event) => {
       const btn = event.target.closest(".settings-model-info-btn");
@@ -21924,8 +21845,8 @@ const CORPORATE_PROVIDER_PRESETS = [
       const favBtn = event.target.closest(".settings-model-fav");
       if (favBtn) {
         const index = Number(favBtn.dataset.index);
-        if (Number.isFinite(index) && settingsModels[index]) {
-          settingsModels[index].favorite = settingsModels[index].favorite !== true;
+        if (Number.isFinite(index) && panelState.settingsModels[index]) {
+          panelState.settingsModels[index].favorite = panelState.settingsModels[index].favorite !== true;
           renderSettingsModels();
           schedulePersistSettings(0);
         }
@@ -21945,8 +21866,8 @@ const CORPORATE_PROVIDER_PRESETS = [
         return;
       }
       const index = Number(removeBtn.dataset.index);
-      if (Number.isFinite(index) && index >= 0 && index < settingsModels.length) {
-        settingsModels.splice(index, 1);
+      if (Number.isFinite(index) && index >= 0 && index < panelState.settingsModels.length) {
+        panelState.settingsModels.splice(index, 1);
         renderSettingsModels();
         schedulePersistSettings(0);
       }
@@ -21957,8 +21878,8 @@ const CORPORATE_PROVIDER_PRESETS = [
         return;
       }
       const index = Number(toggle.dataset.index);
-      if (Number.isFinite(index) && settingsModels[index]) {
-        settingsModels[index].enabled = Boolean(toggle.checked);
+      if (Number.isFinite(index) && panelState.settingsModels[index]) {
+        panelState.settingsModels[index].enabled = Boolean(toggle.checked);
         renderSettingsModels();
         schedulePersistSettings(0);
       }
@@ -22063,8 +21984,8 @@ const CORPORATE_PROVIDER_PRESETS = [
 
   if (settingsLanguage) {
     settingsLanguage.addEventListener("change", () => {
-      settingsLanguageValue = settingsLanguage.value || "auto";
-      applyUiLanguage(effectiveUiLangFromSetting(settingsLanguageValue));
+      panelState.settingsLanguageValue = settingsLanguage.value || "auto";
+      applyUiLanguage(effectiveUiLangFromSetting(panelState.settingsLanguageValue));
       schedulePersistSettings(0);
       if (harborHostAvailable()) {
         // JetBrains: no window reload — language already applied above.
@@ -22682,8 +22603,8 @@ const CORPORATE_PROVIDER_PRESETS = [
           // Same plan already in Plan.md → just reveal it (keep the user's
           // edits); another plan → write this one.
           const key = planCardKey(raw);
-          const keepExisting = key === lastOpenedPlanKey;
-          lastOpenedPlanKey = key;
+          const keepExisting = key === panelState.lastOpenedPlanKey;
+          panelState.lastOpenedPlanKey = key;
           host.postMessage({
             type: "openPlanMarkdown",
             text: raw,
@@ -22764,7 +22685,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (saveEditBtn && messagesEl.contains(saveEditBtn)) {
       event.preventDefault();
       event.stopPropagation();
-      if (Date.now() - harborEditSaveAt < 450) {
+      if (Date.now() - panelState.harborEditSaveAt < 450) {
         return;
       }
       submitEditedUserMessage();
@@ -22781,7 +22702,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (regenBtn && messagesEl.contains(regenBtn)) {
       event.preventDefault();
       event.stopPropagation();
-      if (Date.now() - harborEditSaveAt < 450) {
+      if (Date.now() - panelState.harborEditSaveAt < 450) {
         return;
       }
       // Allow while busy — host aborts the current run, then regenerates.
@@ -22792,7 +22713,7 @@ const CORPORATE_PROVIDER_PRESETS = [
       setBusy(true, { restartRun: true });
       host.postMessage({
         type: "regenerate",
-        agentMode,
+        agentMode: panelState.agentMode,
         reasoningEffort: selectedReasoningEffort || undefined,
       });
       return;
@@ -22801,7 +22722,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (branchBtn && messagesEl.contains(branchBtn)) {
       event.preventDefault();
       event.stopPropagation();
-      if (Date.now() - harborEditSaveAt < 450) {
+      if (Date.now() - panelState.harborEditSaveAt < 450) {
         return;
       }
       // Allow while busy — host forks into a new chat; the old run keeps going.
@@ -22887,7 +22808,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (!(input instanceof HTMLTextAreaElement)) {
       return;
     }
-    editingUserText = input.value;
+    panelState.editingUserText = input.value;
     onMentionInput(input);
   });
 
@@ -22969,7 +22890,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         closeEditModelMenu();
       }
       if (!restoringChatScroll) {
-        stickToBottom = isNearBottom();
+        panelState.stickToBottom = isNearBottom();
       }
       if (!restoringChatScroll && chatScreen && !chatScreen.hidden && activeChatId) {
         syncChatScroll(activeChatId);
@@ -22980,7 +22901,7 @@ const CORPORATE_PROVIDER_PRESETS = [
 
   if (typeof ResizeObserver !== "undefined") {
     const keepPinnedOnResize = () => {
-      if (stickToBottom && !restoringChatScroll) {
+      if (panelState.stickToBottom && !restoringChatScroll) {
         scrollToBottom();
       }
       // user-пузырь мог поменять высоту при reflow — переприбить план-карточку.
@@ -22996,7 +22917,7 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
   if (typeof MutationObserver !== "undefined") {
     new MutationObserver(() => {
-      if (stickToBottom && !restoringChatScroll) {
+      if (panelState.stickToBottom && !restoringChatScroll) {
         scrollToBottom();
       }
     }).observe(messagesEl, { childList: true, subtree: true });
@@ -23077,13 +22998,13 @@ const CORPORATE_PROVIDER_PRESETS = [
         applySelectedReasoningEffort(msg.selectedReasoningEffort, {
           notify: false,
         });
-        editingUserIndex = null;
-        editingUserText = "";
-        editingModelId = "";
-        editingModeId = "";
-        editingReasoningEffort = "";
-        editingAttachments = [];
-        pickAttachmentsForEdit = false;
+        panelState.editingUserIndex = null;
+        panelState.editingUserText = "";
+        panelState.editingModelId = "";
+        panelState.editingModeId = "";
+        panelState.editingReasoningEffort = "";
+        panelState.editingAttachments = [];
+        panelState.pickAttachmentsForEdit = false;
         clearPendingAttachments();
         clearPendingMentions();
         setCanRegenerate(msg.canRegenerate);
@@ -23131,10 +23052,10 @@ const CORPORATE_PROVIDER_PRESETS = [
         handleHostClipboardImageResult(msg);
         break;
       case "attachmentsAdded":
-        if (pickAttachmentsForEdit) {
+        if (panelState.pickAttachmentsForEdit) {
           // Picker was opened from the edit-composer "+" — attachments go to
           // the message being edited, not the main composer draft.
-          pickAttachmentsForEdit = false;
+          panelState.pickAttachmentsForEdit = false;
           mergeEditingAttachments(msg.attachments || []);
         } else {
           mergePendingAttachments(msg.attachments || []);
@@ -23257,7 +23178,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         }
         break;
       case "skillsList":
-        skillsCache = {
+        panelState.skillsCache = {
           enabled: msg.enabled !== false,
           directories: Array.isArray(msg.directories) ? msg.directories : [],
           skills: Array.isArray(msg.skills) ? msg.skills : [],
@@ -23325,10 +23246,10 @@ const CORPORATE_PROVIDER_PRESETS = [
         applySelectedReasoningEffort(msg.selectedReasoningEffort, {
           notify: false,
         });
-        editingUserIndex = null;
-        editingUserText = "";
-        editingModelId = "";
-        editingModeId = "";
+        panelState.editingUserIndex = null;
+        panelState.editingUserText = "";
+        panelState.editingModelId = "";
+        panelState.editingModeId = "";
         setCanRegenerate(msg.canRegenerate);
         applyAgentStatusState(
           msg.status?.text || "",
@@ -23384,11 +23305,11 @@ const CORPORATE_PROVIDER_PRESETS = [
           const highlight =
             typeof msg.highlightMessageIndex === "number"
               ? msg.highlightMessageIndex
-              : pendingHighlightIndex;
-          pendingHighlightIndex = null;
-          if (pendingOpenSearch) {
-            const opts = pendingOpenSearch;
-            pendingOpenSearch = null;
+              : panelState.pendingHighlightIndex;
+          panelState.pendingHighlightIndex = null;
+          if (panelState.pendingOpenSearch) {
+            const opts = panelState.pendingOpenSearch;
+            panelState.pendingOpenSearch = null;
             openChatSearch(opts);
           } else if (typeof highlight === "number") {
             requestAnimationFrame(() => {
@@ -23474,13 +23395,13 @@ const CORPORATE_PROVIDER_PRESETS = [
         if (msg.selectedModel) {
           fillModels(models, msg.selectedModel, true);
         }
-        editingUserIndex = null;
-        editingUserText = "";
-        editingModelId = "";
-        editingModeId = "";
-        editingReasoningEffort = "";
-        editingAttachments = [];
-        pickAttachmentsForEdit = false;
+        panelState.editingUserIndex = null;
+        panelState.editingUserText = "";
+        panelState.editingModelId = "";
+        panelState.editingModeId = "";
+        panelState.editingReasoningEffort = "";
+        panelState.editingAttachments = [];
+        panelState.pickAttachmentsForEdit = false;
         setCanRegenerate(msg.canRegenerate);
         renderMessages(msg.uiMessages || []);
         // The remount wiped the live «выполняю» line the submit click had
@@ -23526,7 +23447,7 @@ const CORPORATE_PROVIDER_PRESETS = [
           finishRunWithError(msg.text || "", msg.detail || "");
           break;
         }
-        uiMessagesCache.push({
+        panelState.uiMessagesCache.push({
           role: msg.role,
           text: msg.text,
           attachments: msg.attachments,
@@ -23537,7 +23458,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         appendMessage(
           msg.role,
           msg.text,
-          uiMessagesCache.length - 1,
+          panelState.uiMessagesCache.length - 1,
           -1,
           msg.attachments,
           true,
@@ -23573,8 +23494,8 @@ const CORPORATE_PROVIDER_PRESETS = [
         // Late host stamp of the full run duration — keep the cached copy in
         // sync so cache-driven redraws don't lose it before the store catches up.
         if (typeof msg.runDurationMs === "number" && msg.runDurationMs > 0) {
-          for (let i = uiMessagesCache.length - 1; i >= 0; i -= 1) {
-            const cached = uiMessagesCache[i];
+          for (let i = panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+            const cached = panelState.uiMessagesCache[i];
             if (
               cached &&
               cached.role === "tool" &&
@@ -23599,8 +23520,8 @@ const CORPORATE_PROVIDER_PRESETS = [
             }
           }
         } else if (typeof msg.durationMs === "number" && msg.durationMs >= 0) {
-          for (let i = uiMessagesCache.length - 1; i >= 0; i -= 1) {
-            const cached = uiMessagesCache[i];
+          for (let i = panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+            const cached = panelState.uiMessagesCache[i];
             if (
               cached &&
               cached.role === "tool" &&
@@ -23627,7 +23548,7 @@ const CORPORATE_PROVIDER_PRESETS = [
         }
         break;
       case "review":
-        uiMessagesCache.push({
+        panelState.uiMessagesCache.push({
           role: "review",
           text: JSON.stringify({ files: msg.files || [], showScm: msg.showScm }),
         });
@@ -23642,23 +23563,23 @@ const CORPORATE_PROVIDER_PRESETS = [
           break;
         }
         // Remount can leave streamingEl pointing at a detached node.
-        if (streamingEl && !streamingEl.isConnected) {
-          streamingEl = null;
+        if (panelState.streamingEl && !panelState.streamingEl.isConnected) {
+          panelState.streamingEl = null;
         }
-        if (!streamingEl) {
-          streamingEl = appendMessage("assistant", "");
-          streamingEl.dataset.raw = "";
+        if (!panelState.streamingEl) {
+          panelState.streamingEl = appendMessage("assistant", "");
+          panelState.streamingEl.dataset.raw = "";
         }
-        streamingEl.dataset.raw = (streamingEl.dataset.raw || "") + msg.text;
-        if (!streamingRenderScheduled) {
-          streamingRenderScheduled = true;
+        panelState.streamingEl.dataset.raw = (panelState.streamingEl.dataset.raw || "") + msg.text;
+        if (!panelState.streamingRenderScheduled) {
+          panelState.streamingRenderScheduled = true;
           requestAnimationFrame(() => {
-            streamingRenderScheduled = false;
-            if (streamingEl && streamingEl.isConnected) {
+            panelState.streamingRenderScheduled = false;
+            if (panelState.streamingEl && panelState.streamingEl.isConnected) {
               setMessageContent(
-                streamingEl,
+                panelState.streamingEl,
                 "assistant",
-                streamingEl.dataset.raw || ""
+                panelState.streamingEl.dataset.raw || ""
               );
               scrollToBottom();
             }
@@ -23669,12 +23590,12 @@ const CORPORATE_PROVIDER_PRESETS = [
         if (msg.chatId && activeChatId && msg.chatId !== activeChatId) {
           break;
         }
-        if (streamingEl) {
-          const wrap = streamingEl.closest(".msg-wrap-assistant");
-          (wrap || streamingEl).remove();
-          streamingEl = null;
+        if (panelState.streamingEl) {
+          const wrap = panelState.streamingEl.closest(".msg-wrap-assistant");
+          (wrap || panelState.streamingEl).remove();
+          panelState.streamingEl = null;
         }
-        streamingRenderScheduled = false;
+        panelState.streamingRenderScheduled = false;
         break;
       case "assistantDone": {
         if (msg.chatId && activeChatId && msg.chatId !== activeChatId) {
@@ -23685,14 +23606,14 @@ const CORPORATE_PROVIDER_PRESETS = [
         if (awaitingQueuedSendAck()) {
           break;
         }
-        if (streamingEl && !streamingEl.isConnected) {
-          streamingEl = null;
+        if (panelState.streamingEl && !panelState.streamingEl.isConnected) {
+          panelState.streamingEl = null;
         }
         const incomingText = String(msg.text || "");
         // Host may re-send the finale after idle (catch-up). Skip duplicates.
-        const alreadyCached = uiMessagesCache.some(
+        const alreadyCached = panelState.uiMessagesCache.some(
           (m, i) =>
-            i >= Math.max(0, uiMessagesCache.length - 6) &&
+            i >= Math.max(0, panelState.uiMessagesCache.length - 6) &&
             m?.role === "assistant" &&
             String(m.text || "") === incomingText &&
             Boolean(incomingText)
@@ -23700,21 +23621,21 @@ const CORPORATE_PROVIDER_PRESETS = [
         let assistantDoneText = "";
         if (alreadyCached) {
           assistantDoneText = incomingText;
-          if (streamingEl) {
-            if (streamingEl.isConnected) {
+          if (panelState.streamingEl) {
+            if (panelState.streamingEl.isConnected) {
               setMessageContent(
-                streamingEl,
+                panelState.streamingEl,
                 "assistant",
-                incomingText || streamingEl.dataset.raw || ""
+                incomingText || panelState.streamingEl.dataset.raw || ""
               );
             }
-            streamingEl = null;
+            panelState.streamingEl = null;
           }
           sealToolGroups();
           cleanSealedThinkingPlaceholders();
-        } else if (!streamingEl && incomingText) {
+        } else if (!panelState.streamingEl && incomingText) {
           assistantDoneText = incomingText;
-          uiMessagesCache.push({
+          panelState.uiMessagesCache.push({
             role: "assistant",
             text: incomingText,
             ...(msg.reasoning ? { reasoning: msg.reasoning } : {}),
@@ -23726,32 +23647,32 @@ const CORPORATE_PROVIDER_PRESETS = [
           appendMessage(
             "assistant",
             incomingText,
-            uiMessagesCache.length - 1,
-            canRegenerate ? uiMessagesCache.length - 1 : -1,
+            panelState.uiMessagesCache.length - 1,
+            canRegenerate ? panelState.uiMessagesCache.length - 1 : -1,
             undefined,
             true,
             undefined
           );
           sealToolGroups();
           cleanSealedThinkingPlaceholders();
-        } else if (streamingEl) {
-          const raw = incomingText || streamingEl.dataset.raw || "";
+        } else if (panelState.streamingEl) {
+          const raw = incomingText || panelState.streamingEl.dataset.raw || "";
           assistantDoneText = raw;
-          setMessageContent(streamingEl, "assistant", raw);
-          uiMessagesCache.push({
+          setMessageContent(panelState.streamingEl, "assistant", raw);
+          panelState.uiMessagesCache.push({
             role: "assistant",
             text: raw,
             ...(msg.reasoning ? { reasoning: msg.reasoning } : {}),
           });
-          streamingEl.dataset.index = String(uiMessagesCache.length - 1);
+          panelState.streamingEl.dataset.index = String(panelState.uiMessagesCache.length - 1);
           sealToolGroups();
           cleanSealedThinkingPlaceholders();
         }
-        streamingEl = null;
-        streamingRenderScheduled = false;
+        panelState.streamingEl = null;
+        panelState.streamingRenderScheduled = false;
         // Подпись под ответом: время и модель от хоста (live).
-        for (let i = uiMessagesCache.length - 1; i >= 0; i -= 1) {
-          const cached = uiMessagesCache[i];
+        for (let i = panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+          const cached = panelState.uiMessagesCache[i];
           if (cached?.role !== "assistant") {
             continue;
           }
@@ -23769,11 +23690,11 @@ const CORPORATE_PROVIDER_PRESETS = [
         completeRunningTodoPlans();
         // A duplicate catch-up finale must not clear an open edit composer —
         // Save silently no-ops once editingUserIndex is gone.
-        if (!Number.isInteger(editingUserIndex)) {
-          editingUserIndex = null;
-          editingUserText = "";
-          editingModelId = "";
-          editingModeId = "";
+        if (!Number.isInteger(panelState.editingUserIndex)) {
+          panelState.editingUserIndex = null;
+          panelState.editingUserText = "";
+          panelState.editingModelId = "";
+          panelState.editingModeId = "";
         }
         setBusy(false);
         armQueueDrainFallback();
@@ -23802,22 +23723,22 @@ const CORPORATE_PROVIDER_PRESETS = [
           break;
         }
         if (typeof msg.runDurationMs === "number" && msg.runDurationMs > 0) {
-          lastRunDurationMs = msg.runDurationMs;
-          lastRunDurationChatId = String(activeChatId || "");
+          panelState.lastRunDurationMs = msg.runDurationMs;
+          panelState.lastRunDurationChatId = String(activeChatId || "");
           if (typeof msg.ttftMs === "number" && msg.ttftMs > 0) {
-            lastTtftMs = msg.ttftMs;
+            panelState.lastTtftMs = msg.ttftMs;
           }
           if (
             typeof msg.runOutputTokens === "number" &&
             msg.runOutputTokens > 0
           ) {
-            lastRunOutputTokens = msg.runOutputTokens;
+            panelState.lastRunOutputTokens = msg.runOutputTokens;
           }
           // Update the cached assistant message.
-          for (let i = uiMessagesCache.length - 1; i >= 0; i -= 1) {
-            if (uiMessagesCache[i]?.role === "assistant") {
-              uiMessagesCache[i] = {
-                ...uiMessagesCache[i],
+          for (let i = panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+            if (panelState.uiMessagesCache[i]?.role === "assistant") {
+              panelState.uiMessagesCache[i] = {
+                ...panelState.uiMessagesCache[i],
                 runDurationMs: msg.runDurationMs,
                 ...(typeof msg.ttftMs === "number" && msg.ttftMs > 0
                   ? { ttftMs: msg.ttftMs }
@@ -23856,10 +23777,10 @@ const CORPORATE_PROVIDER_PRESETS = [
         break;
       case "sendAccepted":
         if (
-          pendingQueuedSend &&
-          String(msg.clientSendId || "") === pendingQueuedSend.id
+          panelState.pendingQueuedSend &&
+          String(msg.clientSendId || "") === panelState.pendingQueuedSend.id
         ) {
-          pendingQueuedSend = null;
+          panelState.pendingQueuedSend = null;
         }
         break;
       case "idle":
@@ -23881,27 +23802,27 @@ const CORPORATE_PROVIDER_PRESETS = [
         try {
           // If assistantDone never arrived, commit whatever streamed so far
           // instead of orphaning a visible bubble without a cache entry.
-          if (streamingEl && streamingEl.isConnected) {
-            const raw = String(streamingEl.dataset.raw || "").trim();
+          if (panelState.streamingEl && panelState.streamingEl.isConnected) {
+            const raw = String(panelState.streamingEl.dataset.raw || "").trim();
             if (raw) {
-              const last = uiMessagesCache[uiMessagesCache.length - 1];
+              const last = panelState.uiMessagesCache[panelState.uiMessagesCache.length - 1];
               if (!(last?.role === "assistant" && String(last.text || "") === raw)) {
-                uiMessagesCache.push({ role: "assistant", text: raw });
-                streamingEl.dataset.index = String(uiMessagesCache.length - 1);
+                panelState.uiMessagesCache.push({ role: "assistant", text: raw });
+                panelState.streamingEl.dataset.index = String(panelState.uiMessagesCache.length - 1);
               }
             }
           }
-          streamingEl = null;
-          streamingRenderScheduled = false;
+          panelState.streamingEl = null;
+          panelState.streamingRenderScheduled = false;
           sealToolGroups();
           markFailedToolGroups();
           // If retries show API 5xx but the host never delivered runFailed/append,
           // synthesize the error bubble so the user is not stuck on «Работаю…».
           if (
             busy &&
-            !uiMessagesCache.some(
+            !panelState.uiMessagesCache.some(
               (m, i) =>
-                i >= uiMessagesCache.length - 3 && m && m.role === "error"
+                i >= panelState.uiMessagesCache.length - 3 && m && m.role === "error"
             )
           ) {
             const failedGroup = [...messagesEl.querySelectorAll(".tool-group")].find(
@@ -23946,15 +23867,15 @@ const CORPORATE_PROVIDER_PRESETS = [
         break;
       case "cleared":
         messagesEl.innerHTML = "";
-        uiMessagesCache = [];
+        panelState.uiMessagesCache = [];
         renderChatWelcome();
-        editingUserIndex = null;
-        editingUserText = "";
-        editingModelId = "";
-        editingModeId = "";
-        streamingEl = null;
+        panelState.editingUserIndex = null;
+        panelState.editingUserText = "";
+        panelState.editingModelId = "";
+        panelState.editingModeId = "";
+        panelState.streamingEl = null;
         setComposerPlanBuild("", false);
-        lastOpenedPlanKey = "";
+        panelState.lastOpenedPlanKey = "";
         setAgentStatus("", true);
         setContextUsage(0, contextMax, {
           totalInputTokens: 0,
@@ -24060,7 +23981,7 @@ const CORPORATE_PROVIDER_PRESETS = [
 
   function feedPrevTs(index) {
     for (let i = index - 1; i >= 0; i -= 1) {
-      const ts = Number(uiMessagesCache[i]?.ts) || 0;
+      const ts = Number(panelState.uiMessagesCache[i]?.ts) || 0;
       if (ts > 0) {
         return ts;
       }
@@ -24077,7 +23998,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     if (!turnEl || typeof index !== "number") {
       return;
     }
-    const item = uiMessagesCache[index];
+    const item = panelState.uiMessagesCache[index];
     if (!item) {
       return;
     }
@@ -24201,8 +24122,8 @@ const CORPORATE_PROVIDER_PRESETS = [
   }
 
   function paintLatestAssistantMeta() {
-    for (let i = uiMessagesCache.length - 1; i >= 0; i -= 1) {
-      if (uiMessagesCache[i]?.role === "assistant") {
+    for (let i = panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+      if (panelState.uiMessagesCache[i]?.role === "assistant") {
         paintAssistantMeta(i);
         return;
       }
@@ -24237,7 +24158,7 @@ const CORPORATE_PROVIDER_PRESETS = [
     const top = messagesEl.getBoundingClientRect().top;
     const offset = wrap.getBoundingClientRect().top - top - 8;
     messagesEl.scrollTop += offset;
-    stickToBottom = isNearBottom();
+    panelState.stickToBottom = isNearBottom();
     scheduleFeedUpdate();
   }
 

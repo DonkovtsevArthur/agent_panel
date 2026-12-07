@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
   /**
    * JetBrains: a late `ready` burst (init/showChat arriving right after the
    * page finished loading, or the host's 800 ms ready timer) must not yank the
@@ -40,13 +41,13 @@
         applySelectedReasoningEffort(msg.selectedReasoningEffort, {
           notify: false,
         });
-        editingUserIndex = null;
-        editingUserText = "";
-        editingModelId = "";
-        editingModeId = "";
-        editingReasoningEffort = "";
-        editingAttachments = [];
-        pickAttachmentsForEdit = false;
+        panelState.editingUserIndex = null;
+        panelState.editingUserText = "";
+        panelState.editingModelId = "";
+        panelState.editingModeId = "";
+        panelState.editingReasoningEffort = "";
+        panelState.editingAttachments = [];
+        panelState.pickAttachmentsForEdit = false;
         clearPendingAttachments();
         clearPendingMentions();
         setCanRegenerate(msg.canRegenerate);
@@ -94,10 +95,10 @@
         handleHostClipboardImageResult(msg);
         break;
       case "attachmentsAdded":
-        if (pickAttachmentsForEdit) {
+        if (panelState.pickAttachmentsForEdit) {
           // Picker was opened from the edit-composer "+" — attachments go to
           // the message being edited, not the main composer draft.
-          pickAttachmentsForEdit = false;
+          panelState.pickAttachmentsForEdit = false;
           mergeEditingAttachments(msg.attachments || []);
         } else {
           mergePendingAttachments(msg.attachments || []);
@@ -220,7 +221,7 @@
         }
         break;
       case "skillsList":
-        skillsCache = {
+        panelState.skillsCache = {
           enabled: msg.enabled !== false,
           directories: Array.isArray(msg.directories) ? msg.directories : [],
           skills: Array.isArray(msg.skills) ? msg.skills : [],
@@ -288,10 +289,10 @@
         applySelectedReasoningEffort(msg.selectedReasoningEffort, {
           notify: false,
         });
-        editingUserIndex = null;
-        editingUserText = "";
-        editingModelId = "";
-        editingModeId = "";
+        panelState.editingUserIndex = null;
+        panelState.editingUserText = "";
+        panelState.editingModelId = "";
+        panelState.editingModeId = "";
         setCanRegenerate(msg.canRegenerate);
         applyAgentStatusState(
           msg.status?.text || "",
@@ -347,11 +348,11 @@
           const highlight =
             typeof msg.highlightMessageIndex === "number"
               ? msg.highlightMessageIndex
-              : pendingHighlightIndex;
-          pendingHighlightIndex = null;
-          if (pendingOpenSearch) {
-            const opts = pendingOpenSearch;
-            pendingOpenSearch = null;
+              : panelState.pendingHighlightIndex;
+          panelState.pendingHighlightIndex = null;
+          if (panelState.pendingOpenSearch) {
+            const opts = panelState.pendingOpenSearch;
+            panelState.pendingOpenSearch = null;
             openChatSearch(opts);
           } else if (typeof highlight === "number") {
             requestAnimationFrame(() => {
@@ -437,13 +438,13 @@
         if (msg.selectedModel) {
           fillModels(models, msg.selectedModel, true);
         }
-        editingUserIndex = null;
-        editingUserText = "";
-        editingModelId = "";
-        editingModeId = "";
-        editingReasoningEffort = "";
-        editingAttachments = [];
-        pickAttachmentsForEdit = false;
+        panelState.editingUserIndex = null;
+        panelState.editingUserText = "";
+        panelState.editingModelId = "";
+        panelState.editingModeId = "";
+        panelState.editingReasoningEffort = "";
+        panelState.editingAttachments = [];
+        panelState.pickAttachmentsForEdit = false;
         setCanRegenerate(msg.canRegenerate);
         renderMessages(msg.uiMessages || []);
         // The remount wiped the live «выполняю» line the submit click had
@@ -489,7 +490,7 @@
           finishRunWithError(msg.text || "", msg.detail || "");
           break;
         }
-        uiMessagesCache.push({
+        panelState.uiMessagesCache.push({
           role: msg.role,
           text: msg.text,
           attachments: msg.attachments,
@@ -500,7 +501,7 @@
         appendMessage(
           msg.role,
           msg.text,
-          uiMessagesCache.length - 1,
+          panelState.uiMessagesCache.length - 1,
           -1,
           msg.attachments,
           true,
@@ -536,8 +537,8 @@
         // Late host stamp of the full run duration — keep the cached copy in
         // sync so cache-driven redraws don't lose it before the store catches up.
         if (typeof msg.runDurationMs === "number" && msg.runDurationMs > 0) {
-          for (let i = uiMessagesCache.length - 1; i >= 0; i -= 1) {
-            const cached = uiMessagesCache[i];
+          for (let i = panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+            const cached = panelState.uiMessagesCache[i];
             if (
               cached &&
               cached.role === "tool" &&
@@ -562,8 +563,8 @@
             }
           }
         } else if (typeof msg.durationMs === "number" && msg.durationMs >= 0) {
-          for (let i = uiMessagesCache.length - 1; i >= 0; i -= 1) {
-            const cached = uiMessagesCache[i];
+          for (let i = panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+            const cached = panelState.uiMessagesCache[i];
             if (
               cached &&
               cached.role === "tool" &&
@@ -590,7 +591,7 @@
         }
         break;
       case "review":
-        uiMessagesCache.push({
+        panelState.uiMessagesCache.push({
           role: "review",
           text: JSON.stringify({ files: msg.files || [], showScm: msg.showScm }),
         });
@@ -605,23 +606,23 @@
           break;
         }
         // Remount can leave streamingEl pointing at a detached node.
-        if (streamingEl && !streamingEl.isConnected) {
-          streamingEl = null;
+        if (panelState.streamingEl && !panelState.streamingEl.isConnected) {
+          panelState.streamingEl = null;
         }
-        if (!streamingEl) {
-          streamingEl = appendMessage("assistant", "");
-          streamingEl.dataset.raw = "";
+        if (!panelState.streamingEl) {
+          panelState.streamingEl = appendMessage("assistant", "");
+          panelState.streamingEl.dataset.raw = "";
         }
-        streamingEl.dataset.raw = (streamingEl.dataset.raw || "") + msg.text;
-        if (!streamingRenderScheduled) {
-          streamingRenderScheduled = true;
+        panelState.streamingEl.dataset.raw = (panelState.streamingEl.dataset.raw || "") + msg.text;
+        if (!panelState.streamingRenderScheduled) {
+          panelState.streamingRenderScheduled = true;
           requestAnimationFrame(() => {
-            streamingRenderScheduled = false;
-            if (streamingEl && streamingEl.isConnected) {
+            panelState.streamingRenderScheduled = false;
+            if (panelState.streamingEl && panelState.streamingEl.isConnected) {
               setMessageContent(
-                streamingEl,
+                panelState.streamingEl,
                 "assistant",
-                streamingEl.dataset.raw || ""
+                panelState.streamingEl.dataset.raw || ""
               );
               scrollToBottom();
             }
@@ -632,12 +633,12 @@
         if (msg.chatId && activeChatId && msg.chatId !== activeChatId) {
           break;
         }
-        if (streamingEl) {
-          const wrap = streamingEl.closest(".msg-wrap-assistant");
-          (wrap || streamingEl).remove();
-          streamingEl = null;
+        if (panelState.streamingEl) {
+          const wrap = panelState.streamingEl.closest(".msg-wrap-assistant");
+          (wrap || panelState.streamingEl).remove();
+          panelState.streamingEl = null;
         }
-        streamingRenderScheduled = false;
+        panelState.streamingRenderScheduled = false;
         break;
       case "assistantDone": {
         if (msg.chatId && activeChatId && msg.chatId !== activeChatId) {
@@ -648,14 +649,14 @@
         if (awaitingQueuedSendAck()) {
           break;
         }
-        if (streamingEl && !streamingEl.isConnected) {
-          streamingEl = null;
+        if (panelState.streamingEl && !panelState.streamingEl.isConnected) {
+          panelState.streamingEl = null;
         }
         const incomingText = String(msg.text || "");
         // Host may re-send the finale after idle (catch-up). Skip duplicates.
-        const alreadyCached = uiMessagesCache.some(
+        const alreadyCached = panelState.uiMessagesCache.some(
           (m, i) =>
-            i >= Math.max(0, uiMessagesCache.length - 6) &&
+            i >= Math.max(0, panelState.uiMessagesCache.length - 6) &&
             m?.role === "assistant" &&
             String(m.text || "") === incomingText &&
             Boolean(incomingText)
@@ -663,21 +664,21 @@
         let assistantDoneText = "";
         if (alreadyCached) {
           assistantDoneText = incomingText;
-          if (streamingEl) {
-            if (streamingEl.isConnected) {
+          if (panelState.streamingEl) {
+            if (panelState.streamingEl.isConnected) {
               setMessageContent(
-                streamingEl,
+                panelState.streamingEl,
                 "assistant",
-                incomingText || streamingEl.dataset.raw || ""
+                incomingText || panelState.streamingEl.dataset.raw || ""
               );
             }
-            streamingEl = null;
+            panelState.streamingEl = null;
           }
           sealToolGroups();
           cleanSealedThinkingPlaceholders();
-        } else if (!streamingEl && incomingText) {
+        } else if (!panelState.streamingEl && incomingText) {
           assistantDoneText = incomingText;
-          uiMessagesCache.push({
+          panelState.uiMessagesCache.push({
             role: "assistant",
             text: incomingText,
             ...(msg.reasoning ? { reasoning: msg.reasoning } : {}),
@@ -689,32 +690,32 @@
           appendMessage(
             "assistant",
             incomingText,
-            uiMessagesCache.length - 1,
-            canRegenerate ? uiMessagesCache.length - 1 : -1,
+            panelState.uiMessagesCache.length - 1,
+            canRegenerate ? panelState.uiMessagesCache.length - 1 : -1,
             undefined,
             true,
             undefined
           );
           sealToolGroups();
           cleanSealedThinkingPlaceholders();
-        } else if (streamingEl) {
-          const raw = incomingText || streamingEl.dataset.raw || "";
+        } else if (panelState.streamingEl) {
+          const raw = incomingText || panelState.streamingEl.dataset.raw || "";
           assistantDoneText = raw;
-          setMessageContent(streamingEl, "assistant", raw);
-          uiMessagesCache.push({
+          setMessageContent(panelState.streamingEl, "assistant", raw);
+          panelState.uiMessagesCache.push({
             role: "assistant",
             text: raw,
             ...(msg.reasoning ? { reasoning: msg.reasoning } : {}),
           });
-          streamingEl.dataset.index = String(uiMessagesCache.length - 1);
+          panelState.streamingEl.dataset.index = String(panelState.uiMessagesCache.length - 1);
           sealToolGroups();
           cleanSealedThinkingPlaceholders();
         }
-        streamingEl = null;
-        streamingRenderScheduled = false;
+        panelState.streamingEl = null;
+        panelState.streamingRenderScheduled = false;
         // Подпись под ответом: время и модель от хоста (live).
-        for (let i = uiMessagesCache.length - 1; i >= 0; i -= 1) {
-          const cached = uiMessagesCache[i];
+        for (let i = panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+          const cached = panelState.uiMessagesCache[i];
           if (cached?.role !== "assistant") {
             continue;
           }
@@ -732,11 +733,11 @@
         completeRunningTodoPlans();
         // A duplicate catch-up finale must not clear an open edit composer —
         // Save silently no-ops once editingUserIndex is gone.
-        if (!Number.isInteger(editingUserIndex)) {
-          editingUserIndex = null;
-          editingUserText = "";
-          editingModelId = "";
-          editingModeId = "";
+        if (!Number.isInteger(panelState.editingUserIndex)) {
+          panelState.editingUserIndex = null;
+          panelState.editingUserText = "";
+          panelState.editingModelId = "";
+          panelState.editingModeId = "";
         }
         setBusy(false);
         armQueueDrainFallback();
@@ -765,22 +766,22 @@
           break;
         }
         if (typeof msg.runDurationMs === "number" && msg.runDurationMs > 0) {
-          lastRunDurationMs = msg.runDurationMs;
-          lastRunDurationChatId = String(activeChatId || "");
+          panelState.lastRunDurationMs = msg.runDurationMs;
+          panelState.lastRunDurationChatId = String(activeChatId || "");
           if (typeof msg.ttftMs === "number" && msg.ttftMs > 0) {
-            lastTtftMs = msg.ttftMs;
+            panelState.lastTtftMs = msg.ttftMs;
           }
           if (
             typeof msg.runOutputTokens === "number" &&
             msg.runOutputTokens > 0
           ) {
-            lastRunOutputTokens = msg.runOutputTokens;
+            panelState.lastRunOutputTokens = msg.runOutputTokens;
           }
           // Update the cached assistant message.
-          for (let i = uiMessagesCache.length - 1; i >= 0; i -= 1) {
-            if (uiMessagesCache[i]?.role === "assistant") {
-              uiMessagesCache[i] = {
-                ...uiMessagesCache[i],
+          for (let i = panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+            if (panelState.uiMessagesCache[i]?.role === "assistant") {
+              panelState.uiMessagesCache[i] = {
+                ...panelState.uiMessagesCache[i],
                 runDurationMs: msg.runDurationMs,
                 ...(typeof msg.ttftMs === "number" && msg.ttftMs > 0
                   ? { ttftMs: msg.ttftMs }
@@ -819,10 +820,10 @@
         break;
       case "sendAccepted":
         if (
-          pendingQueuedSend &&
-          String(msg.clientSendId || "") === pendingQueuedSend.id
+          panelState.pendingQueuedSend &&
+          String(msg.clientSendId || "") === panelState.pendingQueuedSend.id
         ) {
-          pendingQueuedSend = null;
+          panelState.pendingQueuedSend = null;
         }
         break;
       case "idle":
@@ -844,27 +845,27 @@
         try {
           // If assistantDone never arrived, commit whatever streamed so far
           // instead of orphaning a visible bubble without a cache entry.
-          if (streamingEl && streamingEl.isConnected) {
-            const raw = String(streamingEl.dataset.raw || "").trim();
+          if (panelState.streamingEl && panelState.streamingEl.isConnected) {
+            const raw = String(panelState.streamingEl.dataset.raw || "").trim();
             if (raw) {
-              const last = uiMessagesCache[uiMessagesCache.length - 1];
+              const last = panelState.uiMessagesCache[panelState.uiMessagesCache.length - 1];
               if (!(last?.role === "assistant" && String(last.text || "") === raw)) {
-                uiMessagesCache.push({ role: "assistant", text: raw });
-                streamingEl.dataset.index = String(uiMessagesCache.length - 1);
+                panelState.uiMessagesCache.push({ role: "assistant", text: raw });
+                panelState.streamingEl.dataset.index = String(panelState.uiMessagesCache.length - 1);
               }
             }
           }
-          streamingEl = null;
-          streamingRenderScheduled = false;
+          panelState.streamingEl = null;
+          panelState.streamingRenderScheduled = false;
           sealToolGroups();
           markFailedToolGroups();
           // If retries show API 5xx but the host never delivered runFailed/append,
           // synthesize the error bubble so the user is not stuck on «Работаю…».
           if (
             busy &&
-            !uiMessagesCache.some(
+            !panelState.uiMessagesCache.some(
               (m, i) =>
-                i >= uiMessagesCache.length - 3 && m && m.role === "error"
+                i >= panelState.uiMessagesCache.length - 3 && m && m.role === "error"
             )
           ) {
             const failedGroup = [...messagesEl.querySelectorAll(".tool-group")].find(
@@ -909,15 +910,15 @@
         break;
       case "cleared":
         messagesEl.innerHTML = "";
-        uiMessagesCache = [];
+        panelState.uiMessagesCache = [];
         renderChatWelcome();
-        editingUserIndex = null;
-        editingUserText = "";
-        editingModelId = "";
-        editingModeId = "";
-        streamingEl = null;
+        panelState.editingUserIndex = null;
+        panelState.editingUserText = "";
+        panelState.editingModelId = "";
+        panelState.editingModeId = "";
+        panelState.streamingEl = null;
         setComposerPlanBuild("", false);
-        lastOpenedPlanKey = "";
+        panelState.lastOpenedPlanKey = "";
         setAgentStatus("", true);
         setContextUsage(0, contextMax, {
           totalInputTokens: 0,

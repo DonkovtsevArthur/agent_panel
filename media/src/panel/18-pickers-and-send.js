@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
   function getSelectedModel() {
     return selectedModelId;
   }
@@ -232,13 +233,13 @@
       return;
     }
     modeMenu.innerHTML = "";
-    const modes = chatModes.length ? chatModes : DEFAULT_CHAT_MODES;
+    const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     for (const sourceMode of modes) {
       const mode = localizeModeMeta(sourceMode);
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className =
-        "model-option" + (mode.id === agentMode ? " is-active" : "");
+        "model-option" + (mode.id === panelState.agentMode ? " is-active" : "");
       btn.dataset.mode = mode.id;
       applyModeAccentToElement(btn, mode.id);
       btn.setAttribute("role", "option");
@@ -255,7 +256,7 @@
         text.appendChild(desc);
       }
       btn.appendChild(text);
-      if (mode.id === agentMode) {
+      if (mode.id === panelState.agentMode) {
         const check = document.createElement("span");
         check.className = "model-check";
         check.innerHTML = CHECK_ICON;
@@ -276,7 +277,7 @@
   }
 
   function normalizeAgentModeUi(value) {
-    const modes = chatModes.length ? chatModes : DEFAULT_CHAT_MODES;
+    const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     if (modes.some((m) => m.id === value)) {
       return value;
     }
@@ -326,24 +327,24 @@
   }
 
   function setAgentMode(next, { focus = false, close = true, notify = true } = {}) {
-    agentMode = normalizeAgentModeUi(next);
-    const modes = chatModes.length ? chatModes : DEFAULT_CHAT_MODES;
+    panelState.agentMode = normalizeAgentModeUi(next);
+    const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     const meta = localizeModeMeta(
-      modes.find((m) => m.id === agentMode) || modes[0] || {
+      modes.find((m) => m.id === panelState.agentMode) || modes[0] || {
       id: "agent",
       label: t("agent"),
       placeholder: t("taskPlaceholder"),
       }
     );
     if (activeChatId) {
-      state.modeByChat[activeChatId] = agentMode;
+      state.modeByChat[activeChatId] = panelState.agentMode;
       host.setState(state);
     }
     if (modePicker) {
-      applyModeAccentToElement(modePicker, agentMode);
+      applyModeAccentToElement(modePicker, panelState.agentMode);
     }
     if (composerEl) {
-      applyModeAccentToElement(composerEl, agentMode);
+      applyModeAccentToElement(composerEl, panelState.agentMode);
     }
     if (modeLabel) {
       modeLabel.textContent = meta.label || meta.id;
@@ -366,17 +367,17 @@
     if (focus && promptEl && typeof promptEl.focus === "function") {
       promptEl.focus();
     }
-    if (notify && agentMode) {
+    if (notify && panelState.agentMode) {
       host.postMessage({
         type: "modeChanged",
-        mode: agentMode,
+        mode: panelState.agentMode,
         chatId: activeChatId || "",
       });
     }
   }
 
   function resolvePreferredModeId(preferredId) {
-    const modes = chatModes.length ? chatModes : DEFAULT_CHAT_MODES;
+    const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     const fromHost = String(preferredId || "").trim();
     if (fromHost && modes.some((m) => m.id === fromHost)) {
       return fromHost;
@@ -669,18 +670,18 @@
     ) {
       startedAt = hostStartedAt;
       runStartedAtByChat.set(key, startedAt);
-      lastRunDurationMs = 0;
-      lastTtftMs = 0;
-      lastRunOutputTokens = 0;
-      lastRunDurationChatId = "";
+      panelState.lastRunDurationMs = 0;
+      panelState.lastTtftMs = 0;
+      panelState.lastRunOutputTokens = 0;
+      panelState.lastRunDurationChatId = "";
     }
     if (!startedAt) {
       startedAt = Date.now();
       runStartedAtByChat.set(key, startedAt);
-      lastRunDurationMs = 0;
-      lastTtftMs = 0;
-      lastRunOutputTokens = 0;
-      lastRunDurationChatId = "";
+      panelState.lastRunDurationMs = 0;
+      panelState.lastTtftMs = 0;
+      panelState.lastRunOutputTokens = 0;
+      panelState.lastRunDurationChatId = "";
     }
     runStartedAt = startedAt;
     if (runStopwatchInterval) {
@@ -1107,7 +1108,7 @@
     const inEditSave =
       target instanceof Element &&
       Boolean(target.closest(".msg-edit-save, .msg-edit-footer-right"));
-    if (Number.isInteger(editingUserIndex) && !busy) {
+    if (Number.isInteger(panelState.editingUserIndex) && !busy) {
       const composer = messagesEl.querySelector(".msg-edit-composer");
       if (
         composer &&
@@ -1407,7 +1408,7 @@
     const rawInput = promptEl.value || "";
     const command = parseSlashCommand(rawInput);
     let typed = rawInput.trim();
-    let modeForSend = agentMode;
+    let modeForSend = panelState.agentMode;
     if (command) {
       if (command.mode !== "inherit") {
         setAgentMode(command.mode, { close: true });
@@ -1457,19 +1458,19 @@
       focusPrompt();
       return true;
     }
-    editingUserIndex = null;
-    editingUserText = "";
-    editingModelId = "";
-    editingModeId = "";
-    editingAttachments = [];
-    stickToBottom = true;
-    uiMessagesCache.push({
+    panelState.editingUserIndex = null;
+    panelState.editingUserText = "";
+    panelState.editingModelId = "";
+    panelState.editingModeId = "";
+    panelState.editingAttachments = [];
+    panelState.stickToBottom = true;
+    panelState.uiMessagesCache.push({
       role: "user",
       text,
       attachments,
       mode: modeForSend,
     });
-    appendMessage("user", text, uiMessagesCache.length - 1, -1, attachments);
+    appendMessage("user", text, panelState.uiMessagesCache.length - 1, -1, attachments);
     promptEl.value = "";
     autoResizePrompt();
     clearDraftPrompt();
@@ -1513,7 +1514,7 @@
       return;
     }
     lastSendActivateAt = Date.now();
-    harborEditSaveAt = Date.now();
+    panelState.harborEditSaveAt = Date.now();
     if (busy) {
       if (composerHasContent() && sendPrompt()) {
         return;
@@ -1721,7 +1722,7 @@
     });
   }
 
-  setAgentMode(agentMode, { close: false, notify: false });
+  setAgentMode(panelState.agentMode, { close: false, notify: false });
   syncModeAccentStyles();
   renderModeMenu();
   applySelectedReasoningEffort(selectedReasoningEffort, { notify: false });
@@ -1744,7 +1745,7 @@
       const action = item.getAttribute("data-action");
       closePlusMenu();
       if (action === "file") {
-        pickAttachmentsForEdit = false;
+        panelState.pickAttachmentsForEdit = false;
         host.postMessage({ type: "pickAttachments" });
       }
     });

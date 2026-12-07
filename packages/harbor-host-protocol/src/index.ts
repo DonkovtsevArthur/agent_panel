@@ -662,3 +662,149 @@ export function isWebviewToHost(msg: unknown): msg is WebviewToHost {
     typeof (msg as { type?: unknown }).type === "string"
   );
 }
+
+// ---------------------------------------------------------------------------
+// Domain types — the chat/session model shared by the IDE host and the webview.
+//
+// Declared here as the single source of truth and re-exported under the same
+// names by `src/sessionStore.ts` (host) and `media/src/panel/types/domain.ts`
+// (webview) — the same arrangement as the message contract above.
+//
+// `UiMessageRole` / `UiMessageStep` / `UiMessage` are verbatim moves from
+// `src/sessionStore.ts`; `MessageAttachment` (`src/attachments.ts`) and
+// `TodoStepItem` / `ToolStepMetrics` (`src/agentSteps.ts`) are the small shapes
+// they stand on and moved along. Field sets are unchanged. Those host modules
+// still carry their own structurally identical copies (they were out of scope
+// for the move), so keep the shapes in sync by hand.
+// ---------------------------------------------------------------------------
+
+/** Attachment kind — mirrors `AttachmentKind` in `src/attachments.ts`. */
+export type AttachmentKind = "image" | "file";
+
+/** Метаданные вложения — без тяжёлых payload в store. */
+export interface MessageAttachment {
+  id: string;
+  kind: AttachmentKind;
+  name: string;
+  mime: string;
+  /** Путь относительно корня workspace */
+  path?: string;
+  /** Путь относительно ExtensionContext.storageUri */
+  storageKey?: string;
+  size?: number;
+  /** Только на wire / в webview, не в workspaceState */
+  dataBase64?: string;
+  /** Только для UI-превью, не в workspaceState */
+  previewDataUrl?: string;
+}
+
+/** Пункты плана `update_todo`, отображаемые как карточка прогресса. */
+export interface TodoStepItem {
+  title: string;
+  status: "pending" | "in_progress" | "done";
+}
+
+/**
+ * Структурированные метрики, извлечённые из результата инструмента,
+ * чтобы webview мог выводить точные однострочные подписи (пути, число
+ * совпадений, коды выхода и т.д.) без повторного разбора «непрозрачного»
+ * JSON из `resultPreview`.
+ */
+export interface ToolStepMetrics {
+  /** Разрешённые пути файлов для read_files / editor. */
+  files?: string[];
+  /** Всего строк прочитано по всем файлам (read_files). */
+  lines?: number;
+  /** Число найденных совпадений (search_codebase). */
+  matches?: number;
+  /** Код выхода процесса (run_commands); присутствует только при обнаруженной ошибке. */
+  exitCode?: number;
+  /** Первые строки stderr / хвост ошибки (run_commands при сбое). */
+  errorOut?: string;
+  /** editor: true, когда файл был создан, а не изменён. */
+  created?: boolean;
+  /** http_request: URL / метод запроса и код ответа. */
+  httpUrl?: string;
+  httpMethod?: string;
+  httpStatus?: number;
+}
+
+export type UiMessageRole =
+  | "user"
+  | "assistant"
+  | "system"
+  | "tool"
+  | "error"
+  | "review";
+
+/** Persisted structured step for tool / compaction / retry replay in the webview. */
+export interface UiMessageStep {
+  stepId: string;
+  kind: "tool" | "compaction" | "checkpoint" | "retry" | "thinking" | "text" | "todo";
+  toolCallId?: string;
+  name?: string;
+  argsPreview?: string;
+  status?: "queued" | "running" | "done" | "error";
+  resultPreview?: string;
+  text?: string;
+  attempt?: number;
+  maxAttempts?: number;
+  metrics?: ToolStepMetrics;
+  checkpointRunCount?: number;
+  /** `update_todo` plan items rendered as a progress card. */
+  steps?: TodoStepItem[];
+  /** Full turn duration (ms), stamped by the host on the last tool step. */
+  runDurationMs?: number;
+  /** Output tokens of the turn (sum of per-call completion tokens). */
+  runOutputTokens?: number;
+  /** Per-tool wall-clock duration (ms), from runtime TurnTiming. */
+  durationMs?: number;
+  /** Time-to-first-token (ms) for the turn, stamped with runDurationMs. */
+  ttftMs?: number;
+}
+
+export interface UiMessage {
+  role: UiMessageRole;
+  text: string;
+  attachments?: MessageAttachment[];
+  /** Thinking / reasoning text (Kimi etc.), shown as a collapsible block. */
+  reasoning?: string;
+  /** Structured agent step (tool cards, compaction, retry) for history replay. */
+  step?: UiMessageStep;
+  /** Chat mode at send time (agent / plan / ask) — colors user bubble border. */
+  mode?: string;
+  /**
+   * Engine the Auto mode resolved for this turn ("agent"/"plan"/"ask").
+   * Present only when the picker was on auto — drives the «Авто → …» chip.
+   */
+  autoResolvedMode?: string;
+  /**
+   * Full provider/gateway payload for `error` bubbles.
+   * Short `text` is shown by default; webview reveals this via the ? control.
+   */
+  detail?: string;
+  /**
+   * Full turn wall-clock duration (ms) for this assistant message.
+   * Stamped by the host when the turn succeeds; shown as a small label
+   * after the assistant bubble and persisted across chat switches.
+   */
+  runDurationMs?: number;
+  /**
+   * Time-to-first-token (ms) for this turn — send → first streamed token.
+   * Stamped with runDurationMs; used in the status line / group summary.
+   */
+  ttftMs?: number;
+  /**
+   * Выходные токены этого хода (сумма completion tokens всех вызовов модели).
+   * Штампуется вместе с runDurationMs — рядом со временем ответа показывается
+   * скорость генерации («18,6 с · 62 ток/с»).
+   */
+  runOutputTokens?: number;
+  /**
+   * Когда сообщение появилось (ms). user — отправка, assistant — финал.
+   * Подпись под ответом и разделители по времени в ленте.
+   */
+  ts?: number;
+  /** Модель, ответившая этим сообщением (id) — подпись под ответом. */
+  model?: string;
+}

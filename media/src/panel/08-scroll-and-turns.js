@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
   function isNearBottom(threshold = NEAR_BOTTOM_PX) {
     if (!messagesEl) {
       return true;
@@ -17,10 +18,10 @@
   /** Scroll to end only if pinned (or forced — new send / full re-render). */
   function scrollToBottom(options) {
     const force = Boolean(options && options.force);
-    if (!force && !stickToBottom) {
+    if (!force && !panelState.stickToBottom) {
       return;
     }
-    stickToBottom = true;
+    panelState.stickToBottom = true;
     applyScrollToBottom();
     if (scrollBottomRaf) {
       return;
@@ -36,7 +37,7 @@
   }
 
   function pinChatToBottom() {
-    stickToBottom = true;
+    panelState.stickToBottom = true;
     scrollToBottom({ force: true });
   }
 
@@ -156,7 +157,7 @@
   function restoreChatScroll(scrollTop) {
     if (typeof scrollTop === "number" && Number.isFinite(scrollTop)) {
       messagesEl.scrollTop = scrollTop;
-      stickToBottom = isNearBottom();
+      panelState.stickToBottom = isNearBottom();
     } else {
       scrollToBottom({ force: true });
     }
@@ -311,11 +312,11 @@
   }
 
   function focusEditingInput() {
-    if (!Number.isInteger(editingUserIndex)) {
+    if (!Number.isInteger(panelState.editingUserIndex)) {
       return;
     }
     const input = messagesEl.querySelector(
-      `.msg-edit-input[data-index="${editingUserIndex}"]`
+      `.msg-edit-input[data-index="${panelState.editingUserIndex}"]`
     );
     if (!(input instanceof HTMLTextAreaElement)) {
       return;
@@ -328,7 +329,7 @@
   }
 
   function startEditingUserMessage(index) {
-    const item = uiMessagesCache[index];
+    const item = panelState.uiMessagesCache[index];
     if (!item || item.role !== "user" || busy) {
       return;
     }
@@ -338,18 +339,23 @@
     closeEditModeMenu();
     closeEditPlusMenu();
     closeEditReasonMenu();
-    pickAttachmentsForEdit = false;
-    editingUserIndex = index;
-    editingUserText = String(item.text || "");
-    editingModelId = selectedModelId || models[0]?.id || "";
-    editingModeId = normalizeAgentModeUi(item.mode || agentMode || "agent");
-    editingReasoningEffort = modelSupportsReasoning(editingModelId)
-      ? clampReasonLevel(selectedReasoningEffort, editingModelId) ||
-        defaultReasonForModel(editingModelId)
+    panelState.pickAttachmentsForEdit = false;
+    panelState.editingUserIndex = index;
+    panelState.editingUserText = String(item.text || "");
+    panelState.editingModelId = selectedModelId || models[0]?.id || "";
+    panelState.editingModeId = normalizeAgentModeUi(item.mode || panelState.agentMode || "agent");
+    panelState.editingReasoningEffort = modelSupportsReasoning(panelState.editingModelId)
+      ? clampReasonLevel(selectedReasoningEffort, panelState.editingModelId) ||
+        defaultReasonForModel(panelState.editingModelId)
       : "";
-    editingAttachments = Array.isArray(item.attachments)
+    panelState.editingAttachments = Array.isArray(item.attachments)
       ? item.attachments.slice()
       : [];
+    // Local alias, deliberately: tests/chatScroll.test.js greps
+    // `renderMessages(uiMessagesCache, "restore", preservedScrollTop)` verbatim
+    // and is not ours to change. Snapshotted right before the call, so the
+    // value cannot go stale in between.
+    const uiMessagesCache = panelState.uiMessagesCache;
     renderMessages(uiMessagesCache, "restore", preservedScrollTop);
   }
 
@@ -359,18 +365,20 @@
     closeEditModeMenu();
     closeEditPlusMenu();
     closeEditReasonMenu();
-    pickAttachmentsForEdit = false;
-    editingUserIndex = null;
-    editingUserText = "";
-    editingModelId = "";
-    editingModeId = "";
-    editingReasoningEffort = "";
-    editingAttachments = [];
+    panelState.pickAttachmentsForEdit = false;
+    panelState.editingUserIndex = null;
+    panelState.editingUserText = "";
+    panelState.editingModelId = "";
+    panelState.editingModeId = "";
+    panelState.editingReasoningEffort = "";
+    panelState.editingAttachments = [];
+    // Same local alias as in startEditingUserMessage — see the note there.
+    const uiMessagesCache = panelState.uiMessagesCache;
     renderMessages(uiMessagesCache, "restore", preservedScrollTop);
   }
 
   function submitEditedUserMessage() {
-    if (!Number.isInteger(editingUserIndex)) {
+    if (!Number.isInteger(panelState.editingUserIndex)) {
       return;
     }
     if (busy) {
@@ -382,13 +390,13 @@
       return;
     }
     const input = messagesEl.querySelector(
-      `.msg-edit-input[data-index="${editingUserIndex}"]`
+      `.msg-edit-input[data-index="${panelState.editingUserIndex}"]`
     );
     if (input instanceof HTMLTextAreaElement) {
-      editingUserText = input.value;
+      panelState.editingUserText = input.value;
     }
-    const nextText = editingUserText.trim();
-    const attachments = editingAttachments.slice();
+    const nextText = panelState.editingUserText.trim();
+    const attachments = panelState.editingAttachments.slice();
     if (!nextText && !attachments.length) {
       showCopyToast(
         UI_LANG === "ru" ? "Введите текст сообщения." : "Enter a message."
@@ -396,47 +404,47 @@
       return;
     }
     const model =
-      editingModelId || selectedModelId || models[0]?.id || "";
-    const mode = normalizeAgentModeUi(editingModeId || agentMode);
+      panelState.editingModelId || selectedModelId || models[0]?.id || "";
+    const mode = normalizeAgentModeUi(panelState.editingModeId || panelState.agentMode);
     if (model && model !== selectedModelId) {
       setSelectedModel(model, true);
     }
-    if (mode && mode !== agentMode) {
+    if (mode && mode !== panelState.agentMode) {
       setAgentMode(mode, { close: true, notify: true, focus: false });
     }
     closeEditModelMenu();
     closeEditModeMenu();
     closeEditPlusMenu();
     closeEditReasonMenu();
-    pickAttachmentsForEdit = false;
-    harborEditSaveAt = Date.now();
-    stickToBottom = true;
+    panelState.pickAttachmentsForEdit = false;
+    panelState.harborEditSaveAt = Date.now();
+    panelState.stickToBottom = true;
     // Live tool steps never enter uiMessagesCache, so the raw index drifts
     // from the host's uiMessages; the user ordinal matches on both sides.
     let userOrdinal = 0;
-    for (let i = 0; i < editingUserIndex; i++) {
-      if (uiMessagesCache[i]?.role === "user") {
+    for (let i = 0; i < panelState.editingUserIndex; i++) {
+      if (panelState.uiMessagesCache[i]?.role === "user") {
         userOrdinal += 1;
       }
     }
     setBusy(true, { restartRun: true });
     host.postMessage({
       type: "editUserMessage",
-      index: editingUserIndex,
+      index: panelState.editingUserIndex,
       userOrdinal,
       text: nextText,
       model,
       agentMode: mode,
       reasoningEffort:
-        editingReasoningEffort || selectedReasoningEffort || undefined,
+        panelState.editingReasoningEffort || selectedReasoningEffort || undefined,
       attachments: attachments.map(attachmentPayload),
     });
-    editingUserIndex = null;
-    editingUserText = "";
-    editingModelId = "";
-    editingModeId = "";
-    editingReasoningEffort = "";
-    editingAttachments = [];
+    panelState.editingUserIndex = null;
+    panelState.editingUserText = "";
+    panelState.editingModelId = "";
+    panelState.editingModeId = "";
+    panelState.editingReasoningEffort = "";
+    panelState.editingAttachments = [];
   }
 
   /**
@@ -445,13 +453,13 @@
    * stopped), drop that dead composer so the bubble can be edited again.
    */
   function dropStaleEditComposer() {
-    if (Number.isInteger(editingUserIndex) || !messagesEl) {
+    if (Number.isInteger(panelState.editingUserIndex) || !messagesEl) {
       return;
     }
     if (!messagesEl.querySelector(".msg-edit-composer")) {
       return;
     }
-    renderMessages(uiMessagesCache, "restore", messagesEl.scrollTop);
+    renderMessages(panelState.uiMessagesCache, "restore", messagesEl.scrollTop);
   }
 
   function eventTargetElement(event) {
@@ -480,7 +488,7 @@
     }
     event.preventDefault();
     event.stopPropagation();
-    if (Date.now() - harborEditSaveAt < 450) {
+    if (Date.now() - panelState.harborEditSaveAt < 450) {
       return true;
     }
     submitEditedUserMessage();
@@ -493,7 +501,7 @@
   }
 
   function modeDisplayName(id) {
-    const modes = chatModes.length ? chatModes : DEFAULT_CHAT_MODES;
+    const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     const wanted = String(id || "").trim();
     const raw =
       modes.find((m) => m.id === wanted) ||
@@ -522,7 +530,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className =
-        "model-option" + (model.id === editingModelId ? " is-active" : "");
+        "model-option" + (model.id === panelState.editingModelId ? " is-active" : "");
       btn.setAttribute("role", "option");
       btn.setAttribute("data-model-id", model.id);
       btn.dataset.id = model.id;
@@ -532,7 +540,7 @@
       label.textContent = model.label || model.id;
       btn.appendChild(label);
 
-      if (model.id === editingModelId) {
+      if (model.id === panelState.editingModelId) {
         const check = document.createElement("span");
         check.className = "model-check";
         check.innerHTML = CHECK_ICON;
@@ -783,13 +791,13 @@
       closeEditModelMenu();
       return;
     }
-    editingModelId = next;
-    if (modelSupportsReasoning(editingModelId)) {
-      editingReasoningEffort =
-        clampReasonLevel(editingReasoningEffort, editingModelId) ||
-        defaultReasonForModel(editingModelId);
+    panelState.editingModelId = next;
+    if (modelSupportsReasoning(panelState.editingModelId)) {
+      panelState.editingReasoningEffort =
+        clampReasonLevel(panelState.editingReasoningEffort, panelState.editingModelId) ||
+        defaultReasonForModel(panelState.editingModelId);
     } else {
-      editingReasoningEffort = "";
+      panelState.editingReasoningEffort = "";
     }
     const picker = getEditModelPicker();
     const label = picker
@@ -798,7 +806,7 @@
     const trigger = picker
       ? picker.querySelector(".msg-edit-model-trigger")
       : null;
-    const full = modelDisplayName(editingModelId);
+    const full = modelDisplayName(panelState.editingModelId);
     if (label) {
       label.textContent = shortModelChip(full);
     }
@@ -855,7 +863,7 @@
       return;
     }
     menuEl.innerHTML = "";
-    const modes = chatModes.length ? chatModes : DEFAULT_CHAT_MODES;
+    const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     if (!modes.length) {
       const empty = document.createElement("div");
       empty.className = "model-option is-empty";
@@ -863,7 +871,7 @@
       menuEl.appendChild(empty);
       return;
     }
-    const activeId = normalizeAgentModeUi(editingModeId || agentMode);
+    const activeId = normalizeAgentModeUi(panelState.editingModeId || panelState.agentMode);
     for (const sourceMode of modes) {
       const mode = localizeModeMeta(sourceMode);
       const btn = document.createElement("button");
@@ -952,22 +960,22 @@
 
   function selectEditingMode(id) {
     const next = normalizeAgentModeUi(id);
-    editingModeId = next;
+    panelState.editingModeId = next;
     const picker = getEditModePicker();
     const label = picker
       ? picker.querySelector(".msg-edit-mode-label")
       : null;
     if (label) {
-      label.textContent = modeDisplayName(editingModeId);
+      label.textContent = modeDisplayName(panelState.editingModeId);
     }
     if (picker) {
-      applyModeAccentToElement(picker, editingModeId);
+      applyModeAccentToElement(picker, panelState.editingModeId);
     }
     const editComposer = messagesEl
       ? messagesEl.querySelector(".msg-edit-composer")
       : null;
     if (editComposer) {
-      applyModeAccentToElement(editComposer, editingModeId);
+      applyModeAccentToElement(editComposer, panelState.editingModeId);
     }
     closeEditModeMenu();
   }
@@ -1078,7 +1086,7 @@
       return;
     }
     const supported = modelSupportsReasoning(
-      editingModelId || selectedModelId
+      panelState.editingModelId || selectedModelId
     );
     /** @type {HTMLElement} */ (picker).hidden = !supported;
     if (!supported) {
@@ -1086,8 +1094,8 @@
       return;
     }
     const level =
-      clampReasonLevel(editingReasoningEffort, editingModelId || selectedModelId) ||
-      defaultReasonForModel(editingModelId || selectedModelId);
+      clampReasonLevel(panelState.editingReasoningEffort, panelState.editingModelId || selectedModelId) ||
+      defaultReasonForModel(panelState.editingModelId || selectedModelId);
     const label = picker.querySelector(".msg-edit-reason-label");
     const trigger = picker.querySelector(".msg-edit-reason-trigger");
     if (label) {
@@ -1103,8 +1111,8 @@
       return;
     }
     menuEl.innerHTML = "";
-    const editModelId = editingModelId || selectedModelId;
-    const activeLevel = clampReasonLevel(editingReasoningEffort, editModelId);
+    const editModelId = panelState.editingModelId || selectedModelId;
+    const activeLevel = clampReasonLevel(panelState.editingReasoningEffort, editModelId);
     for (const level of reasonLevelsForModel(editModelId)) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -1178,14 +1186,14 @@
 
   function selectEditingReasoningEffort(id) {
     const next = normalizeReasonLevel(id);
-    if (!modelSupportsReasoning(editingModelId || selectedModelId)) {
-      editingReasoningEffort = "";
+    if (!modelSupportsReasoning(panelState.editingModelId || selectedModelId)) {
+      panelState.editingReasoningEffort = "";
       updateEditReasonPickerUI();
       closeEditReasonMenu();
       return;
     }
-    editingReasoningEffort =
-      next || defaultReasonForModel(editingModelId || selectedModelId);
+    panelState.editingReasoningEffort =
+      next || defaultReasonForModel(panelState.editingModelId || selectedModelId);
     updateEditReasonPickerUI();
     closeEditReasonMenu();
   }
@@ -1207,7 +1215,7 @@
     let container = composer.querySelector(
       ".msg-attachments.msg-edit-attach-preview"
     );
-    if (!editingAttachments.length) {
+    if (!panelState.editingAttachments.length) {
       if (container) {
         container.remove();
       }
@@ -1223,7 +1231,7 @@
         composer.prepend(container);
       }
     }
-    container.innerHTML = editingAttachments
+    container.innerHTML = panelState.editingAttachments
       .map((att) => {
         const full = String(att.path || att.name || "file");
         const title = escapeHtml(full);
@@ -1258,19 +1266,19 @@
     }
     let changed = false;
     for (const item of list) {
-      if (editingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
+      if (panelState.editingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
         break;
       }
       const id =
         item.id ||
         `local_${Date.now()}_${cryptoToken(7)}`;
-      if (editingAttachments.some((a) => a.id === id)) {
+      if (panelState.editingAttachments.some((a) => a.id === id)) {
         continue;
       }
       const kind = attachmentLooksLikeImage(item)
         ? "image"
         : item.kind || "file";
-      editingAttachments.push({
+      panelState.editingAttachments.push({
         id,
         kind,
         name: item.name || "file",
@@ -1289,9 +1297,9 @@
   }
 
   function removeEditingAttachment(id) {
-    const before = editingAttachments.length;
-    editingAttachments = editingAttachments.filter((a) => a.id !== id);
-    if (editingAttachments.length !== before) {
+    const before = panelState.editingAttachments.length;
+    panelState.editingAttachments = panelState.editingAttachments.filter((a) => a.id !== id);
+    if (panelState.editingAttachments.length !== before) {
       refreshEditingAttachmentsPreview();
     }
   }
@@ -1325,7 +1333,7 @@
     const action = item.getAttribute("data-action");
     closeEditPlusMenu();
     if (action === "file") {
-      pickAttachmentsForEdit = true;
+      panelState.pickAttachmentsForEdit = true;
       host.postMessage({ type: "pickAttachments" });
     }
     return true;
@@ -1525,7 +1533,7 @@
       `Context: ${tip.replace(/\n/g, " · ")}`
     );
     contextRingEl.hidden = false;
-    if (stickToBottom) {
+    if (panelState.stickToBottom) {
       scrollToBottom();
     }
   }

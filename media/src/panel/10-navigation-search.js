@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
   // Раздел берём из DOM: в JetBrains навигацию по меню перехватывает
   // capture-обработчик хоста и панельный click не срабатывает.
   function activeSettingsCategory() {
@@ -549,7 +550,7 @@
       highlightMessageByIndex(messageIndex);
       return;
     }
-    pendingHighlightIndex = messageIndex;
+    panelState.pendingHighlightIndex = messageIndex;
     const payload = {
       type: "openSearchHit",
       agentId: hit.agentId,
@@ -567,7 +568,7 @@
     }
     const fromAgents = Boolean(opts && opts.fromAgents);
     if (chatScreen && chatScreen.hidden) {
-      pendingOpenSearch = opts || { fromAgents: true };
+      panelState.pendingOpenSearch = opts || { fromAgents: true };
       if (activeAgentId) {
         host.postMessage({ type: "openAgent", agentId: activeAgentId });
       }

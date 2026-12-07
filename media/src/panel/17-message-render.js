@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
 
   let copyToastEl = null;
   let copyToastTimer = null;
@@ -143,7 +144,7 @@
     if (role === "user") {
       const cachedMode =
         typeof index === "number"
-          ? String(uiMessagesCache[index]?.mode || "").trim()
+          ? String(panelState.uiMessagesCache[index]?.mode || "").trim()
           : "";
       if (cachedMode) {
         applyModeAccentToElement(el, cachedMode);
@@ -156,29 +157,29 @@
     setMessageContent(el, role, text);
 
     if (role === "user") {
-      const isEditing = index === editingUserIndex;
+      const isEditing = index === panelState.editingUserIndex;
       const msgAttachments = isEditing
-        ? editingAttachments
+        ? panelState.editingAttachments
         : Array.isArray(attachments)
           ? attachments
           : [];
       if (isEditing) {
         el.classList.add("is-editing");
-        const editModeId = normalizeAgentModeUi(editingModeId || agentMode);
+        const editModeId = normalizeAgentModeUi(panelState.editingModeId || panelState.agentMode);
         const editModeLabel = modeDisplayName(editModeId);
         const editModelFull = modelDisplayName(
-          editingModelId || selectedModelId
+          panelState.editingModelId || selectedModelId
         );
         const editModelLabel = shortModelChip(editModelFull);
         const editReasonSupported = modelSupportsReasoning(
-          editingModelId || selectedModelId
+          panelState.editingModelId || selectedModelId
         );
         const editReasonLabel = editReasonSupported
           ? reasonLevelLabel(
               clampReasonLevel(
-                editingReasoningEffort,
-                editingModelId || selectedModelId
-              ) || defaultReasonForModel(editingModelId || selectedModelId)
+                panelState.editingReasoningEffort,
+                panelState.editingModelId || selectedModelId
+              ) || defaultReasonForModel(panelState.editingModelId || selectedModelId)
             )
           : "";
         body.innerHTML =
@@ -254,7 +255,7 @@
         }
         const input = /** @type {HTMLTextAreaElement | HTMLInputElement | null} */ (body.querySelector(".msg-edit-input"));
         if (input) {
-          input.value = editingUserText;
+          input.value = panelState.editingUserText;
         }
         // Removable attachment chips replace the read-only preview in edit mode.
         if (msgAttachments.length) {
@@ -451,11 +452,11 @@
     // Full remount destroys DOM nodes — drop the streaming ref so later
     // assistantDelta/Done do not paint into a detached element (invisible
     // until the next chat remount from store).
-    streamingEl = null;
-    streamingRenderScheduled = false;
+    panelState.streamingEl = null;
+    panelState.streamingRenderScheduled = false;
     messagesEl.innerHTML = "";
     resetChatTurns();
-    uiMessagesCache = Array.isArray(list) ? list : [];
+    panelState.uiMessagesCache = Array.isArray(list) ? list : [];
     if (!Array.isArray(list)) {
       restoringChatScroll = false;
       return;

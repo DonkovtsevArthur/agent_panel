@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
 
   window.addEventListener("dragend", clearComposerDropState);
   window.addEventListener("blur", clearComposerDropState);
@@ -815,7 +816,7 @@
       const enabled = Boolean(toggle.checked);
       if (!enabled) {
         if (id === "figma") {
-          figmaStatus = { ...figmaStatus, enabled: false };
+          panelState.figmaStatus = { ...panelState.figmaStatus, enabled: false };
         }
         host.postMessage({ type: "mcpSetEnabled", id, enabled: false });
         return;
@@ -824,13 +825,13 @@
         const server = getMcpServers().find((s) => s.id === "figma");
         const hasCreds =
           Boolean(server && server.hasCredentials) ||
-          Boolean(figmaStatus.hasPat);
+          Boolean(panelState.figmaStatus.hasPat);
         if (!hasCreds) {
           toggle.checked = false;
           openMcpEditModal("figma");
           return;
         }
-        figmaStatus = { ...figmaStatus, enabled: true };
+        panelState.figmaStatus = { ...panelState.figmaStatus, enabled: true };
       }
       host.postMessage({ type: "mcpSetEnabled", id, enabled: true });
     });
@@ -870,7 +871,7 @@
   }
   if (mcpCustomJiraAdvancedBtn) {
     mcpCustomJiraAdvancedBtn.addEventListener("click", () => {
-      mcpJiraAdvancedOpen = !mcpJiraAdvancedOpen;
+      panelState.mcpJiraAdvancedOpen = !panelState.mcpJiraAdvancedOpen;
       syncMcpCustomTransportFields();
     });
   }
@@ -944,12 +945,12 @@
           return;
         }
         settingsModes.splice(index, 1);
-        chatModes = settingsModes.filter((m) => m.enabled !== false);
+        panelState.chatModes = settingsModes.filter((m) => m.enabled !== false);
         syncModeAccentStyles();
         renderSettingsModes();
         renderModeMenu();
-        if (!chatModes.some((m) => m.id === agentMode)) {
-          setAgentMode(chatModes[0]?.id || "agent", { close: false });
+        if (!panelState.chatModes.some((m) => m.id === panelState.agentMode)) {
+          setAgentMode(panelState.chatModes[0]?.id || "agent", { close: false });
         }
         persistModesNow();
       }
@@ -1131,15 +1132,15 @@
         const removedId = settingsProviders[index].id;
         settingsProviders.splice(index, 1);
         const fallback = primaryProviderId();
-        for (const model of settingsModels) {
+        for (const model of panelState.settingsModels) {
           if (model.providerId === removedId) {
             model.providerId = fallback;
           }
         }
         if (
-          selectedSettingsProviderKey === String(removedId || "").trim()
+          panelState.selectedSettingsProviderKey === String(removedId || "").trim()
         ) {
-          selectedSettingsProviderKey = "";
+          panelState.selectedSettingsProviderKey = "";
         }
         renderSettingsProviders();
         renderSettingsModels();
@@ -1205,10 +1206,10 @@
         return;
       }
       const index = Number(btn.dataset.index);
-      if (!Number.isFinite(index) || !settingsModels[index]) {
+      if (!Number.isFinite(index) || !panelState.settingsModels[index]) {
         return;
       }
-      showSettingsModelTip(btn, settingsModels[index], index);
+      showSettingsModelTip(btn, panelState.settingsModels[index], index);
     });
     settingsModelsList.addEventListener("pointerout", (event) => {
       const btn = event.target.closest(".settings-model-info-btn");
@@ -1227,10 +1228,10 @@
         return;
       }
       const index = Number(btn.dataset.index);
-      if (!Number.isFinite(index) || !settingsModels[index]) {
+      if (!Number.isFinite(index) || !panelState.settingsModels[index]) {
         return;
       }
-      showSettingsModelTip(btn, settingsModels[index], index);
+      showSettingsModelTip(btn, panelState.settingsModels[index], index);
     });
     settingsModelsList.addEventListener("focusout", (event) => {
       const btn = event.target.closest(".settings-model-info-btn");
@@ -1244,8 +1245,8 @@
       const favBtn = event.target.closest(".settings-model-fav");
       if (favBtn) {
         const index = Number(favBtn.dataset.index);
-        if (Number.isFinite(index) && settingsModels[index]) {
-          settingsModels[index].favorite = settingsModels[index].favorite !== true;
+        if (Number.isFinite(index) && panelState.settingsModels[index]) {
+          panelState.settingsModels[index].favorite = panelState.settingsModels[index].favorite !== true;
           renderSettingsModels();
           schedulePersistSettings(0);
         }
@@ -1265,8 +1266,8 @@
         return;
       }
       const index = Number(removeBtn.dataset.index);
-      if (Number.isFinite(index) && index >= 0 && index < settingsModels.length) {
-        settingsModels.splice(index, 1);
+      if (Number.isFinite(index) && index >= 0 && index < panelState.settingsModels.length) {
+        panelState.settingsModels.splice(index, 1);
         renderSettingsModels();
         schedulePersistSettings(0);
       }
@@ -1277,8 +1278,8 @@
         return;
       }
       const index = Number(toggle.dataset.index);
-      if (Number.isFinite(index) && settingsModels[index]) {
-        settingsModels[index].enabled = Boolean(toggle.checked);
+      if (Number.isFinite(index) && panelState.settingsModels[index]) {
+        panelState.settingsModels[index].enabled = Boolean(toggle.checked);
         renderSettingsModels();
         schedulePersistSettings(0);
       }
@@ -1383,8 +1384,8 @@
 
   if (settingsLanguage) {
     settingsLanguage.addEventListener("change", () => {
-      settingsLanguageValue = settingsLanguage.value || "auto";
-      applyUiLanguage(effectiveUiLangFromSetting(settingsLanguageValue));
+      panelState.settingsLanguageValue = settingsLanguage.value || "auto";
+      applyUiLanguage(effectiveUiLangFromSetting(panelState.settingsLanguageValue));
       schedulePersistSettings(0);
       if (harborHostAvailable()) {
         // JetBrains: no window reload — language already applied above.
@@ -2002,8 +2003,8 @@
           // Same plan already in Plan.md → just reveal it (keep the user's
           // edits); another plan → write this one.
           const key = planCardKey(raw);
-          const keepExisting = key === lastOpenedPlanKey;
-          lastOpenedPlanKey = key;
+          const keepExisting = key === panelState.lastOpenedPlanKey;
+          panelState.lastOpenedPlanKey = key;
           host.postMessage({
             type: "openPlanMarkdown",
             text: raw,
@@ -2084,7 +2085,7 @@
     if (saveEditBtn && messagesEl.contains(saveEditBtn)) {
       event.preventDefault();
       event.stopPropagation();
-      if (Date.now() - harborEditSaveAt < 450) {
+      if (Date.now() - panelState.harborEditSaveAt < 450) {
         return;
       }
       submitEditedUserMessage();
@@ -2101,7 +2102,7 @@
     if (regenBtn && messagesEl.contains(regenBtn)) {
       event.preventDefault();
       event.stopPropagation();
-      if (Date.now() - harborEditSaveAt < 450) {
+      if (Date.now() - panelState.harborEditSaveAt < 450) {
         return;
       }
       // Allow while busy — host aborts the current run, then regenerates.
@@ -2112,7 +2113,7 @@
       setBusy(true, { restartRun: true });
       host.postMessage({
         type: "regenerate",
-        agentMode,
+        agentMode: panelState.agentMode,
         reasoningEffort: selectedReasoningEffort || undefined,
       });
       return;
@@ -2121,7 +2122,7 @@
     if (branchBtn && messagesEl.contains(branchBtn)) {
       event.preventDefault();
       event.stopPropagation();
-      if (Date.now() - harborEditSaveAt < 450) {
+      if (Date.now() - panelState.harborEditSaveAt < 450) {
         return;
       }
       // Allow while busy — host forks into a new chat; the old run keeps going.
@@ -2207,7 +2208,7 @@
     if (!(input instanceof HTMLTextAreaElement)) {
       return;
     }
-    editingUserText = input.value;
+    panelState.editingUserText = input.value;
     onMentionInput(input);
   });
 
@@ -2289,7 +2290,7 @@
         closeEditModelMenu();
       }
       if (!restoringChatScroll) {
-        stickToBottom = isNearBottom();
+        panelState.stickToBottom = isNearBottom();
       }
       if (!restoringChatScroll && chatScreen && !chatScreen.hidden && activeChatId) {
         syncChatScroll(activeChatId);
@@ -2300,7 +2301,7 @@
 
   if (typeof ResizeObserver !== "undefined") {
     const keepPinnedOnResize = () => {
-      if (stickToBottom && !restoringChatScroll) {
+      if (panelState.stickToBottom && !restoringChatScroll) {
         scrollToBottom();
       }
       // user-пузырь мог поменять высоту при reflow — переприбить план-карточку.
@@ -2316,7 +2317,7 @@
   }
   if (typeof MutationObserver !== "undefined") {
     new MutationObserver(() => {
-      if (stickToBottom && !restoringChatScroll) {
+      if (panelState.stickToBottom && !restoringChatScroll) {
         scrollToBottom();
       }
     }).observe(messagesEl, { childList: true, subtree: true });

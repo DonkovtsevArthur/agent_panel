@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
     input.addEventListener("input", fitInputWidth);
   }
 
@@ -198,11 +199,11 @@
     const payload =
       `[[harbor:implement_plan]]\n${t("proposedPlanImplementPrefix")}\n\n${text}`;
     setAgentMode("agent", { notify: true });
-    stickToBottom = true;
+    panelState.stickToBottom = true;
     // Mirror sendPrompt: keep implement handoff in local cache so Build stays
     // hidden after syncComposerPlanFromCache / history re-renders.
-    uiMessagesCache.push({ role: "user", text: payload, attachments: [] });
-    appendMessage("user", payload, uiMessagesCache.length - 1, -1, []);
+    panelState.uiMessagesCache.push({ role: "user", text: payload, attachments: [] });
+    appendMessage("user", payload, panelState.uiMessagesCache.length - 1, -1, []);
     setBusy(true, { restartRun: true });
     setComposerPlanBuild("", false);
     host.postMessage({
@@ -248,7 +249,7 @@
     if (!messagesEl) {
       return;
     }
-    const list = Array.isArray(uiMessagesCache) ? uiMessagesCache : [];
+    const list = Array.isArray(panelState.uiMessagesCache) ? panelState.uiMessagesCache : [];
     let latestIndex = -1;
     for (let i = list.length - 1; i >= 0; i--) {
       if (list[i]?.role === "assistant" && extractLatestProposedPlan(list[i].text)) {
@@ -261,7 +262,7 @@
       const msgEl = card.closest(".msg");
       const index = Number(msgEl?.dataset.index);
       const isStreaming = Boolean(
-        msgEl && typeof streamingEl !== "undefined" && streamingEl === msgEl
+        msgEl && typeof panelState.streamingEl !== "undefined" && panelState.streamingEl === msgEl
       );
       let state = "ready";
       if (isStreaming) {
@@ -282,7 +283,7 @@
       const edited =
         state === "ready" &&
         livePlanEditorText !== null &&
-        key === lastOpenedPlanKey &&
+        key === panelState.lastOpenedPlanKey &&
         Boolean(planCardKey(livePlanEditorText)) &&
         planCardKey(livePlanEditorText) !== key;
       card.classList.toggle("is-edited", edited);
@@ -303,7 +304,7 @@
 
   /** Ask the host for Plan.md text (panel regained focus — user may have edited it). */
   function requestLivePlanStatus() {
-    if (!lastOpenedPlanKey || !messagesEl) {
+    if (!panelState.lastOpenedPlanKey || !messagesEl) {
       return;
     }
     if (!messagesEl.querySelector(".proposed-plan-card[data-plan-state='ready']")) {
@@ -350,10 +351,10 @@
     if (busy || !text) {
       return;
     }
-    const mode = agentMode;
-    stickToBottom = true;
-    uiMessagesCache.push({ role: "user", text, attachments: [], mode });
-    appendMessage("user", text, uiMessagesCache.length - 1, -1, []);
+    const mode = panelState.agentMode;
+    panelState.stickToBottom = true;
+    panelState.uiMessagesCache.push({ role: "user", text, attachments: [], mode });
+    appendMessage("user", text, panelState.uiMessagesCache.length - 1, -1, []);
     setBusy(true, { restartRun: true });
     host.postMessage({
       type: "send",
@@ -456,7 +457,7 @@
     if (!plan) {
       return false;
     }
-    const list = Array.isArray(uiMessagesCache) ? uiMessagesCache : [];
+    const list = Array.isArray(panelState.uiMessagesCache) ? panelState.uiMessagesCache : [];
     for (let i = list.length - 1; i >= 0; i--) {
       if (
         list[i]?.role === "assistant" &&
@@ -472,8 +473,8 @@
     setComposerPlanBuild(plan, true);
     if (openEditor) {
       const key = plan.replace(/\s+/g, " ").trim();
-      if (forceOpen || key !== lastOpenedPlanKey) {
-        lastOpenedPlanKey = key;
+      if (forceOpen || key !== panelState.lastOpenedPlanKey) {
+        panelState.lastOpenedPlanKey = key;
         host.postMessage({
           type: "openPlanMarkdown",
           text: plan,
@@ -485,7 +486,7 @@
   }
 
   function syncComposerPlanFromCache({ openEditor = false } = {}) {
-    const list = Array.isArray(uiMessagesCache) ? uiMessagesCache : [];
+    const list = Array.isArray(panelState.uiMessagesCache) ? panelState.uiMessagesCache : [];
     for (let i = list.length - 1; i >= 0; i--) {
       const item = list[i];
       if (item?.role !== "assistant") {
@@ -502,7 +503,7 @@
       return;
     }
     setComposerPlanBuild("", false);
-    lastOpenedPlanKey = "";
+    panelState.lastOpenedPlanKey = "";
   }
 
   function setComposerScmActions(filesOrPaths, show) {
@@ -592,7 +593,7 @@
     if (!wanted) {
       return [];
     }
-    const list = Array.isArray(uiMessagesCache) ? uiMessagesCache : [];
+    const list = Array.isArray(panelState.uiMessagesCache) ? panelState.uiMessagesCache : [];
     for (let i = list.length - 1; i >= 0; i--) {
       const item = list[i];
       if (item?.role !== "review") {
@@ -681,8 +682,8 @@
 
     // Keep cache in sync so commit tags use remaining dirty paths.
     let reviewIdx = 0;
-    for (let i = 0; i < uiMessagesCache.length; i++) {
-      const item = uiMessagesCache[i];
+    for (let i = 0; i < panelState.uiMessagesCache.length; i++) {
+      const item = panelState.uiMessagesCache[i];
       if (item?.role !== "review") {
         continue;
       }
@@ -697,7 +698,7 @@
             added: 0,
             removed: 0,
           }));
-      uiMessagesCache[i] = {
+      panelState.uiMessagesCache[i] = {
         ...item,
         text: JSON.stringify({
           files,
@@ -709,7 +710,7 @@
 
   /** Карточки изменений чата из кэша сообщений, по порядку ходов. */
   function reviewEntriesFromCache() {
-    const list = Array.isArray(uiMessagesCache) ? uiMessagesCache : [];
+    const list = Array.isArray(panelState.uiMessagesCache) ? panelState.uiMessagesCache : [];
     const entries = [];
     for (const item of list) {
       if (item?.role !== "review") {

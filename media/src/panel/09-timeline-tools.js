@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
    */
   const TOOL_NAME_ALIASES = {
     read_file: "read_files",
@@ -20,15 +21,6 @@
   function canonicalToolName(raw) {
     const n = String(raw || "").trim();
     return TOOL_NAME_ALIASES[n] || n;
-  }
-
-  /** Shorten a filesystem path for one-line display (keep basename + parent). */
-  function shortPath(p) {
-    const s = String(p || "").trim();
-    if (!s) return "";
-    const parts = s.split(/[\\/]/).filter(Boolean);
-    if (parts.length <= 2) return s;
-    return `…/${parts.slice(-2).join("/")}`;
   }
 
   /** Basename only — option C timeline rows. */
@@ -570,34 +562,6 @@
     }
   }
 
-  function toolWorkingLabel(kind) {
-    switch (kind) {
-      case "read":
-        return t("toolReading");
-      case "list":
-        return t("toolListing");
-      case "write":
-      case "replace":
-        return t("toolWriting");
-      case "run":
-        return t("toolRunning");
-      case "fetch":
-        return t("toolFetching");
-      case "open":
-        return t("toolOpening");
-      case "mcp":
-        return t("toolMcp");
-      case "vision":
-        return t("toolVision");
-      case "explore":
-        return t("toolExploring");
-      case "search":
-        return t("toolSearching");
-      default:
-        return t("toolWorking");
-    }
-  }
-
   function toolTypeLabels(group) {
     const counts = new Map();
     for (const el of group.querySelectorAll(".msg.tool")) {
@@ -776,14 +740,14 @@
     sealToolGroups();
     markFailedToolGroups();
     if (msg) {
-      const last = uiMessagesCache[uiMessagesCache.length - 1];
+      const last = panelState.uiMessagesCache[panelState.uiMessagesCache.length - 1];
       const same =
         last &&
         last.role === "error" &&
         String(last.text || "") === msg &&
         String(last.detail || "") === full;
       if (!same) {
-        uiMessagesCache.push({
+        panelState.uiMessagesCache.push({
           role: "error",
           text: msg,
           ...(full ? { detail: full } : {}),
@@ -791,7 +755,7 @@
         appendMessage(
           "error",
           msg,
-          uiMessagesCache.length - 1,
+          panelState.uiMessagesCache.length - 1,
           -1,
           undefined,
           true,
@@ -820,10 +784,10 @@
     // Host `runDuration` may arrive after finalize hid the time (no step
     // stamp yet) — paint it so «выполнено · … · 18,6 с» is not lost.
     if (
-      lastRunDurationMs > 0 &&
-      lastRunDurationChatId === String(activeChatId || "")
+      panelState.lastRunDurationMs > 0 &&
+      panelState.lastRunDurationChatId === String(activeChatId || "")
     ) {
-      applyRunDurationToTimeline(lastRunDurationMs, lastTtftMs, lastRunOutputTokens);
+      applyRunDurationToTimeline(panelState.lastRunDurationMs, panelState.lastTtftMs, panelState.lastRunOutputTokens);
     }
   }
 
@@ -1191,27 +1155,6 @@
     }
   }
 
-  function createReasoningGroup() {
-    const group = document.createElement("div");
-    group.className = "reasoning-group is-collapsed";
-    group.innerHTML =
-      `<button type="button" class="reasoning-group-toggle" aria-expanded="false">` +
-      `<span class="material-symbols-outlined reasoning-group-chevron" aria-hidden="true">expand_more</span>` +
-      `<span class="material-symbols-outlined reasoning-group-icon" aria-hidden="true">psychology</span>` +
-      `<span class="reasoning-group-summary">${escapeHtml(t("thinkingWorking"))}</span>` +
-      `</button>` +
-      `<div class="reasoning-group-body"><div class="reasoning-text"></div></div>`;
-    return group;
-  }
-
-  function getActiveReasoningGroup() {
-    return null;
-  }
-
-  function ensureActiveReasoningGroup() {
-    return null;
-  }
-
   function isThinkingPlaceholder(text) {
     const raw = String(text || "").trim();
     return (
@@ -1257,12 +1200,12 @@
   }
 
   function clearStoppedRunArtifacts() {
-    if (streamingEl) {
-      const wrap = streamingEl.closest(".msg-wrap-assistant");
-      (wrap || streamingEl).remove();
-      streamingEl = null;
+    if (panelState.streamingEl) {
+      const wrap = panelState.streamingEl.closest(".msg-wrap-assistant");
+      (wrap || panelState.streamingEl).remove();
+      panelState.streamingEl = null;
     }
-    streamingRenderScheduled = false;
+    panelState.streamingRenderScheduled = false;
 
     const turn =
       currentChatTurnEl && messagesEl.contains(currentChatTurnEl)
@@ -1291,10 +1234,10 @@
     }
 
     while (
-      uiMessagesCache.length &&
-      uiMessagesCache[uiMessagesCache.length - 1]?.role === "tool"
+      panelState.uiMessagesCache.length &&
+      panelState.uiMessagesCache[panelState.uiMessagesCache.length - 1]?.role === "tool"
     ) {
-      uiMessagesCache.pop();
+      panelState.uiMessagesCache.pop();
     }
 
     // Stop button: the host may not succeed in re-posting the todo card with
@@ -2356,6 +2299,19 @@
       }
     } else if (turnScope.firstChild !== todoEl) {
       turnScope.insertBefore(todoEl, turnScope.firstChild);
+    }
+  }
+
+  /**
+   * Re-pin every update_todo plan card under its user prompt. Safe to call
+   * repeatedly — positionTodoPlanAfterUser is a same-position no-op. Wired to
+   * the ResizeObserver in 19-clipboard-bindings.js: a reflow can change a user
+   * bubble's height, and the plan card must stay directly under it.
+   */
+  function relpinAllTodoTops() {
+    for (const todoEl of messagesEl.querySelectorAll(".agent-step-todo")) {
+      const turnScope = todoEl.closest(".chat-turn") || messagesEl;
+      positionTodoPlanAfterUser(turnScope, todoEl);
     }
   }
 

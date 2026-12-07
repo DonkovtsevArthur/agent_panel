@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
   function persistSettingsNow() {
     if (settingsHydrating) {
       return;
@@ -38,7 +39,7 @@
     }
     settingsHydrating = true;
     try {
-    settingsLanguageValue =
+    panelState.settingsLanguageValue =
       settings.language === "ru"
         ? "ru"
         : settings.language === "en"
@@ -50,9 +51,9 @@
     ) {
       hostResolvedUiLang = settings.resolvedLanguage;
     }
-    applyUiLanguage(effectiveUiLangFromSetting(settingsLanguageValue));
+    applyUiLanguage(effectiveUiLangFromSetting(panelState.settingsLanguageValue));
     if (settingsLanguage) {
-      settingsLanguage.value = settingsLanguageValue;
+      settingsLanguage.value = panelState.settingsLanguageValue;
     }
     applyUiFontSize(settings.fontSize);
     settingsProviders = Array.isArray(settings.providers)
@@ -80,7 +81,7 @@
       });
     }
     const primaryId = primaryProviderId();
-    settingsModels = Array.isArray(settings.models)
+    panelState.settingsModels = Array.isArray(settings.models)
       ? settings.models.map((m) => ({
           id: m.id || "",
           label: modelLabelWithProvider(
@@ -101,7 +102,7 @@
           ...(m.pluginId ? { pluginId: m.pluginId } : {}),
         }))
       : [];
-    settingsDefaultModelId = settings.defaultModel || "";
+    panelState.settingsDefaultModelId = settings.defaultModel || "";
     settingsWorkspaceName = String(settings.workspaceName || "").trim();
     if (settingsCommitScope) {
       settingsCommitScope.value =
@@ -134,13 +135,13 @@
     fillCommitMessageModelCheckboxes(settings.commitMessageModelIds || []);
     fillVisionModelCheckboxes(settings.visionRoutingPreferredModelIds || []);
     if (typeof settings.figmaEnabled === "boolean") {
-      figmaStatus = {
-        ...figmaStatus,
+      panelState.figmaStatus = {
+        ...panelState.figmaStatus,
         enabled: settings.figmaEnabled === true,
       };
     }
     if (settings.figma) {
-      renderFigmaStatus({ ...figmaStatus, ...settings.figma });
+      renderFigmaStatus({ ...panelState.figmaStatus, ...settings.figma });
     } else {
       host.postMessage({ type: "figmaRefreshStatus" });
     }
@@ -196,8 +197,8 @@
       Array.isArray(settings.skillsDisabled)
     ) {
       // Keep cache in sync when settings hydrate; full list comes via skillsList.
-      skillsCache = {
-        ...skillsCache,
+      panelState.skillsCache = {
+        ...panelState.skillsCache,
         enabled: settings.skillsEnabled !== false,
       };
     }
@@ -283,9 +284,9 @@
     return {
       providers,
       models,
-      language: settingsLanguage ? settingsLanguage.value : settingsLanguageValue,
+      language: settingsLanguage ? settingsLanguage.value : panelState.settingsLanguageValue,
       fontSize: clampUiFontSize(settingsFontSize ? settingsFontSize.value : FONT_SIZE_DEFAULT),
-      defaultModel: firstEnabledSettingsModelId() || settingsDefaultModelId,
+      defaultModel: firstEnabledSettingsModelId() || panelState.settingsDefaultModelId,
       defaultContextWindow: settingsDefaultContextWindow,
       baseUrl: primary ? String(primary.baseUrl || "").replace(/\/$/, "") : "",
       apiKey: primary ? primary.apiKey || "" : "",
@@ -306,7 +307,7 @@
           ? "workspace"
           : "global"
         : "global",
-      figmaEnabled: figmaStatus.enabled === true,
+      figmaEnabled: panelState.figmaStatus.enabled === true,
       soundNotificationsEnabled: settingsSoundNotificationsEnabled
         ? settingsSoundNotificationsEnabled.checked
         : true,
@@ -339,15 +340,15 @@
       checkpointsEnabled: settingsCheckpointsEnabled
         ? settingsCheckpointsEnabled.checked
         : true,
-      skillsEnabled: skillsCache.enabled !== false,
-      skillsExtraDirectories: Array.isArray(skillsCache.directories)
-        ? skillsCache.directories
+      skillsEnabled: panelState.skillsCache.enabled !== false,
+      skillsExtraDirectories: Array.isArray(panelState.skillsCache.directories)
+        ? panelState.skillsCache.directories
             .filter((d) => d && d.removable)
             .map((d) => d.path)
             .filter(Boolean)
         : [],
-      skillsDisabled: Array.isArray(skillsCache.skills)
-        ? skillsCache.skills
+      skillsDisabled: Array.isArray(panelState.skillsCache.skills)
+        ? panelState.skillsCache.skills
             .filter((s) => s && s.disabled)
             .map((s) => s.name)
             .filter(Boolean)
@@ -439,8 +440,8 @@
           : "Type anything — the mode is picked per request... (@ for file)",
     },
   ];
-  if (!chatModes.length) {
-    chatModes = DEFAULT_CHAT_MODES.slice();
+  if (!panelState.chatModes.length) {
+    panelState.chatModes = DEFAULT_CHAT_MODES.slice();
   }
   if (!settingsModes.length) {
     settingsModes = DEFAULT_CHAT_MODES.map((m) => ({ ...m }));
@@ -516,7 +517,7 @@
   function applyModes(list, { keepSelection = true } = {}) {
     const next = normalizeModesList(list);
     settingsModes = next.map((m) => localizeModeMeta({ ...m }));
-    chatModes = next
+    panelState.chatModes = next
       .filter((m) => m.enabled !== false)
       .map((m) => localizeModeMeta({ ...m }));
     syncModeAccentStyles();
@@ -525,14 +526,14 @@
       renderModeMenu();
     }
     const still =
-      keepSelection && chatModes.some((m) => m.id === agentMode)
-        ? agentMode
-        : chatModes[0]?.id || "agent";
-    const modeChanged = still !== agentMode;
+      keepSelection && panelState.chatModes.some((m) => m.id === panelState.agentMode)
+        ? panelState.agentMode
+        : panelState.chatModes[0]?.id || "agent";
+    const modeChanged = still !== panelState.agentMode;
     if (typeof setAgentMode === "function") {
       setAgentMode(still, { close: false, notify: modeChanged });
     } else {
-      agentMode = still;
+      panelState.agentMode = still;
     }
   }
 
@@ -608,23 +609,6 @@
     return `#${hex}`.toLowerCase();
   }
 
-  function resolveModeAccent(modeId) {
-    const id = String(modeId || "").trim();
-    if (!id) {
-      return "";
-    }
-    const modes = chatModes.length
-      ? chatModes
-      : settingsModes.length
-        ? settingsModes
-        : DEFAULT_CHAT_MODES;
-    const mode = modes.find((m) => m.id === id);
-    const custom = normalizeModeColorUi(mode?.color);
-    if (custom) {
-      return custom;
-    }
-    return MODE_ACCENT_DEFAULTS[id] || "";
-  }
 
   /** Webview CSP blocks element.style / inline vars — accents go through a nonced <style>. */
   function getWebviewStyleNonce() {
@@ -662,8 +646,8 @@
     const styleEl = ensureModeAccentStyleEl();
     const modes = settingsModes.length
       ? settingsModes
-      : chatModes.length
-        ? chatModes
+      : panelState.chatModes.length
+        ? panelState.chatModes
         : DEFAULT_CHAT_MODES;
     const seen = new Set();
     const chunks = [];
@@ -899,7 +883,7 @@
     } else {
       settingsModes.push(next);
     }
-    chatModes = settingsModes.filter((m) => m.enabled !== false);
+    panelState.chatModes = settingsModes.filter((m) => m.enabled !== false);
     syncModeAccentStyles();
     renderSettingsModes();
     if (typeof renderModeMenu === "function") {
@@ -909,7 +893,7 @@
     persistModesNow();
     if (modeEditSource === "composer" && typeof setAgentMode === "function") {
       setAgentMode(id, { focus: true });
-    } else if (typeof setAgentMode === "function" && agentMode === id) {
+    } else if (typeof setAgentMode === "function" && panelState.agentMode === id) {
       setAgentMode(id, { close: false, notify: false });
     }
   }

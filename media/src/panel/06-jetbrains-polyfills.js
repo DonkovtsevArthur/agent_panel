@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
     return Boolean(
       typeof globalThis !== "undefined" && globalThis.__harborHost
     );
@@ -828,7 +829,7 @@
         if (!messagesEl || !messagesEl.contains(el)) {
           return false;
         }
-        harborEditSaveAt = Date.now();
+        panelState.harborEditSaveAt = Date.now();
         submitEditedUserMessage();
         return true;
       }
@@ -843,12 +844,12 @@
         if (!messagesEl || !messagesEl.contains(el) || !canRegenerate) {
           return false;
         }
-        harborEditSaveAt = Date.now();
+        panelState.harborEditSaveAt = Date.now();
         pinChatToBottom();
         setBusy(true, { restartRun: true });
         host.postMessage({
           type: "regenerate",
-          agentMode,
+          agentMode: panelState.agentMode,
           reasoningEffort: selectedReasoningEffort || undefined,
         });
         return true;
@@ -861,7 +862,7 @@
         if (!Number.isInteger(index) || index < 0) {
           return false;
         }
-        harborEditSaveAt = Date.now();
+        panelState.harborEditSaveAt = Date.now();
         host.postMessage({ type: "branchFromMessage", messageIndex: index });
         return true;
       }

@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
   function buildSlashCompactPrompt(args) {
     const target = String(args || "").trim();
     return target ? t("slashCompactWithTarget", target) : t("slashCompactDefault");
@@ -360,25 +361,25 @@
     if (!text && !attachments.length) {
       return;
     }
-    const modeForSend = normalizeAgentModeUi(item.mode || agentMode);
-    editingUserIndex = null;
-    editingUserText = "";
-    editingModelId = "";
-    editingModeId = "";
-    editingAttachments = [];
-    stickToBottom = true;
-    uiMessagesCache.push({
+    const modeForSend = normalizeAgentModeUi(item.mode || panelState.agentMode);
+    panelState.editingUserIndex = null;
+    panelState.editingUserText = "";
+    panelState.editingModelId = "";
+    panelState.editingModeId = "";
+    panelState.editingAttachments = [];
+    panelState.stickToBottom = true;
+    panelState.uiMessagesCache.push({
       role: "user",
       text,
       attachments,
       mode: modeForSend,
     });
-    appendMessage("user", text, uiMessagesCache.length - 1, -1, attachments);
+    appendMessage("user", text, panelState.uiMessagesCache.length - 1, -1, attachments);
     setBusy(true, { restartRun: true });
     // The previous run's fallback must not fire behind this send.
     cancelQueueDrainFallback();
     const clientSendId = `qs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    pendingQueuedSend = {
+    panelState.pendingQueuedSend = {
       id: clientSendId,
       chatId: String(activeChatId || ""),
       at: Date.now(),
@@ -400,15 +401,15 @@
    * terminal messages arriving now belong to the previous run.
    */
   function awaitingQueuedSendAck() {
-    if (!pendingQueuedSend) {
+    if (!panelState.pendingQueuedSend) {
       return false;
     }
     if (
-      Date.now() - pendingQueuedSend.at > PENDING_QUEUED_SEND_TTL_MS ||
-      pendingQueuedSend.chatId !== String(activeChatId || "")
+      Date.now() - panelState.pendingQueuedSend.at > PENDING_QUEUED_SEND_TTL_MS ||
+      panelState.pendingQueuedSend.chatId !== String(activeChatId || "")
     ) {
       // Older host without ack, or the user switched chats — stop guarding.
-      pendingQueuedSend = null;
+      panelState.pendingQueuedSend = null;
       return false;
     }
     return true;

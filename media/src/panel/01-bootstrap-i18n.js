@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
 (function () {
   /**
    * Host bridge: JetBrains JCEF injects `globalThis.__harborHost`.
@@ -1477,7 +1478,7 @@
     try {
       if (typeof applySelectedMode === "function") {
         applySelectedMode(
-          typeof agentMode === "string" && agentMode ? agentMode : "agent",
+          typeof panelState.agentMode === "string" && panelState.agentMode ? panelState.agentMode : "agent",
           { notify: false }
         );
       }

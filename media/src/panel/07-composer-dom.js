@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
   installHarborClickPolyfill();
 
   function attachmentLooksLikeImage(att) {
@@ -433,7 +434,7 @@
       textarea.focus();
       textarea.setSelectionRange(caret, caret);
       if (textarea.classList.contains("msg-edit-input")) {
-        editingUserText = next;
+        panelState.editingUserText = next;
       }
       autoResizePrompt();
       persistDraftPrompt();
@@ -460,7 +461,7 @@
     textarea.focus();
     textarea.setSelectionRange(caret, caret);
     if (textarea.classList.contains("msg-edit-input")) {
-      editingUserText = next;
+      panelState.editingUserText = next;
     }
     closeMentionMenu();
   }
@@ -620,20 +621,6 @@
     );
   }
 
-  function renderUserTextWithMentions(text) {
-    const raw = String(text || "");
-    const re = /@([^\s@]+)/g;
-    let html = "";
-    let last = 0;
-    let match;
-    while ((match = re.exec(raw))) {
-      html += escapeHtml(raw.slice(last, match.index));
-      html += renderMentionChip(match[1]);
-      last = match.index + match[0].length;
-    }
-    html += escapeHtml(raw.slice(last));
-    return html;
-  }
 
   function displayAttachmentName(att) {
     const kind = String(att?.kind || "");

@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
 
   function fileLinkHtml(path) {
     const full = String(path || "");
@@ -410,32 +411,6 @@
       .trim();
   }
 
-  /** First list right after a section heading (until the next heading). */
-  function planSectionList(kids, headingRe) {
-    for (let i = 0; i < kids.length; i++) {
-      const el = kids[i];
-      const isHeading =
-        /^H[1-6]$/.test(el.tagName) || el.classList.contains("md-h");
-      const label = planSectionLabelText(el);
-      if (!isHeading && !(el.querySelector("strong") && label.length < 48)) {
-        continue;
-      }
-      if (!headingRe.test(label)) {
-        continue;
-      }
-      for (let j = i + 1; j < kids.length; j++) {
-        const next = kids[j];
-        if (/^H[1-6]$/.test(next.tagName) || next.classList.contains("md-h")) {
-          break;
-        }
-        if (next.tagName === "OL" || next.tagName === "UL") {
-          return next;
-        }
-      }
-    }
-    return null;
-  }
-
   /** Icon for an «Affected files» row: create / delete / modify. */
   function planFileActionIcon(text) {
     const value = String(text || "").toLowerCase();
@@ -764,7 +739,7 @@
       return;
     }
     const key = raw.replace(/\s+/g, " ").trim();
-    lastOpenedPlanKey = key;
+    panelState.lastOpenedPlanKey = key;
     // Explicit card action: markdown preview beside the editor.
     host.postMessage({
       type: "openPlanMarkdown",

@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
   function setModelsHint(text, isError) {
     if (!settingsModelsHint) {
       return;
@@ -162,7 +163,7 @@
       promptCache: baseUrlSuggestsPromptCache(baseUrl),
     };
     settingsProviders.push(next);
-    selectedSettingsProviderKey = id;
+    panelState.selectedSettingsProviderKey = id;
     return id;
   }
 
@@ -284,7 +285,7 @@
     closeProviderEditModal();
     setProvidersHint("");
     if (next.id) {
-      selectedSettingsProviderKey = String(next.id).trim();
+      panelState.selectedSettingsProviderKey = String(next.id).trim();
     }
     renderSettingsProviders();
     renderSettingsModels();
@@ -312,14 +313,14 @@
       const usedIds = new Set(
         settingsProviders.map((p) => String(p.id || "").trim()).filter(Boolean)
       );
-      return settingsModels
+      return panelState.settingsModels
         .map((model, index) => ({ model, index }))
         .filter(({ model }) => {
           const pid = String(model.providerId || "").trim();
           return !pid || !usedIds.has(pid);
         });
     }
-    return settingsModels
+    return panelState.settingsModels
       .map((model, index) => ({ model, index }))
       .filter(
         ({ model }) => String(model.providerId || "").trim() === key
@@ -339,31 +340,31 @@
   function ensureSelectedSettingsProvider() {
     const keys = listProviderSelectionKeys();
     if (!keys.length) {
-      selectedSettingsProviderKey = "";
+      panelState.selectedSettingsProviderKey = "";
       return;
     }
-    if (!keys.includes(selectedSettingsProviderKey)) {
-      selectedSettingsProviderKey = keys[0];
+    if (!keys.includes(panelState.selectedSettingsProviderKey)) {
+      panelState.selectedSettingsProviderKey = keys[0];
     }
   }
 
   function selectSettingsProvider(key) {
     const next = String(key || "");
-    if (next && next === selectedSettingsProviderKey) {
+    if (next && next === panelState.selectedSettingsProviderKey) {
       return;
     }
-    selectedSettingsProviderKey = next;
+    panelState.selectedSettingsProviderKey = next;
     renderSettingsCatalog();
   }
 
   function selectedProviderLabel() {
-    if (!selectedSettingsProviderKey) {
+    if (!panelState.selectedSettingsProviderKey) {
       return "";
     }
-    if (selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY) {
+    if (panelState.selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY) {
       return t("otherProvider");
     }
-    return providerLabel(selectedSettingsProviderKey);
+    return providerLabel(panelState.selectedSettingsProviderKey);
   }
 
   function looksLikeGennadiyProvider(provider) {
@@ -384,7 +385,7 @@
     const row = document.createElement("div");
     const providerId = String(provider.id || "").trim();
     const selectionKey = providerId || ORPHANS_PROVIDER_KEY;
-    const selected = selectedSettingsProviderKey === selectionKey;
+    const selected = panelState.selectedSettingsProviderKey === selectionKey;
     const gennadiy = looksLikeGennadiyProvider(provider);
     row.className =
       "settings-provider-head settings-provider-select" +
@@ -569,7 +570,7 @@
   }
 
   function appendOrphanProviderHead(listEl) {
-    const selected = selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY;
+    const selected = panelState.selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY;
     const modelCount = modelsForProviderKey(ORPHANS_PROVIDER_KEY).length;
     const row = document.createElement("div");
     row.className =
@@ -662,7 +663,7 @@
     settingsProvidersList.innerHTML = "";
     settingsModelsList.innerHTML = "";
 
-    if (!settingsProviders.length && !settingsModels.length) {
+    if (!settingsProviders.length && !panelState.settingsModels.length) {
       settingsProvidersList.innerHTML = "";
       settingsProvidersList.appendChild(buildProvidersOnboarding());
       settingsModelsList.innerHTML =
@@ -691,14 +692,14 @@
     const titleEl = document.createElement("div");
     titleEl.className = "settings-catalog-models-title";
     titleEl.textContent =
-      selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY
+      panelState.selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY
         ? t("otherProvider")
         : selectedProviderLabel() || t("models");
     header.appendChild(titleEl);
     const countEl = document.createElement("div");
     countEl.className = "settings-catalog-models-count";
-    const entries = selectedSettingsProviderKey
-      ? modelsForProviderKey(selectedSettingsProviderKey)
+    const entries = panelState.selectedSettingsProviderKey
+      ? modelsForProviderKey(panelState.selectedSettingsProviderKey)
       : [];
     countEl.textContent = String(entries.length);
     header.appendChild(countEl);
@@ -709,7 +710,7 @@
     }
     settingsModelsList.appendChild(header);
 
-    if (!selectedSettingsProviderKey) {
+    if (!panelState.selectedSettingsProviderKey) {
       const empty = document.createElement("div");
       empty.className = "settings-models-empty";
       empty.textContent = t("selectProviderToSeeModels");
@@ -733,7 +734,7 @@
 
   function appendDeleteAllModelsControl(header, count) {
     const confirming =
-      settingsModelsDeleteAllConfirmKey === selectedSettingsProviderKey;
+      settingsModelsDeleteAllConfirmKey === panelState.selectedSettingsProviderKey;
     if (!confirming) {
       settingsModelsDeleteAllConfirmKey = "";
       const btn = document.createElement("button");
@@ -743,7 +744,7 @@
       btn.setAttribute("aria-label", t("deleteAllModels"));
       btn.innerHTML = DELETE_SWEEP_ICON;
       btn.addEventListener("click", () => {
-        settingsModelsDeleteAllConfirmKey = selectedSettingsProviderKey;
+        settingsModelsDeleteAllConfirmKey = panelState.selectedSettingsProviderKey;
         renderSettingsCatalog();
       });
       header.appendChild(btn);
@@ -774,7 +775,7 @@
   }
 
   function deleteAllModelsOfSelectedProvider() {
-    const key = selectedSettingsProviderKey;
+    const key = panelState.selectedSettingsProviderKey;
     settingsModelsDeleteAllConfirmKey = "";
     if (!key) {
       return;
@@ -784,7 +785,7 @@
       renderSettingsCatalog();
       return;
     }
-    settingsModels = settingsModels.filter((_, index) => !drop.has(index));
+    panelState.settingsModels = panelState.settingsModels.filter((_, index) => !drop.has(index));
     setModelsHint("");
     renderSettingsModels();
     schedulePersistSettings(0);
@@ -806,7 +807,7 @@
         .filter(Boolean)
     );
     settingsCommitMessageModelIds = [...selected];
-    const enabled = settingsModels
+    const enabled = panelState.settingsModels
       .filter((m) => m && m.id && m.enabled !== false)
       .slice()
       .sort((a, b) =>
@@ -862,7 +863,7 @@
         .filter(Boolean)
     );
     settingsVisionModelIds = [...selected];
-    const enabled = settingsModels
+    const enabled = panelState.settingsModels
       .filter((m) => m && m.id && m.enabled !== false)
       .slice()
       .sort((a, b) => {
@@ -1242,7 +1243,7 @@
   }
 
   function sortSettingsModels() {
-    settingsModels.sort((a, b) => {
+    panelState.settingsModels.sort((a, b) => {
       const favA = a.favorite === true ? 0 : 1;
       const favB = b.favorite === true ? 0 : 1;
       if (favA !== favB) {
@@ -1269,7 +1270,7 @@
     const byId = new Map();
     const rowKey = (m) =>
       `${String(m.providerId || "").trim()}|${String(m.id || "").trim()}`;
-    for (const model of settingsModels) {
+    for (const model of panelState.settingsModels) {
       const id = String(model.id || "").trim();
       if (id) {
         byId.set(rowKey(model), cloneModel(model));
@@ -1325,10 +1326,10 @@
         added += 1;
       }
     }
-    settingsModels = Array.from(byId.values());
+    panelState.settingsModels = Array.from(byId.values());
     sortSettingsModels();
     renderSettingsModels();
-    return { added, updated, total: settingsModels.filter((m) => m.id).length };
+    return { added, updated, total: panelState.settingsModels.filter((m) => m.id).length };
   }
 
   function addMissingModelsFromIds(ids, providerId) {
@@ -1336,7 +1337,7 @@
     // Key by provider+id: the same wire id can exist on several providers
     // (ai-platform + гена both serve `deepseek-v4.1-flash`).
     const existing = new Set(
-      settingsModels
+      panelState.settingsModels
         .map((m) => `${String(m.providerId || "").trim()}|${String(m.id || "").trim()}`)
         .filter((k) => !k.endsWith("|"))
     );
@@ -1354,7 +1355,7 @@
       }
       const extra = fetchModelsById.get(id) || {};
       // Unique picker id when another provider already owns this wire id.
-      const idTaken = settingsModels.some(
+      const idTaken = panelState.settingsModels.some(
         (m) => String(m.id || "").trim() === id
       );
       const pickerId = idTaken ? `${provider}/${id}` : id;
@@ -1371,7 +1372,7 @@
       existing.add(key);
     }
     if (!incoming.length) {
-      return { added: 0, skipped, total: settingsModels.filter((m) => m.id).length };
+      return { added: 0, skipped, total: panelState.settingsModels.filter((m) => m.id).length };
     }
     const result = upsertModels(incoming, provider);
     return { added: result.added, skipped, total: result.total };
@@ -1380,7 +1381,7 @@
   function fillExistingModelLimitsFromFetch() {
     const provider = String(fetchModelsProviderId || "").trim();
     let changed = 0;
-    for (const model of settingsModels) {
+    for (const model of panelState.settingsModels) {
       const id = String(model.id || "").trim();
       if (!id) {
         continue;
@@ -1579,7 +1580,7 @@
       return [];
     }
     const listed = new Set(fetchModelsIds.map((id) => String(id || "").trim()));
-    return settingsModels
+    return panelState.settingsModels
       .filter((m) => String(m.providerId || "").trim() === provider)
       .map((m) => wireModelId(m))
       .filter((id) => id && !listed.has(id));
@@ -1635,7 +1636,7 @@
     // Do not treat other providers' rows as "already here" — the same
     // `deepseek-v4.1-flash` can exist on default and on гена.
     fetchModelsExisting = new Set(
-      settingsModels
+      panelState.settingsModels
         .filter((m) => String(m.providerId || "").trim() === provider.id)
         .map((m) => wireModelId(m))
         .filter(Boolean)
@@ -1704,13 +1705,13 @@
     const provider = String(fetchModelsProviderId || "").trim();
     let removed = 0;
     if (stale.size) {
-      const before = settingsModels.length;
-      settingsModels = settingsModels.filter(
+      const before = panelState.settingsModels.length;
+      panelState.settingsModels = panelState.settingsModels.filter(
         (m) =>
           String(m.providerId || "").trim() !== provider ||
           !stale.has(wireModelId(m))
       );
-      removed = before - settingsModels.length;
+      removed = before - panelState.settingsModels.length;
     }
     const result = selectedNew.length
       ? addMissingModelsFromIds(selectedNew, fetchModelsProviderId)
@@ -1982,7 +1983,7 @@
   }
 
   function exportModelsToJson() {
-    const payload = settingsModels
+    const payload = panelState.settingsModels
       .filter((m) => String(m.id || "").trim())
       .map((m) => {
         const row = {
@@ -2018,14 +2019,14 @@
   }
 
   function firstEnabledSettingsModelId() {
-    const model = settingsModels.find(
+    const model = panelState.settingsModels.find(
       (m) => String(m.id || "").trim() && m.enabled !== false
     );
     return model ? String(model.id).trim() : "";
   }
 
   function syncDefaultModelSelect() {
-    settingsDefaultModelId = firstEnabledSettingsModelId();
+    panelState.settingsDefaultModelId = firstEnabledSettingsModelId();
   }
 
   function setModelEditMode(mode) {
@@ -2098,7 +2099,7 @@
           contextWindow: undefined,
           maxOutputTokens: undefined,
         }
-      : settingsModels[index] || { id: "", label: "", providerId: "" };
+      : panelState.settingsModels[index] || { id: "", label: "", providerId: "" };
     if (modelEditTitle) {
       modelEditTitle.textContent = isNew ? t("addModels") : t("modelSettings");
     }
@@ -2115,9 +2116,9 @@
       modelEditLabel.value = model.label || "";
     }
     const preferredProvider = isNew
-      ? (selectedSettingsProviderKey &&
-        selectedSettingsProviderKey !== ORPHANS_PROVIDER_KEY
-          ? selectedSettingsProviderKey
+      ? (panelState.selectedSettingsProviderKey &&
+        panelState.selectedSettingsProviderKey !== ORPHANS_PROVIDER_KEY
+          ? panelState.selectedSettingsProviderKey
           : primaryProviderId()) || NEW_PROVIDER_VALUE
       : model.providerId || primaryProviderId() || NEW_PROVIDER_VALUE;
     fillModelProviderSelect(preferredProvider);
@@ -2221,32 +2222,32 @@
     }
 
     if (modelEditIndex === -1) {
-      const existing = settingsModels.findIndex((m) => m.id === id);
+      const existing = panelState.settingsModels.findIndex((m) => m.id === id);
       if (existing >= 0) {
-        const prev = settingsModels[existing];
-        settingsModels[existing] = {
+        const prev = panelState.settingsModels[existing];
+        panelState.settingsModels[existing] = {
           ...next,
           enabled: prev.enabled !== false,
           favorite: prev.favorite === true,
           requestOptions: cloneRequestOptions(prev.requestOptions),
         };
       } else {
-        settingsModels.push({ ...next, enabled: false });
+        panelState.settingsModels.push({ ...next, enabled: false });
       }
     } else if (
       Number.isFinite(modelEditIndex) &&
       modelEditIndex >= 0 &&
-      modelEditIndex < settingsModels.length
+      modelEditIndex < panelState.settingsModels.length
     ) {
-      const prev = settingsModels[modelEditIndex];
-      const duplicate = settingsModels.findIndex(
+      const prev = panelState.settingsModels[modelEditIndex];
+      const duplicate = panelState.settingsModels.findIndex(
         (m, i) => i !== modelEditIndex && m.id === id
       );
       if (duplicate >= 0) {
         setModelsHint(`A model with id "${id}" already exists.`, true);
         return;
       }
-      settingsModels[modelEditIndex] = {
+      panelState.settingsModels[modelEditIndex] = {
         ...next,
         enabled: prev.enabled !== false,
         favorite: prev.favorite === true,
@@ -2381,7 +2382,7 @@
   }
 
   function readModelsFromDom() {
-    return settingsModels
+    return panelState.settingsModels
       .map((m) => cloneModel(m))
       .filter((m) => String(m.id || "").trim());
   }
@@ -2427,10 +2428,10 @@
   }
 
   function renderFigmaStatus(status) {
-    figmaStatus = status || figmaStatus || { state: "disconnected", enabled: true };
-    const state = figmaStatus.state || "disconnected";
-    const mode = figmaStatus.mode || "";
-    const toolCount = figmaStatus.toolCount;
+    panelState.figmaStatus = status || panelState.figmaStatus || { state: "disconnected", enabled: true };
+    const state = panelState.figmaStatus.state || "disconnected";
+    const mode = panelState.figmaStatus.mode || "";
+    const toolCount = panelState.figmaStatus.toolCount;
     if (settingsFigmaStatus) {
       if (state === "connected") {
         settingsFigmaStatus.textContent = t(
@@ -2443,7 +2444,7 @@
       } else if (state === "error") {
         settingsFigmaStatus.textContent = t(
           "figmaStatusError",
-          figmaStatus.message || ""
+          panelState.figmaStatus.message || ""
         );
       } else {
         settingsFigmaStatus.textContent = t("figmaStatusDisconnected");

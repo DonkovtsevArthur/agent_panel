@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
 
   /* ===================================================================
    * Лента: навигация и подписи.
@@ -68,7 +69,7 @@
 
   function feedPrevTs(index) {
     for (let i = index - 1; i >= 0; i -= 1) {
-      const ts = Number(uiMessagesCache[i]?.ts) || 0;
+      const ts = Number(panelState.uiMessagesCache[i]?.ts) || 0;
       if (ts > 0) {
         return ts;
       }
@@ -85,7 +86,7 @@
     if (!turnEl || typeof index !== "number") {
       return;
     }
-    const item = uiMessagesCache[index];
+    const item = panelState.uiMessagesCache[index];
     if (!item) {
       return;
     }
@@ -209,8 +210,8 @@
   }
 
   function paintLatestAssistantMeta() {
-    for (let i = uiMessagesCache.length - 1; i >= 0; i -= 1) {
-      if (uiMessagesCache[i]?.role === "assistant") {
+    for (let i = panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+      if (panelState.uiMessagesCache[i]?.role === "assistant") {
         paintAssistantMeta(i);
         return;
       }
@@ -245,7 +246,7 @@
     const top = messagesEl.getBoundingClientRect().top;
     const offset = wrap.getBoundingClientRect().top - top - 8;
     messagesEl.scrollTop += offset;
-    stickToBottom = isNearBottom();
+    panelState.stickToBottom = isNearBottom();
     scheduleFeedUpdate();
   }
 

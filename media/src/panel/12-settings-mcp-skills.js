@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
   }
 
   function getMcpServers() {
@@ -15,9 +16,9 @@
         hasCredentials: Boolean(s.hasCredentials),
       }));
     }
-    const tools = Number(figmaStatus.toolCount) || 0;
-    const state = figmaStatus.state || "disconnected";
-    const mode = figmaStatus.mode || "remote";
+    const tools = Number(panelState.figmaStatus.toolCount) || 0;
+    const state = panelState.figmaStatus.state || "disconnected";
+    const mode = panelState.figmaStatus.mode || "remote";
     const transport =
       mode === "pat"
         ? "stdio · figma-developer-mcp"
@@ -26,14 +27,14 @@
       {
         id: "figma",
         name: t("figma"),
-        enabled: figmaStatus.enabled !== false,
+        enabled: panelState.figmaStatus.enabled !== false,
         state,
         mode,
         tools,
         transport,
-        error: state === "error" ? figmaStatus.message || "" : "",
+        error: state === "error" ? panelState.figmaStatus.message || "" : "",
         builtin: true,
-        hasCredentials: Boolean(figmaStatus.hasPat),
+        hasCredentials: Boolean(panelState.figmaStatus.hasPat),
       },
     ];
   }
@@ -138,8 +139,8 @@
   }
 
   function renderSkillsSettings() {
-    const directories = Array.isArray(skillsCache.directories)
-      ? skillsCache.directories
+    const directories = Array.isArray(panelState.skillsCache.directories)
+      ? panelState.skillsCache.directories
       : [];
     if (skillsFoldersList) {
       skillsFoldersList.innerHTML = "";
@@ -229,7 +230,7 @@
     if (mcpEditTitle) {
       mcpEditTitle.textContent = t("figma");
     }
-    renderFigmaStatus(figmaStatus);
+    renderFigmaStatus(panelState.figmaStatus);
     mcpEditModal.hidden = false;
   }
 
@@ -275,7 +276,7 @@
   }
 
   /** Jira / Confluence form: only URL + token; command/env stay under "Advanced". */
-  let mcpJiraAdvancedOpen = false;
+  panelState.mcpJiraAdvancedOpen = false;
 
   function jiraUrlFromEnvText(envText) {
     const key = atlassianUrlEnv();
@@ -294,7 +295,7 @@
   function syncMcpCustomTransportFields() {
     const isHttp = mcpCustomTransport && mcpCustomTransport.value === "http";
     const isJira = isMcpCustomJiraForm();
-    const hideAdvanced = isJira && !mcpJiraAdvancedOpen;
+    const hideAdvanced = isJira && !panelState.mcpJiraAdvancedOpen;
     if (mcpCustomStdioFields) {
       mcpCustomStdioFields.hidden = Boolean(isHttp) || hideAdvanced;
     }
@@ -308,7 +309,7 @@
       mcpCustomJiraFields.hidden = !isJira;
     }
     if (mcpCustomJiraAdvancedBtn) {
-      mcpCustomJiraAdvancedBtn.textContent = mcpJiraAdvancedOpen
+      mcpCustomJiraAdvancedBtn.textContent = panelState.mcpJiraAdvancedOpen
         ? t("mcpJiraAdvancedHide")
         : t("mcpJiraAdvancedShow");
     }
@@ -374,7 +375,7 @@
     if (mcpCustomToken) {
       mcpCustomToken.value = "";
     }
-    mcpJiraAdvancedOpen = false;
+    panelState.mcpJiraAdvancedOpen = false;
     if (mcpCustomJiraUrl) {
       mcpCustomJiraUrl.value = jiraUrlFromEnvText(
         mcpCustomEnv ? mcpCustomEnv.value : ""

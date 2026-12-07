@@ -1,3 +1,4 @@
+  import { panelState } from "./lib/panel-state.js";
   const messagesEl = document.getElementById("messages");
   const promptEl = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("prompt"));
   const sendBtn = document.getElementById("sendBtn");
@@ -24,7 +25,7 @@
   /** Latest proposed_plan markdown for the composer Build tag. */
   let pendingPlanText = "";
   /** Avoid re-opening the same plan markdown repeatedly. */
-  let lastOpenedPlanKey = "";
+  panelState.lastOpenedPlanKey = "";
   const composerDropHintEl = document.getElementById("composerDropHint");
   const messageQueueEl = document.getElementById("messageQueue");
   const modelPicker = document.getElementById("modelPicker");
@@ -308,7 +309,6 @@
       );
     }
   }
-  const settingsFigmaTitle = null;
   const settingsMcpTitle = document.getElementById("settingsMcpTitle");
   const settingsMcpNote = document.getElementById("settingsMcpNote");
   const settingsMcpEntryTitle = document.getElementById(
@@ -386,13 +386,10 @@
   let mcpServersCache = [];
   const skillsRefreshBtn = document.getElementById("skillsRefreshBtn");
   const skillsFoldersList = document.getElementById("skillsFoldersList");
-  let skillsCache = { enabled: true, directories: [], skills: [] };
+  panelState.skillsCache = { enabled: true, directories: [], skills: [] };
   /** User slash commands from .harbor/commands/*.md (host-side). */
   let userSlashCommands = [];
-  const settingsFigmaEnabled = null;
-  const settingsFigmaEnabledLabel = null;
   const settingsFigmaStatus = mcpEditStatus;
-  const settingsFigmaNote = null;
   const settingsFigmaConnectBtn = document.getElementById(
     "settingsFigmaConnectBtn"
   );
@@ -413,7 +410,7 @@
   const settingsFigmaPatHelpBtn = document.getElementById(
     "settingsFigmaPatHelpBtn"
   );
-  let figmaStatus = { state: "disconnected", enabled: true };
+  panelState.figmaStatus = { state: "disconnected", enabled: true };
   let mcpSearchQuery = "";
   let mcpScreenOpen = false;
   const settingsModesList = document.getElementById("settingsModesList");
@@ -443,15 +440,15 @@
   let promptSuggestionsEnabled = true;
   let chatBranches = [];
   let renamingAgentId = null;
-  let settingsModels = [];
+  panelState.settingsModels = [];
   let settingsProviders = [];
   /** Selected provider key in the models catalog: provider id or "__orphans__". */
-  let selectedSettingsProviderKey = "";
+  panelState.selectedSettingsProviderKey = "";
   /** @type {Record<string, { providerId?: string, providerName?: string, state?: string, message?: string }>} */
   let providerConnById = {};
   let settingsModes = [];
-  let settingsDefaultModelId = "";
-  let settingsLanguageValue = "auto";
+  panelState.settingsDefaultModelId = "";
+  panelState.settingsLanguageValue = "auto";
   let settingsWorkspaceName = "";
   let settingsDefaultContextWindow = 128000;
   let modelEditIndex = null;
