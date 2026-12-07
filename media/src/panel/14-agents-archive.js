@@ -1,5 +1,14 @@
+  import { host, t, UI_LANG } from "./01-bootstrap-i18n.js";
+  import { agentsListEl, agentsScreen, archiveListEl, chatAgentNameEl, deleteAllArchiveBtn, openArchiveBtn } from "./02-dom-refs.js";
+  import { DELETE_ICON, RESTORE_ICON } from "./04-i18n-apply.js";
+  import { modeDisplayName } from "./08-scroll-and-turns.js";
+  import { setAgentsRailOpen, workspaceNarrow } from "./10-navigation-search.js";
+  import { escapeHtml } from "./lib/markdown-prep.js";
+  import { renderPreviewMarkdown } from "./16-render-utils.js";
+  import { activeAgentId, agentsArchivedCount, agentsData, archiveAgentsData } from "./20-message-router.js";
+  export let renamingAgentId = null;
 
-  function renderArchiveList() {
+  export function renderArchiveList() {
     if (!archiveListEl) {
       return;
     }
@@ -55,7 +64,7 @@
     });
   }
 
-  function shortModelChip(raw) {
+  export function shortModelChip(raw) {
     const s = String(raw || "").trim();
     if (!s || s === "—") {
       return "—";
@@ -88,7 +97,6 @@
    * .row-delete сохранены — на них завязаны обработчики открытия (в т.ч.
    * JCEF pointerdown), подсветка активного и переименование.
    */
-  let agentsArchivedCount = 0;
   let agentsFilterQuery = "";
   let agentsFilterEl = null;
   let agentsFooterEl = null;
@@ -292,7 +300,7 @@
     agentsFooterEl.hidden = !(agentsArchivedCount > 0);
   }
 
-  function renderAgentsList() {
+  export function renderAgentsList() {
     if (!agentsListEl) {
       return;
     }
@@ -434,7 +442,7 @@
     }
   }
 
-  function openAgentMenu(agentId, anchor) {
+  export function openAgentMenu(agentId, anchor) {
     const a = agentsData.find((item) => item.id === agentId);
     if (!a || !agentsScreen) {
       return;
@@ -511,7 +519,7 @@
   }
 
   /** ↑/↓ по строкам, F2 — переименовать, Shift+F10 / ContextMenu — меню. */
-  function onAgentsListKeyNav(event) {
+  export function onAgentsListKeyNav(event) {
     const row = event.target.closest?.(".agent-row[data-agent]");
     if (!row || !agentsListEl.contains(row)) {
       return false;
@@ -548,22 +556,7 @@
     return false;
   }
 
-  document.addEventListener(
-    "pointerdown",
-    (event) => {
-      if (
-        agentMenuEl &&
-        !agentMenuEl.hidden &&
-        !agentMenuEl.contains(event.target) &&
-        !event.target.closest?.(".agent-more")
-      ) {
-        closeAgentMenu();
-      }
-    },
-    true
-  );
-
-  function syncActiveAgentHighlight() {
+  export function syncActiveAgentHighlight() {
     if (!agentsListEl) {
       return;
     }
@@ -583,7 +576,7 @@
     return (row && row.name) || t("agent");
   }
 
-  function startAgentRename(agentId, nameEl) {
+  export function startAgentRename(agentId, nameEl) {
     if (!agentId || !nameEl || renamingAgentId) {
       return;
     }
@@ -677,3 +670,28 @@
     };
     input.addEventListener("keydown", onKeyDown);
     input.addEventListener("blur", onBlur);
+    input.addEventListener("input", fitInputWidth);
+  }
+  /**
+   * Load-time side effects of 14-agents-archive.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init14AgentsArchive() {
+
+
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (
+        agentMenuEl &&
+        !agentMenuEl.hidden &&
+        !agentMenuEl.contains(event.target) &&
+        !event.target.closest?.(".agent-more")
+      ) {
+        closeAgentMenu();
+      }
+    },
+    true
+  );  }
+

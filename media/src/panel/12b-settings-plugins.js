@@ -1,5 +1,7 @@
+  import { host, t } from "./01-bootstrap-i18n.js";
+  import { escapeHtml } from "./lib/markdown-prep.js";
+  import { pluginsCache } from "./20-message-router.js";
   /** Settings -> Plugins: installed plugins list with enable/disable toggles. */
-  let pluginsCache = { plugins: [], stateFile: "" };
 
   function pluginSourceLabel(source) {
     return source === "workspace"
@@ -7,7 +9,7 @@
       : t("pluginsScopeGlobal");
   }
 
-  function renderPluginsSettings() {
+  export function renderPluginsSettings() {
     const list = document.getElementById("pluginsList");
     const empty = document.getElementById("pluginsEmpty");
     const plugins = Array.isArray(pluginsCache.plugins)
@@ -172,5 +174,13 @@
       }
     });
   }
+  /**
+   * Load-time side effects of 12b-settings-plugins.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init12bSettingsPlugins() {
 
-  initPluginsSettings();
+
+  initPluginsSettings();  }
+

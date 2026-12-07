@@ -22,10 +22,15 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 
-const { MODULES, SRC_DIR, OUT_FILE, build, stripModuleSyntax } = require("./build-panel");
+const { MODULES, SRC_DIR, WRAP_PREFIX, build, stripModuleSyntax } = require("./build-panel");
 
 const ROOT = path.join(__dirname, "..");
 const TSCONFIG = path.join(ROOT, "media", "tsconfig.json");
+// The type-check runs on the concatenating build (scripts/build-panel.js) in a
+// side file: diagnostics are mapped back to the module they came from, which
+// needs a verbatim concatenation. The shipping bundle (media/panel.js) is the
+// esbuild one and is not a concatenation.
+const TYPECHECK_BUNDLE = path.join(ROOT, "media", ".typecheck", "panel.js");
 const BASELINE = path.join(__dirname, "panel-type-baseline.txt");
 
 const args = new Set(process.argv.slice(2));
@@ -35,7 +40,7 @@ const verbose = args.has("--verbose");
 /** 1-based line at which each module starts inside the built bundle. */
 function buildLineMap() {
   const map = [];
-  let offset = 0;
+  let offset = WRAP_PREFIX.length;
   for (const name of MODULES) {
     const stripped = stripModuleSyntax(fs.readFileSync(path.join(SRC_DIR, name), "utf8"));
     map.push({ name, startOffset: offset, source: stripped.text, lineMap: stripped.lineMap });
@@ -144,9 +149,10 @@ function writeBaseline(keys) {
 function main() {
   // Always type-check a freshly built bundle: stale output would map to the
   // wrong module lines.
-  build();
+  fs.mkdirSync(path.dirname(TYPECHECK_BUNDLE), { recursive: true });
+  build(TYPECHECK_BUNDLE);
 
-  const bundle = fs.readFileSync(OUT_FILE, "utf8");
+  const bundle = fs.readFileSync(TYPECHECK_BUNDLE, "utf8");
   const lineMap = buildLineMap();
   for (const entry of lineMap) {
     const at = bundle.slice(entry.startOffset, entry.startOffset + entry.source.length);

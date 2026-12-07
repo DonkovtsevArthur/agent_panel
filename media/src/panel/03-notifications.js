@@ -63,6 +63,13 @@
       play();
     }
   }
+  /**
+   * Load-time side effects of 03-notifications.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init03Notifications() {
+
 
   document.addEventListener("pointerdown", unlockNotificationAudio, {
     once: true,
@@ -71,5 +78,6 @@
   document.addEventListener("keydown", unlockNotificationAudio, {
     once: true,
     capture: true,
-  });
+  });  }
+
 

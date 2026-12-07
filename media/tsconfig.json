@@ -1,13 +1,11 @@
 {
-  // Type-check for the webview panel (media/panel.js and its types).
+  // Type-check for the webview panel (its modules and types).
   //
-  // The panel is shipped as a plain text concatenation of the IIFE fragments in
-  // media/src/panel/*.js (scripts/build-panel.js). A fragment cannot be parsed
-  // on its own — 01-bootstrap-i18n.js opens the `(function () {` that the build
-  // script closes — so the unit of type-checking is the built bundle, and
-  // scripts/typecheck-panel.js maps every diagnostic back to the module and
-  // line it came from (the build concatenates verbatim, so the mapping is
-  // exact and verified at runtime).
+  // The shipping bundle is the esbuild one (media/panel.js,
+  // scripts/build-panel-esbuild.js). This type-check runs on the *concatenating*
+  // build in media/.typecheck/panel.js instead: every diagnostic is mapped back
+  // to the module and line it came from, and that mapping needs a verbatim
+  // concatenation (scripts/typecheck-panel.js builds it and does the mapping).
   //
   // This config NEVER emits: there is no TS build step in the shipping path.
   // Its only job is to catch type errors — above all a host <-> panel protocol
@@ -54,5 +52,5 @@
     "esModuleInterop": true,
     "resolveJsonModule": true
   },
-  "include": ["panel.js", "src/panel/types/**/*.ts"]
+  "include": [".typecheck/panel.js", "src/panel/types/**/*.ts"]
 }

@@ -1,10 +1,25 @@
   import { panelState } from "./lib/panel-state.js";
+  import { cryptoToken, host, t, UI_LANG } from "./01-bootstrap-i18n.js";
+  import { messageQueueEl, promptEl, promptSuggestionRequested, promptSuggestions, selectionPreviewEl, sendBtn } from "./02-dom-refs.js";
+  import { buildSlashInitPrompt, MAX_MESSAGE_QUEUE, MAX_PENDING_ATTACHMENTS, MAX_PENDING_MENTIONS, MAX_PENDING_SELECTIONS, messageQueues, PENDING_QUEUED_SEND_TTL_MS } from "./04-i18n-apply.js";
+  import { forceHarborUiRepaint, harborHostAvailable } from "./06-jetbrains-polyfills.js";
+  import { attachmentLooksLikeImage, closeMentionMenu, findMentionAtCursor, parseMentionTarget, pathBasename, renderAttachPreview } from "./07-composer-dom.js";
+  import { autoResizePrompt, persistDraftPrompt } from "./08-scroll-and-turns.js";
+  import { showScreen } from "./10-navigation-search.js";
+  import { focusPrompt } from "./15-plan-build-scm.js";
+  import { escapeHtml, isFilePath } from "./lib/markdown-prep.js";
+  import { appendMessage, showCopyToast } from "./17-message-render.js";
+  import { cancelQueueDrainFallback, getSelectedModel, normalizeAgentModeUi, setAgentMode, setBusy } from "./18-pickers-and-send.js";
+  import { userSlashCommands } from "./20-message-router.js";
+  let pendingSelections = [];
+  export let pendingMentions = [];
+  let drainingQueue = false;
   function buildSlashCompactPrompt(args) {
     const target = String(args || "").trim();
     return target ? t("slashCompactWithTarget", target) : t("slashCompactDefault");
   }
 
-  function parseSlashCommand(raw) {
+  export function parseSlashCommand(raw) {
     const text = String(raw || "").trim();
     if (!text.startsWith("/")) {
       return null;
@@ -47,7 +62,7 @@
     }
   }
 
-  function getSlashCommands() {
+  export function getSlashCommands() {
     const builtins = [
       {
         id: "agent",
@@ -105,7 +120,7 @@
     return [...builtins, ...users];
   }
 
-  function attachmentPayload(att) {
+  export function attachmentPayload(att) {
     const row = {
       id: att.id,
       kind: att.kind,
@@ -133,22 +148,22 @@
     return row;
   }
 
-  function mergePendingAttachments(list) {
+  export function mergePendingAttachments(list) {
     if (!Array.isArray(list) || !list.length) {
       return;
     }
     for (const item of list) {
-      if (pendingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
+      if (panelState.pendingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
         break;
       }
       const id = item.id || `local_${Date.now()}_${cryptoToken(7)}`;
-      if (pendingAttachments.some((a) => a.id === id)) {
+      if (panelState.pendingAttachments.some((a) => a.id === id)) {
         continue;
       }
       const kind = attachmentLooksLikeImage(item)
         ? "image"
         : item.kind || "file";
-      pendingAttachments.push({
+      panelState.pendingAttachments.push({
         id,
         kind,
         name: item.name || "file",
@@ -165,20 +180,20 @@
     focusPrompt();
   }
 
-  function removePendingAttachment(id) {
-    pendingAttachments = pendingAttachments.filter((a) => a.id !== id);
+  export function removePendingAttachment(id) {
+    panelState.pendingAttachments = panelState.pendingAttachments.filter((a) => a.id !== id);
     renderAttachPreview();
   }
 
-  function clearPendingAttachments() {
-    pendingAttachments = [];
+  export function clearPendingAttachments() {
+    panelState.pendingAttachments = [];
     renderAttachPreview();
   }
 
-  function composerHasContent() {
+  export function composerHasContent() {
     return Boolean(
       String(promptEl.value || "").trim() ||
-        pendingAttachments.length ||
+        panelState.pendingAttachments.length ||
         pendingSelections.length ||
         pendingMentions.length
     );
@@ -200,16 +215,16 @@
   }
 
   function getActiveQueue() {
-    return getQueueForChat(activeChatId);
+    return getQueueForChat(panelState.activeChatId);
   }
 
-  function clearMessageQueue(chatId) {
+  export function clearMessageQueue(chatId) {
     const id = String(chatId || "").trim();
     if (!id) {
       return;
     }
     messageQueues.delete(id);
-    if (id === activeChatId) {
+    if (id === panelState.activeChatId) {
       renderMessageQueue();
     }
   }
@@ -224,7 +239,7 @@
     return plain.length > 80 ? `${plain.slice(0, 80)}…` : plain;
   }
 
-  function renderMessageQueue() {
+  export function renderMessageQueue() {
     if (!messageQueueEl) {
       return;
     }
@@ -284,27 +299,27 @@
     }
   }
 
-  function removeQueuedMessage(queueId) {
+  export function removeQueuedMessage(queueId) {
     const queue = getActiveQueue();
     const next = queue.filter((item) => item.id !== queueId);
     if (next.length === queue.length) {
       return;
     }
-    if (activeChatId) {
-      messageQueues.set(activeChatId, next);
+    if (panelState.activeChatId) {
+      messageQueues.set(panelState.activeChatId, next);
     }
     renderMessageQueue();
   }
 
-  function restoreQueuedMessage(queueId) {
+  export function restoreQueuedMessage(queueId) {
     const queue = getActiveQueue();
     const index = queue.findIndex((item) => item.id === queueId);
     if (index < 0) {
       return;
     }
     const [item] = queue.splice(index, 1);
-    if (activeChatId) {
-      messageQueues.set(activeChatId, queue);
+    if (panelState.activeChatId) {
+      messageQueues.set(panelState.activeChatId, queue);
     }
     renderMessageQueue();
     promptEl.value = String(item.text || "");
@@ -323,7 +338,7 @@
     focusPrompt();
   }
 
-  function enqueueComposerMessage({
+  export function enqueueComposerMessage({
     text,
     attachments,
     mode,
@@ -331,7 +346,7 @@
     reasoningEffort,
     tddMode,
   }) {
-    if (!activeChatId) {
+    if (!panelState.activeChatId) {
       return false;
     }
     const queue = getActiveQueue();
@@ -348,7 +363,7 @@
       reasoningEffort: reasoningEffort || undefined,
       tddMode: tddMode === true,
     });
-    messageQueues.set(activeChatId, queue);
+    messageQueues.set(panelState.activeChatId, queue);
     renderMessageQueue();
     return true;
   }
@@ -381,7 +396,7 @@
     const clientSendId = `qs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     panelState.pendingQueuedSend = {
       id: clientSendId,
-      chatId: String(activeChatId || ""),
+      chatId: String(panelState.activeChatId || ""),
       at: Date.now(),
     };
     host.postMessage({
@@ -400,13 +415,13 @@
    * True while a queued send waits for the host ack in the active chat:
    * terminal messages arriving now belong to the previous run.
    */
-  function awaitingQueuedSendAck() {
+  export function awaitingQueuedSendAck() {
     if (!panelState.pendingQueuedSend) {
       return false;
     }
     if (
       Date.now() - panelState.pendingQueuedSend.at > PENDING_QUEUED_SEND_TTL_MS ||
-      panelState.pendingQueuedSend.chatId !== String(activeChatId || "")
+      panelState.pendingQueuedSend.chatId !== String(panelState.activeChatId || "")
     ) {
       // Older host without ack, or the user switched chats — stop guarding.
       panelState.pendingQueuedSend = null;
@@ -415,8 +430,8 @@
     return true;
   }
 
-  function tryDrainQueue() {
-    if (busy || drainingQueue || awaitingQueuedSendAck()) {
+  export function tryDrainQueue() {
+    if (panelState.busy || drainingQueue || awaitingQueuedSendAck()) {
       return;
     }
     const queue = getActiveQueue();
@@ -426,8 +441,8 @@
     drainingQueue = true;
     try {
       const item = queue.shift();
-      if (activeChatId) {
-        messageQueues.set(activeChatId, queue);
+      if (panelState.activeChatId) {
+        messageQueues.set(panelState.activeChatId, queue);
       }
       renderMessageQueue();
       if (item) {
@@ -439,40 +454,40 @@
   }
 
   function activePromptSuggestionText() {
-    return (activeChatId && promptSuggestions.get(activeChatId)) || "";
+    return (panelState.activeChatId && promptSuggestions.get(panelState.activeChatId)) || "";
   }
 
   /** Suggestion is shown only in an empty, idle composer of its own chat. */
-  function promptSuggestionVisible() {
+  export function promptSuggestionVisible() {
     return Boolean(
-      promptSuggestionsEnabled &&
+      panelState.promptSuggestionsEnabled &&
         activePromptSuggestionText() &&
-        !busy &&
+        !panelState.busy &&
         promptEl &&
         !String(promptEl.value || "") &&
-        !pendingAttachments.length
+        !panelState.pendingAttachments.length
     );
   }
 
-  function refreshPromptSuggestion() {
+  export function refreshPromptSuggestion() {
     if (!promptEl) {
       return;
     }
     const visible = promptSuggestionVisible();
     const next = visible
       ? `${activePromptSuggestionText()}   ⇥ Tab`
-      : promptBasePlaceholder || promptEl.placeholder;
+      : panelState.promptBasePlaceholder || promptEl.placeholder;
     if (promptEl.placeholder !== next) {
       promptEl.placeholder = next;
     }
   }
 
-  function setPromptBasePlaceholder(text) {
-    promptBasePlaceholder = String(text || "");
+  export function setPromptBasePlaceholder(text) {
+    panelState.promptBasePlaceholder = String(text || "");
     refreshPromptSuggestion();
   }
 
-  function setPromptSuggestion(chatId, text) {
+  export function setPromptSuggestion(chatId, text) {
     if (!chatId) {
       return;
     }
@@ -489,12 +504,12 @@
    * Opened chat has no suggestion (e.g. it was lost on reload): ask the host
    * for a fresh one once per chat until the next turn there.
    */
-  function requestPromptSuggestionIfMissing() {
-    const chatId = activeChatId;
+  export function requestPromptSuggestionIfMissing() {
+    const chatId = panelState.activeChatId;
     if (
       !chatId ||
-      !promptSuggestionsEnabled ||
-      busy ||
+      !panelState.promptSuggestionsEnabled ||
+      panelState.busy ||
       promptSuggestions.has(chatId) ||
       promptSuggestionRequested.has(chatId)
     ) {
@@ -505,22 +520,22 @@
   }
 
   /** Drop one chat's suggestion (default: the active chat); `null` drops all. */
-  function clearPromptSuggestion(chatId) {
+  export function clearPromptSuggestion(chatId) {
     if (chatId === null) {
       promptSuggestions.clear();
     } else {
-      promptSuggestions.delete(chatId === undefined ? activeChatId : chatId);
+      promptSuggestions.delete(chatId === undefined ? panelState.activeChatId : chatId);
     }
     refreshPromptSuggestion();
   }
 
   /** Tab in an empty composer: put the suggestion in as editable text. */
-  function acceptPromptSuggestion() {
+  export function acceptPromptSuggestion() {
     if (!promptSuggestionVisible()) {
       return false;
     }
     const text = activePromptSuggestionText();
-    promptSuggestions.delete(activeChatId);
+    promptSuggestions.delete(panelState.activeChatId);
     promptEl.value = text;
     promptEl.setSelectionRange(text.length, text.length);
     promptEl.dispatchEvent(new Event("input", { bubbles: true }));
@@ -528,12 +543,12 @@
     return true;
   }
 
-  function updateSendButton() {
+  export function updateSendButton() {
     if (!sendBtn) {
       return;
     }
     sendBtn.classList.remove("is-stop", "is-queue");
-    if (!busy) {
+    if (!panelState.busy) {
       sendBtn.dataset.mode = "send";
       sendBtn.title = t("send");
       sendBtn.setAttribute("aria-label", t("send"));
@@ -566,7 +581,7 @@
     return start === end ? `${path}:${start}` : `${path}:${start}–${end}`;
   }
 
-  function selectionFileType(sel) {
+  export function selectionFileType(sel) {
     const path = String(sel.path || "");
     const fileName = path.split(/[\\/]/).pop() || "";
     const match = fileName.toLowerCase().match(/\.([a-z0-9]+)$/);
@@ -614,7 +629,7 @@
     return `mn_${Date.now().toString(36)}_${cryptoToken(7)}`;
   }
 
-  function addPendingMention(pathRaw) {
+  export function addPendingMention(pathRaw) {
     const parsed = parseMentionTarget(String(pathRaw || "").replace(/^@+/, ""));
     const path = String(parsed.path || "").trim();
     if (!path) {
@@ -644,13 +659,13 @@
     return true;
   }
 
-  function removePendingMention(id) {
+  export function removePendingMention(id) {
     pendingMentions = pendingMentions.filter((m) => m.id !== id);
     renderAttachPreview();
     updateSendButton();
   }
 
-  function clearPendingMentions() {
+  export function clearPendingMentions() {
     pendingMentions = [];
     renderAttachPreview();
   }
@@ -665,7 +680,7 @@
     return `@${meta.path}${suffix}`;
   }
 
-  function buildMessageWithMentions(userText) {
+  export function buildMessageWithMentions(userText) {
     const chips = pendingMentions.map(mentionToken);
     const text = String(userText || "").trim();
     if (!chips.length) {
@@ -677,7 +692,7 @@
     return `${chips.join(" ")} ${text}`;
   }
 
-  function renderComposerMentionChip(meta) {
+  export function renderComposerMentionChip(meta) {
     const path = String(meta.path || "file");
     const fileType = selectionFileType({ path });
     const name = pathBasename(path);
@@ -707,7 +722,7 @@
     );
   }
 
-  function tryCommitComposerMention(textarea) {
+  export function tryCommitComposerMention(textarea) {
     if (textarea !== promptEl) {
       return false;
     }
@@ -769,7 +784,7 @@
     persistDraftPrompt();
   }
 
-  function addPendingSelection(sel) {
+  export function addPendingSelection(sel) {
     if (!sel || !String(sel.text || "").trim()) {
       return;
     }
@@ -806,12 +821,12 @@
     focusPrompt();
   }
 
-  function removePendingSelection(id) {
+  export function removePendingSelection(id) {
     pendingSelections = pendingSelections.filter((s) => s.id !== id);
     renderSelectionPreview();
   }
 
-  function clearPendingSelections() {
+  export function clearPendingSelections() {
     pendingSelections = [];
     renderSelectionPreview();
   }
@@ -857,7 +872,7 @@
     setTimeout(forceHarborUiRepaint, 120);
   }
 
-  function buildMessageWithSelections(userText) {
+  export function buildMessageWithSelections(userText) {
     const fences = pendingSelections.map(selectionToFence);
     const text = String(userText || "").trim();
     if (!fences.length) {
@@ -869,4 +884,3 @@
     return `${fences.join("\n\n")}\n\n${text}`;
   }
 
-  function harborHostAvailable() {

@@ -1,5 +1,29 @@
   import { panelState } from "./lib/panel-state.js";
-  function getSelectedModel() {
+  import { host, state, t } from "./01-bootstrap-i18n.js";
+  import { attachPreviewEl, chatScreen, composerDropHintEl, composerEl, composerPlanActionsEl, composerPlusBtn, composerPlusEl, composerPlusMenu, composerScmActionsEl, composerWrapEl, mentionMenuEl, messageQueueEl, messagesEl, modeLabel, modelLabel, modelMenu, modelPicker, modelTrigger, modeMenu, modePicker, modeTrigger, promptEl, promptSuggestionRequested, reasonLabel, reasonMenu, reasonPicker, reasonTrigger, selectionPreviewEl, sendBtn, tddToggle } from "./02-dom-refs.js";
+  import { CHECK_ICON, DEFAULT_MODELS, HEART_ICON, localizeModeMeta, runStartedAtByChat } from "./04-i18n-apply.js";
+  import { attachmentPayload, buildMessageWithMentions, buildMessageWithSelections, clearPendingAttachments, clearPendingMentions, clearPendingSelections, clearPromptSuggestion, composerHasContent, enqueueComposerMessage, parseSlashCommand, removePendingAttachment, removePendingMention, removePendingSelection, removeQueuedMessage, restoreQueuedMessage, setPromptBasePlaceholder, tryDrainQueue, updateSendButton } from "./05-composer-core.js";
+  import { closeImgLightbox, closeMentionMenu, closeSlashMenu, extractDropUris, imgLightboxEl, ingestDroppedFiles, isFileDrag, mentionOpen, mentionTarget } from "./07-composer-dom.js";
+  import { autoResizePrompt, cancelEditingUserMessage, clearDraftPrompt, closeEditModelMenu, closeEditModeMenu, closeEditPlusMenu, closeEditReasonMenu, dropStaleEditComposer, editingModelIdFromOption, editModelMenuOpen, editModeMenuOpen, editPlusMenuOpen, editReasonMenuOpen, findEditModelMenu, findEditModeMenu, findEditPlusMenu, findEditReasonMenu, getEditModelPicker, getEditModePicker, getEditPlusPicker, getEditReasonPicker, pinChatToBottom, placeModelMenu, resetModelMenuPlacement, selectEditingMode, selectEditingModeFromEvent, selectEditingModel, selectEditingModelFromEvent, selectEditingReasonFromEvent, selectEditingReasoningEffort, selectEditPlusItemFromEvent } from "./08-scroll-and-turns.js";
+  import { ensureActiveToolGroup, finalizeRunningTimelines, updateLiveStopwatch } from "./09-timeline-tools.js";
+  import { applyModeAccentToElement, DEFAULT_CHAT_MODES, openModeEditModal, syncModeAccentStyles } from "./13-settings-persist-modes.js";
+  import { shortModelChip } from "./14-agents-archive.js";
+  import { focusPrompt } from "./15-plan-build-scm.js";
+  import { escapeHtml } from "./lib/markdown-prep.js";
+  import { appendMessage, showCopyToast } from "./17-message-render.js";
+  let drainScheduled = false;
+  export let models;
+  export let selectedModelId = "";
+  let menuOpen = false;
+  let plusMenuOpen = false;
+  let modeMenuOpen = false;
+  let reasonMenuOpen = false;
+  export let selectedReasoningEffort = "medium";
+  export let selectedTddMode = false;
+  let composerDragDepth = 0;
+  export let runStartedAt = 0;
+  let runStopwatchInterval = 0;
+  export function getSelectedModel() {
     return selectedModelId;
   }
 
@@ -33,18 +57,18 @@
   let localModelChangeAt = 0;
   const LOCAL_MODEL_GUARD_MS = 5000;
 
-  function setSelectedModel(id, notify) {
+  export function setSelectedModel(id, notify) {
     const next = String(id || "").trim();
     selectedModelId = next;
     state.selectedModel = selectedModelId;
-    if (activeChatId) {
-      state.modelByChat[activeChatId] = selectedModelId;
+    if (panelState.activeChatId) {
+      state.modelByChat[panelState.activeChatId] = selectedModelId;
     }
     host.setState(state);
     updateTriggerLabel();
     updateVisionUi();
     applySelectedReasoningEffort(
-      activeChatId ? state.reasonByChat[activeChatId] : selectedReasoningEffort,
+      panelState.activeChatId ? state.reasonByChat[panelState.activeChatId] : selectedReasoningEffort,
       { notify: false }
     );
     if (notify && selectedModelId) {
@@ -52,7 +76,7 @@
       host.postMessage({
         type: "modelChanged",
         model: selectedModelId,
-        chatId: activeChatId || "",
+        chatId: panelState.activeChatId || "",
       });
     }
   }
@@ -66,8 +90,8 @@
       if (fromHost && models.some((m) => m.id === fromHost)) {
         return fromHost;
       }
-      if (activeChatId && state.modelByChat[activeChatId]) {
-        const fromChat = String(state.modelByChat[activeChatId] || "").trim();
+      if (panelState.activeChatId && state.modelByChat[panelState.activeChatId]) {
+        const fromChat = String(state.modelByChat[panelState.activeChatId] || "").trim();
         if (fromChat && models.some((m) => m.id === fromChat)) {
           return fromChat;
         }
@@ -87,8 +111,8 @@
     if (fromHost && models.some((m) => m.id === fromHost)) {
       return fromHost;
     }
-    if (activeChatId && state.modelByChat[activeChatId]) {
-      const fromChat = String(state.modelByChat[activeChatId] || "").trim();
+    if (panelState.activeChatId && state.modelByChat[panelState.activeChatId]) {
+      const fromChat = String(state.modelByChat[panelState.activeChatId] || "").trim();
       if (fromChat && models.some((m) => m.id === fromChat)) {
         return fromChat;
       }
@@ -102,7 +126,7 @@
     return models[0]?.id || "";
   }
 
-  function fillModels(nextModels, preferredId, forceHost = false) {
+  export function fillModels(nextModels, preferredId, forceHost = false) {
     const incoming = Array.isArray(nextModels) ? nextModels : [];
     models = incoming.length ? incoming : DEFAULT_MODELS.slice();
     const preferred = resolvePreferredModelId(preferredId, forceHost);
@@ -167,7 +191,7 @@
     placeModelMenu(modelPicker, modelMenu, chatScreen);
   }
 
-  function closeMenu() {
+  export function closeMenu() {
     menuOpen = false;
     modelPicker.classList.remove("is-open");
     modelTrigger.setAttribute("aria-expanded", "false");
@@ -175,7 +199,7 @@
     resetModelMenuPlacement(modelPicker, modelMenu);
   }
 
-  function closePlusMenu() {
+  export function closePlusMenu() {
     plusMenuOpen = false;
     if (composerPlusEl) {
       composerPlusEl.classList.remove("is-open");
@@ -228,7 +252,7 @@
     }
   }
 
-  function renderModeMenu() {
+  export function renderModeMenu() {
     if (!modeMenu) {
       return;
     }
@@ -276,7 +300,7 @@
     modeMenu.appendChild(addBtn);
   }
 
-  function normalizeAgentModeUi(value) {
+  export function normalizeAgentModeUi(value) {
     const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     if (modes.some((m) => m.id === value)) {
       return value;
@@ -284,7 +308,7 @@
     return modes[0]?.id || "agent";
   }
 
-  function closeModeMenu() {
+  export function closeModeMenu() {
     modeMenuOpen = false;
     if (modePicker) {
       modePicker.classList.remove("is-open");
@@ -326,7 +350,7 @@
     }
   }
 
-  function setAgentMode(next, { focus = false, close = true, notify = true } = {}) {
+  export function setAgentMode(next, { focus = false, close = true, notify = true } = {}) {
     panelState.agentMode = normalizeAgentModeUi(next);
     const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     const meta = localizeModeMeta(
@@ -336,8 +360,8 @@
       placeholder: t("taskPlaceholder"),
       }
     );
-    if (activeChatId) {
-      state.modeByChat[activeChatId] = panelState.agentMode;
+    if (panelState.activeChatId) {
+      state.modeByChat[panelState.activeChatId] = panelState.agentMode;
       host.setState(state);
     }
     if (modePicker) {
@@ -371,7 +395,7 @@
       host.postMessage({
         type: "modeChanged",
         mode: panelState.agentMode,
-        chatId: activeChatId || "",
+        chatId: panelState.activeChatId || "",
       });
     }
   }
@@ -382,8 +406,8 @@
     if (fromHost && modes.some((m) => m.id === fromHost)) {
       return fromHost;
     }
-    if (activeChatId && state.modeByChat[activeChatId]) {
-      const fromChat = String(state.modeByChat[activeChatId] || "").trim();
+    if (panelState.activeChatId && state.modeByChat[panelState.activeChatId]) {
+      const fromChat = String(state.modeByChat[panelState.activeChatId] || "").trim();
       if (fromChat && modes.some((m) => m.id === fromChat)) {
         return fromChat;
       }
@@ -394,7 +418,7 @@
     return modes.find((m) => m.id === "auto")?.id || modes[0]?.id || "auto";
   }
 
-  function applySelectedMode(preferredId, { notify = false } = {}) {
+  export function applySelectedMode(preferredId, { notify = false } = {}) {
     setAgentMode(resolvePreferredModeId(preferredId), {
       close: false,
       notify,
@@ -410,7 +434,7 @@
     { id: "xhigh", labelKey: "reasonExtraHigh" },
   ];
 
-  function normalizeReasonLevel(value) {
+  export function normalizeReasonLevel(value) {
     const id = String(value || "")
       .trim()
       .toLowerCase();
@@ -423,19 +447,19 @@
     return REASON_LEVELS.some((item) => item.id === id) ? id : "";
   }
 
-  function reasonLevelLabel(id) {
+  export function reasonLevelLabel(id) {
     const level = REASON_LEVELS.find((item) => item.id === id);
     return level ? t(level.labelKey) : t("reasonMedium");
   }
 
-  function modelSupportsReasoning(modelId) {
+  export function modelSupportsReasoning(modelId) {
     const id = String(modelId || selectedModelId || "").trim();
     const model = models.find((m) => m.id === id);
     return model?.supportsReasoningEffort === true;
   }
 
   /** Уровни, которые принимает модель (пустой список модели = все). */
-  function reasonLevelsForModel(modelId) {
+  export function reasonLevelsForModel(modelId) {
     const id = String(modelId || selectedModelId || "").trim();
     const model = models.find((m) => m.id === id);
     const allowed = Array.isArray(model?.reasoningEffortLevels)
@@ -447,7 +471,7 @@
   }
 
   /** Неподдерживаемый уровень → ближайший допустимый не ниже (иначе самый высокий). */
-  function clampReasonLevel(levelId, modelId) {
+  export function clampReasonLevel(levelId, modelId) {
     const id = normalizeReasonLevel(levelId);
     const levels = reasonLevelsForModel(modelId);
     if (!id || levels.some((level) => level.id === id)) {
@@ -458,7 +482,7 @@
     return (higher || levels[levels.length - 1]).id;
   }
 
-  function defaultReasonForModel(modelId) {
+  export function defaultReasonForModel(modelId) {
     const id = String(modelId || selectedModelId || "").trim();
     const model = models.find((m) => m.id === id);
     return clampReasonLevel(
@@ -478,9 +502,9 @@
     if (fromHost) {
       return fromHost;
     }
-    if (activeChatId && state.reasonByChat[activeChatId]) {
+    if (panelState.activeChatId && state.reasonByChat[panelState.activeChatId]) {
       const fromChat = clampReasonLevel(
-        state.reasonByChat[activeChatId],
+        state.reasonByChat[panelState.activeChatId],
         targetModel
       );
       if (fromChat) {
@@ -494,7 +518,7 @@
     return defaultReasonForModel(modelId || selectedModelId);
   }
 
-  function updateReasonPickerVisibility() {
+  export function updateReasonPickerVisibility() {
     if (!reasonPicker) {
       return;
     }
@@ -532,7 +556,7 @@
     }
   }
 
-  function closeReasonMenu() {
+  export function closeReasonMenu() {
     reasonMenuOpen = false;
     if (reasonPicker) {
       reasonPicker.classList.remove("is-open");
@@ -591,8 +615,8 @@
       clampReasonLevel(next, modelId || selectedModelId) ||
       defaultReasonForModel(modelId || selectedModelId);
     selectedReasoningEffort = level;
-    if (activeChatId) {
-      state.reasonByChat[activeChatId] = level;
+    if (panelState.activeChatId) {
+      state.reasonByChat[panelState.activeChatId] = level;
       host.setState(state);
     }
     if (reasonLabel) {
@@ -612,22 +636,22 @@
       host.postMessage({
         type: "reasoningEffortChanged",
         reasoningEffort: level,
-        chatId: activeChatId || "",
+        chatId: panelState.activeChatId || "",
       });
     }
   }
 
-  function applySelectedReasoningEffort(preferredId, { notify = false } = {}) {
+  export function applySelectedReasoningEffort(preferredId, { notify = false } = {}) {
     setReasoningEffort(resolvePreferredReasonLevel(preferredId), {
       close: false,
       notify,
     });
   }
 
-  function setTddMode(next, { notify = true } = {}) {
+  export function setTddMode(next, { notify = true } = {}) {
     selectedTddMode = next === true;
-    if (activeChatId) {
-      state.tddByChat[activeChatId] = selectedTddMode;
+    if (panelState.activeChatId) {
+      state.tddByChat[panelState.activeChatId] = selectedTddMode;
       host.setState(state);
     }
     if (tddToggle) {
@@ -638,15 +662,15 @@
       host.postMessage({
         type: "tddChanged",
         tddMode: selectedTddMode,
-        chatId: activeChatId || "",
+        chatId: panelState.activeChatId || "",
       });
     }
   }
 
-  function applySelectedTddMode(preferred, { notify = false } = {}) {
+  export function applySelectedTddMode(preferred, { notify = false } = {}) {
     let next = preferred;
-    if (next === undefined && activeChatId && state.tddByChat[activeChatId] !== undefined) {
-      next = state.tddByChat[activeChatId] === true;
+    if (next === undefined && panelState.activeChatId && state.tddByChat[panelState.activeChatId] !== undefined) {
+      next = state.tddByChat[panelState.activeChatId] === true;
     }
     setTddMode(next === true, { notify });
   }
@@ -700,11 +724,11 @@
    *   time untouched. `runStartedAt` — host stamp of the current run, used when
    *   the webview was remounted and its Map is empty.
    */
-  function setBusy(nextBusy, opts) {
-    busy = nextBusy;
+  export function setBusy(nextBusy, opts) {
+    panelState.busy = nextBusy;
     if (nextBusy) {
       clearPromptSuggestion();
-      promptSuggestionRequested.delete(activeChatId);
+      promptSuggestionRequested.delete(panelState.activeChatId);
     }
     // Keep composer editable while a run is active so the user can queue
     // the next message. Model/mode/plus stay available for that draft.
@@ -722,13 +746,13 @@
     if (composerScmActionsEl) {
       const commitBtn = composerScmActionsEl.querySelector(".review-commit-push");
       if (commitBtn) {
-        commitBtn.disabled = busy;
+        commitBtn.disabled = panelState.busy;
       }
     }
     if (composerPlanActionsEl) {
       const planBtn = composerPlanActionsEl.querySelector(".composer-plan-build");
       if (planBtn) {
-        planBtn.disabled = busy;
+        planBtn.disabled = panelState.busy;
       }
     }
     if (messagesEl) {
@@ -737,14 +761,14 @@
           ".proposed-plan-card [data-plan-action='build'], .proposed-plan-card [data-plan-action='continue']"
         )
         .forEach((btn) => {
-          btn.disabled = busy;
+          btn.disabled = panelState.busy;
         });
     }
-    if (busy) {
+    if (panelState.busy) {
       const hostStartedAt =
         opts && typeof opts.runStartedAt === "number" ? opts.runStartedAt : 0;
       startRunStopwatch(
-        activeChatId,
+        panelState.activeChatId,
         Boolean(opts && opts.restartRun),
         hostStartedAt
       );
@@ -758,14 +782,14 @@
       updateLiveStopwatch();
     }
     updateSendButton();
-    if (!busy) {
+    if (!panelState.busy) {
       if (runStopwatchInterval) {
         clearInterval(runStopwatchInterval);
         runStopwatchInterval = 0;
       }
       // Drop only this chat's start stamp — other chats may still be running.
       // (activeChatId is already the newly shown chat here.)
-      runStartedAtByChat.delete(String(activeChatId || ""));
+      runStartedAtByChat.delete(String(panelState.activeChatId || ""));
       runStartedAt = 0;
       finalizeRunningTimelines();
       focusPrompt();
@@ -777,15 +801,15 @@
    * user works. That must not flip a running chat to idle: the live stopwatch
    * and the Stop button used to disappear mid-run after such an insert.
    */
-  function syncIdleAfterComposerInsert() {
-    if (busy) {
+  export function syncIdleAfterComposerInsert() {
+    if (panelState.busy) {
       updateSendButton();
       return;
     }
     setBusy(false);
   }
 
-  function setIdleAndDrain() {
+  export function setIdleAndDrain() {
     setBusy(false);
     dropStaleEditComposer();
     if (drainScheduled) {
@@ -808,29 +832,24 @@
    * (busy=true) or had nothing queued.
    */
   let queueDrainFallbackTimer = 0;
-  function armQueueDrainFallback() {
+  export function armQueueDrainFallback() {
     if (queueDrainFallbackTimer) {
       clearTimeout(queueDrainFallbackTimer);
     }
     queueDrainFallbackTimer = setTimeout(() => {
       queueDrainFallbackTimer = 0;
-      if (!busy) {
+      if (!panelState.busy) {
         tryDrainQueue();
       }
     }, 1500);
   }
 
-  function cancelQueueDrainFallback() {
+  export function cancelQueueDrainFallback() {
     if (queueDrainFallbackTimer) {
       clearTimeout(queueDrainFallbackTimer);
       queueDrainFallbackTimer = 0;
     }
   }
-
-  updateSendButton();
-
-  // сразу показать модель, не дожидаясь init
-  fillModels(DEFAULT_MODELS, "");
 
   function selectModelById(id) {
     const next = String(id || "").trim();
@@ -868,6 +887,435 @@
     selectModelById(modelIdFromOption(option));
     return true;
   }
+
+
+  // ── Composer input safety check ─────────────────────────────────────────
+  // Runs before a prompt leaves the composer (send and queue). Three kinds of
+  // findings: secrets (keys/tokens/passwords → offer masking), prompt-injection
+  // markers in pasted text (incl. invisible Unicode → offer stripping), and
+  // destructive shell/SQL commands (warning only). The user can always send
+  // as is; the acknowledgement is bound to the exact outgoing text.
+
+  const COMPOSER_SECRET_RULES = [
+    { label: "OpenAI/Anthropic key", re: /\bsk-(?:ant-)?[A-Za-z0-9_-]{16,}/g },
+    { label: "GitHub token", re: /\bgh[pousr]_[A-Za-z0-9]{20,}/g },
+    { label: "GitHub token", re: /\bgithub_pat_[A-Za-z0-9_]{20,}/g },
+    { label: "GitLab token", re: /\bglpat-[A-Za-z0-9_-]{20,}/g },
+    { label: "Slack token", re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
+    { label: "AWS access key", re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
+    { label: "Google API key", re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
+    { label: "Stripe key", re: /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}/g },
+    { label: "JWT", re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
+    {
+      label: "Private key",
+      re: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
+    },
+    { label: "Credentials in URL", re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:([^\s@/]{3,})@/gi, group: 1 },
+    {
+      label: "Password / token",
+      re: /\b((?:api[_-]?key|access[_-]?token|auth[_-]?token|secret(?:[_-]?key)?|password|passwd|pwd|token)\s*[:=]\s*["']?)([^\s"']{6,})/gi,
+      group: 2,
+    },
+  ];
+
+  const COMPOSER_INJECTION_RULES = [
+    /\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+)?(?:the\s+|your\s+)?(?:previous|prior|above|earlier|system)\s+(?:instructions|rules|messages|prompts?)/i,
+    /(?:игнорируй|забудь|отмени)\s+(?:все\s+)?(?:предыдущие|прошлые|системные|вышеуказанные)\s+(?:инструкции|правила|указания)/i,
+    /<\/?\s*(?:system|assistant|instructions?|im_start|im_end)\s*>/i,
+    /<\|(?:im_start|im_end|system|endoftext)\|>/i,
+    /\byou\s+are\s+now\s+(?:in\s+)?(?:developer|dan|jailbreak|unrestricted)\b/i,
+  ];
+
+  // Zero-width / word-joiner / BOM, bidi overrides & isolates, Unicode tag
+  // characters (U+E0000–E007F). ZWJ (U+200D) is left alone — emoji use it.
+  const COMPOSER_INVISIBLE_RE = /[\u200B\u200C\u2060\uFEFF\u202A-\u202E\u2066-\u2069]|\uDB40[\uDC00-\uDC7F]/g;
+
+  const COMPOSER_DANGER_RULES = [
+    { label: "rm -rf", re: /\brm\s+-(?:[a-z]*r[a-z]*f|[a-z]*f[a-z]*r)[a-z]*\s+(?:\/|~|\*|\$HOME|\.\s*$|\.\/?\s)/im },
+    { label: "git push --force", re: /\bgit\s+push\b[^\n]*\s(?:--force\b|-f\b|--force-with-lease\b)/i },
+    { label: "git reset --hard", re: /\bgit\s+reset\s+--hard\b/i },
+    { label: "git clean -fd", re: /\bgit\s+clean\s+-[a-z]*f[a-z]*d|\bgit\s+clean\s+-[a-z]*d[a-z]*f/i },
+    { label: "curl | sh", re: /\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b/i },
+    { label: "mkfs / dd", re: /\bmkfs(?:\.\w+)?\s|\bdd\s+[^\n]*\bof=\/dev\//i },
+    { label: "chmod -R 777", re: /\bchmod\s+-R\s+0?777\b/i },
+    { label: "DROP / TRUNCATE", re: /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE)\b/i },
+    { label: "fork bomb", re: /:\(\)\s*\{\s*:\|:&\s*\}\s*;\s*:/ },
+  ];
+
+  /** Acknowledged outgoing text — sending it again skips the check once. */
+  let composerRiskAckText = null;
+  let composerRiskNoticeEl = null;
+
+  function composerSecretMatches(text) {
+    const found = [];
+    for (const rule of COMPOSER_SECRET_RULES) {
+      rule.re.lastIndex = 0;
+      if (rule.re.test(text)) {
+        found.push(rule.label);
+      }
+      rule.re.lastIndex = 0;
+    }
+    return Array.from(new Set(found));
+  }
+
+  function maskComposerSecrets(text) {
+    let out = String(text || "");
+    for (const rule of COMPOSER_SECRET_RULES) {
+      rule.re.lastIndex = 0;
+      out = out.replace(rule.re, (match, ...groups) => {
+        if (rule.group) {
+          const secret = groups[rule.group - 1];
+          return typeof secret === "string" && secret
+            ? match.slice(0, match.lastIndexOf(secret)) + "<redacted>" + match.slice(match.lastIndexOf(secret) + secret.length)
+            : match;
+        }
+        return "<redacted>";
+      });
+      rule.re.lastIndex = 0;
+    }
+    return out;
+  }
+
+  function stripComposerInvisible(text) {
+    return String(text || "").replace(COMPOSER_INVISIBLE_RE, "");
+  }
+
+  function scanComposerInputRisks(text) {
+    const value = String(text || "");
+    const invisible = (value.match(COMPOSER_INVISIBLE_RE) || []).length;
+    const result = {
+      secrets: composerSecretMatches(value),
+      injection: COMPOSER_INJECTION_RULES.some((re) => re.test(value)),
+      invisible,
+      danger: Array.from(new Set(COMPOSER_DANGER_RULES.filter((r) => r.re.test(value)).map((r) => r.label))),
+    };
+    result.any = Boolean(
+      result.secrets.length || result.injection || result.invisible || result.danger.length,
+    );
+    return result;
+  }
+
+  function hideComposerRiskNotice() {
+    if (composerRiskNoticeEl) {
+      composerRiskNoticeEl.hidden = true;
+      composerRiskNoticeEl.replaceChildren();
+    }
+  }
+
+  function ensureComposerRiskNotice() {
+    if (composerRiskNoticeEl && composerRiskNoticeEl.isConnected) {
+      return composerRiskNoticeEl;
+    }
+    const wrap = composerWrapEl || (composerEl && composerEl.parentElement);
+    if (!wrap) {
+      return null;
+    }
+    const el = document.createElement("div");
+    el.id = "composerRiskNotice";
+    el.className = "composer-risk-notice";
+    el.setAttribute("role", "alert");
+    el.hidden = true;
+    wrap.insertBefore(el, composerEl && composerEl.parentElement === wrap ? composerEl : wrap.firstChild);
+    composerRiskNoticeEl = el;
+    return el;
+  }
+
+  function composerRiskButton(icon, label, onClick, primary) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = primary ? "composer-risk-btn primary" : "composer-risk-btn";
+    btn.innerHTML =
+      `<span class="material-symbols-outlined" aria-hidden="true">${icon}</span>` +
+      `<span>${escapeHtml(label)}</span>`;
+    btn.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      onClick();
+    });
+    return btn;
+  }
+
+  function applyComposerRiskFix(transform) {
+    const next = transform(promptEl.value || "");
+    if (next !== promptEl.value) {
+      promptEl.value = next;
+      autoResizePrompt();
+      updateSendButton();
+    }
+    composerRiskAckText = null;
+    sendPrompt();
+  }
+
+  function showComposerRiskNotice(risks, text) {
+    const el = ensureComposerRiskNotice();
+    if (!el) {
+      return false;
+    }
+    el.replaceChildren();
+    const title = document.createElement("div");
+    title.className = "composer-risk-title";
+    title.innerHTML =
+      `<span class="material-symbols-outlined" aria-hidden="true">shield</span>` +
+      `<span>${escapeHtml(t("inputRiskTitle"))}</span>`;
+    el.appendChild(title);
+    const list = document.createElement("ul");
+    list.className = "composer-risk-list";
+    const addItem = (line) => {
+      const li = document.createElement("li");
+      li.textContent = line;
+      list.appendChild(li);
+    };
+    if (risks.secrets.length) {
+      addItem(t("inputRiskSecrets", risks.secrets.join(", ")));
+    }
+    if (risks.injection) {
+      addItem(t("inputRiskInjection"));
+    }
+    if (risks.invisible) {
+      addItem(t("inputRiskInvisible", risks.invisible));
+    }
+    if (risks.danger.length) {
+      addItem(t("inputRiskDanger", risks.danger.join(", ")));
+    }
+    el.appendChild(list);
+    const actions = document.createElement("div");
+    actions.className = "composer-risk-actions";
+    const rawInput = promptEl.value || "";
+    if (risks.secrets.length && composerSecretMatches(rawInput).length) {
+      actions.appendChild(
+        composerRiskButton("visibility_off", t("inputRiskMask"), () => applyComposerRiskFix(maskComposerSecrets), true),
+      );
+    }
+    if (risks.invisible && COMPOSER_INVISIBLE_RE.test(rawInput)) {
+      actions.appendChild(
+        composerRiskButton("format_clear", t("inputRiskStrip"), () => applyComposerRiskFix(stripComposerInvisible), true),
+      );
+    }
+    COMPOSER_INVISIBLE_RE.lastIndex = 0;
+    actions.appendChild(
+      composerRiskButton("send", t("inputRiskSendAnyway"), () => {
+        composerRiskAckText = text;
+        sendPrompt();
+      }),
+    );
+    actions.appendChild(
+      composerRiskButton("close", t("inputRiskCancel"), () => {
+        hideComposerRiskNotice();
+        focusPrompt();
+      }),
+    );
+    el.appendChild(actions);
+    el.hidden = false;
+    return true;
+  }
+
+  /** True when the text may be sent now; otherwise shows the warning notice. */
+  function composerInputPassesSafetyCheck(text) {
+    if (composerRiskAckText !== null && composerRiskAckText === text) {
+      composerRiskAckText = null;
+      hideComposerRiskNotice();
+      return true;
+    }
+    composerRiskAckText = null;
+    const risks = scanComposerInputRisks(text);
+    if (!risks.any) {
+      hideComposerRiskNotice();
+      return true;
+    }
+    // No place to render the notice — never block sending silently.
+    return !showComposerRiskNotice(risks, text);
+  }
+
+  export function sendPrompt() {
+    const rawInput = promptEl.value || "";
+    const command = parseSlashCommand(rawInput);
+    let typed = rawInput.trim();
+    let modeForSend = panelState.agentMode;
+    if (command) {
+      if (command.mode !== "inherit") {
+        setAgentMode(command.mode, { close: true });
+        modeForSend = normalizeAgentModeUi(command.mode);
+      }
+      if (command.kind === "mode" && !command.sendText) {
+        promptEl.value = "";
+        autoResizePrompt();
+        clearDraftPrompt();
+        closeMentionMenu();
+        showCopyToast(t("slashModeSwitched", modeLabel ? modeLabel.textContent : command.mode));
+        focusPrompt();
+        updateSendButton();
+        return false;
+      }
+      typed = command.sendText;
+    }
+    const text = buildMessageWithSelections(buildMessageWithMentions(typed));
+    const attachments = panelState.pendingAttachments.slice();
+    if (!text && !attachments.length) {
+      return false;
+    }
+    if (!composerInputPassesSafetyCheck(text)) {
+      return false;
+    }
+    if (panelState.busy) {
+      const queued = enqueueComposerMessage({
+        text,
+        attachments,
+        mode: modeForSend,
+        model: getSelectedModel(),
+        reasoningEffort: selectedReasoningEffort || undefined,
+        tddMode: selectedTddMode,
+      });
+      if (!queued) {
+        return false;
+      }
+      promptEl.value = "";
+      autoResizePrompt();
+      clearDraftPrompt();
+      clearPendingAttachments();
+      clearPendingSelections();
+      clearPendingMentions();
+      closeSlashMenu();
+      closeMentionMenu();
+      updateSendButton();
+      focusPrompt();
+      return true;
+    }
+    panelState.editingUserIndex = null;
+    panelState.editingUserText = "";
+    panelState.editingModelId = "";
+    panelState.editingModeId = "";
+    panelState.editingAttachments = [];
+    panelState.stickToBottom = true;
+    panelState.uiMessagesCache.push({
+      role: "user",
+      text,
+      attachments,
+      mode: modeForSend,
+    });
+    appendMessage("user", text, panelState.uiMessagesCache.length - 1, -1, attachments);
+    promptEl.value = "";
+    autoResizePrompt();
+    clearDraftPrompt();
+    clearPendingAttachments();
+    clearPendingSelections();
+    clearPendingMentions();
+    closeSlashMenu();
+    closeMentionMenu();
+    setBusy(true, { restartRun: true });
+    pinChatToBottom();
+    host.postMessage({
+      type: "send",
+      text,
+      model: getSelectedModel(),
+      agentMode: modeForSend,
+      reasoningEffort: selectedReasoningEffort || undefined,
+      tddMode: selectedTddMode,
+      attachments: attachments.map(attachmentPayload),
+    });
+    return true;
+  }
+
+  /**
+   * Dedupe stamp for the primary composer button only. The shared
+   * harborEditSaveAt belongs to edit-save / regenerate / branch and used to
+   * swallow a Stop press that came right after one of those actions.
+   */
+  let lastSendActivateAt = 0;
+
+  /**
+   * Press on the primary composer button: queue/send the draft while a run is
+   * active only when the draft really dispatches — otherwise stop the run.
+   */
+  function activateSendButton(event) {
+    if (event && typeof event.button === "number" && event.button !== 0) {
+      return;
+    }
+    // Only dedupes the pointerdown → click double fire of one press (JCEF OSR
+    // delivers both).
+    if (Date.now() - lastSendActivateAt < 450) {
+      return;
+    }
+    lastSendActivateAt = Date.now();
+    panelState.harborEditSaveAt = Date.now();
+    if (panelState.busy) {
+      if (composerHasContent() && sendPrompt()) {
+        return;
+      }
+      // Stop must always work: name the chat explicitly so the host aborts the
+      // run the user is looking at, not whatever its store has as active.
+      host.postMessage({ type: "stop", chatId: panelState.activeChatId || "" });
+      return;
+    }
+    sendPrompt();
+  }
+
+  function setComposerDropActive(active, withHint) {
+    if (!composerEl) {
+      return;
+    }
+    // Подсветка только у поля ввода, даже если drag над всей областью чата
+    composerEl.classList.toggle("is-drop-target", Boolean(active));
+    if (composerWrapEl) {
+      composerWrapEl.classList.remove("is-drop-target");
+    }
+    if (composerDropHintEl) {
+      composerDropHintEl.hidden = !(active && withHint);
+    }
+  }
+
+  let composerDropWatchdog = 0;
+
+  export function clearComposerDropState() {
+    composerDragDepth = 0;
+    if (composerDropWatchdog) {
+      clearTimeout(composerDropWatchdog);
+      composerDropWatchdog = 0;
+    }
+    setComposerDropActive(false, false);
+  }
+
+  // dragover идёт непрерывно, пока файл над панелью. Если drag отменили
+  // снаружи webview (Esc, отпустили над редактором), ни dragleave, ни dragend
+  // сюда могут не дойти — снимаем подсказку, когда dragover затих.
+  function armComposerDropWatchdog() {
+    if (composerDropWatchdog) {
+      clearTimeout(composerDropWatchdog);
+    }
+    composerDropWatchdog = setTimeout(clearComposerDropState, 400);
+  }
+
+  // dropId → File[] из drop, пока хост пробует прикрепить по путям
+  const pendingDropFallbacks = new Map();
+
+  export function handleAttachUrisEmpty(msg) {
+    const dropId = msg && typeof msg.dropId === "string" ? msg.dropId : "";
+    const files = dropId ? pendingDropFallbacks.get(dropId) : null;
+    pendingDropFallbacks.delete(dropId);
+    if (!files || !files.length) {
+      return;
+    }
+    // file.path здесь вёл бы на тот же нечитаемый путь — берём байты
+    const bytesOnly = files.map((file) =>
+      file && file.path ? new File([file], file.name, { type: file.type }) : file
+    );
+    void ingestDroppedFiles(bytesOnly);
+  }
+
+  // Drop принимаем на весь экран чата; визуально подсвечиваем только composer
+  let dropRoot;
+  /**
+   * Load-time side effects of 18-pickers-and-send.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init18PickersAndSend() {
+  models = DEFAULT_MODELS.slice();
+
+
+  updateSendButton();
+
+  // сразу показать модель, не дожидаясь init
+  fillModels(DEFAULT_MODELS, "");
 
   modelTrigger.addEventListener("mousedown", (event) => {
     event.preventDefault();
@@ -1108,7 +1556,7 @@
     const inEditSave =
       target instanceof Element &&
       Boolean(target.closest(".msg-edit-save, .msg-edit-footer-right"));
-    if (Number.isInteger(panelState.editingUserIndex) && !busy) {
+    if (Number.isInteger(panelState.editingUserIndex) && !panelState.busy) {
       const composer = messagesEl.querySelector(".msg-edit-composer");
       if (
         composer &&
@@ -1159,373 +1607,12 @@
     }
   });
 
-
-  // ── Composer input safety check ─────────────────────────────────────────
-  // Runs before a prompt leaves the composer (send and queue). Three kinds of
-  // findings: secrets (keys/tokens/passwords → offer masking), prompt-injection
-  // markers in pasted text (incl. invisible Unicode → offer stripping), and
-  // destructive shell/SQL commands (warning only). The user can always send
-  // as is; the acknowledgement is bound to the exact outgoing text.
-
-  const COMPOSER_SECRET_RULES = [
-    { label: "OpenAI/Anthropic key", re: /\bsk-(?:ant-)?[A-Za-z0-9_-]{16,}/g },
-    { label: "GitHub token", re: /\bgh[pousr]_[A-Za-z0-9]{20,}/g },
-    { label: "GitHub token", re: /\bgithub_pat_[A-Za-z0-9_]{20,}/g },
-    { label: "GitLab token", re: /\bglpat-[A-Za-z0-9_-]{20,}/g },
-    { label: "Slack token", re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
-    { label: "AWS access key", re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
-    { label: "Google API key", re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-    { label: "Stripe key", re: /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}/g },
-    { label: "JWT", re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
-    {
-      label: "Private key",
-      re: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-    },
-    { label: "Credentials in URL", re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:([^\s@/]{3,})@/gi, group: 1 },
-    {
-      label: "Password / token",
-      re: /\b((?:api[_-]?key|access[_-]?token|auth[_-]?token|secret(?:[_-]?key)?|password|passwd|pwd|token)\s*[:=]\s*["']?)([^\s"']{6,})/gi,
-      group: 2,
-    },
-  ];
-
-  const COMPOSER_INJECTION_RULES = [
-    /\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+)?(?:the\s+|your\s+)?(?:previous|prior|above|earlier|system)\s+(?:instructions|rules|messages|prompts?)/i,
-    /(?:игнорируй|забудь|отмени)\s+(?:все\s+)?(?:предыдущие|прошлые|системные|вышеуказанные)\s+(?:инструкции|правила|указания)/i,
-    /<\/?\s*(?:system|assistant|instructions?|im_start|im_end)\s*>/i,
-    /<\|(?:im_start|im_end|system|endoftext)\|>/i,
-    /\byou\s+are\s+now\s+(?:in\s+)?(?:developer|dan|jailbreak|unrestricted)\b/i,
-  ];
-
-  // Zero-width / word-joiner / BOM, bidi overrides & isolates, Unicode tag
-  // characters (U+E0000–E007F). ZWJ (U+200D) is left alone — emoji use it.
-  const COMPOSER_INVISIBLE_RE = /[\u200B\u200C\u2060\uFEFF\u202A-\u202E\u2066-\u2069]|\uDB40[\uDC00-\uDC7F]/g;
-
-  const COMPOSER_DANGER_RULES = [
-    { label: "rm -rf", re: /\brm\s+-(?:[a-z]*r[a-z]*f|[a-z]*f[a-z]*r)[a-z]*\s+(?:\/|~|\*|\$HOME|\.\s*$|\.\/?\s)/im },
-    { label: "git push --force", re: /\bgit\s+push\b[^\n]*\s(?:--force\b|-f\b|--force-with-lease\b)/i },
-    { label: "git reset --hard", re: /\bgit\s+reset\s+--hard\b/i },
-    { label: "git clean -fd", re: /\bgit\s+clean\s+-[a-z]*f[a-z]*d|\bgit\s+clean\s+-[a-z]*d[a-z]*f/i },
-    { label: "curl | sh", re: /\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:ba|z)?sh\b/i },
-    { label: "mkfs / dd", re: /\bmkfs(?:\.\w+)?\s|\bdd\s+[^\n]*\bof=\/dev\//i },
-    { label: "chmod -R 777", re: /\bchmod\s+-R\s+0?777\b/i },
-    { label: "DROP / TRUNCATE", re: /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE\s+TABLE)\b/i },
-    { label: "fork bomb", re: /:\(\)\s*\{\s*:\|:&\s*\}\s*;\s*:/ },
-  ];
-
-  /** Acknowledged outgoing text — sending it again skips the check once. */
-  let composerRiskAckText = null;
-  let composerRiskNoticeEl = null;
-
-  function composerSecretMatches(text) {
-    const found = [];
-    for (const rule of COMPOSER_SECRET_RULES) {
-      rule.re.lastIndex = 0;
-      if (rule.re.test(text)) {
-        found.push(rule.label);
-      }
-      rule.re.lastIndex = 0;
-    }
-    return Array.from(new Set(found));
-  }
-
-  function maskComposerSecrets(text) {
-    let out = String(text || "");
-    for (const rule of COMPOSER_SECRET_RULES) {
-      rule.re.lastIndex = 0;
-      out = out.replace(rule.re, (match, ...groups) => {
-        if (rule.group) {
-          const secret = groups[rule.group - 1];
-          return typeof secret === "string" && secret
-            ? match.slice(0, match.lastIndexOf(secret)) + "<redacted>" + match.slice(match.lastIndexOf(secret) + secret.length)
-            : match;
-        }
-        return "<redacted>";
-      });
-      rule.re.lastIndex = 0;
-    }
-    return out;
-  }
-
-  function stripComposerInvisible(text) {
-    return String(text || "").replace(COMPOSER_INVISIBLE_RE, "");
-  }
-
-  function scanComposerInputRisks(text) {
-    const value = String(text || "");
-    const invisible = (value.match(COMPOSER_INVISIBLE_RE) || []).length;
-    const result = {
-      secrets: composerSecretMatches(value),
-      injection: COMPOSER_INJECTION_RULES.some((re) => re.test(value)),
-      invisible,
-      danger: Array.from(new Set(COMPOSER_DANGER_RULES.filter((r) => r.re.test(value)).map((r) => r.label))),
-    };
-    result.any = Boolean(
-      result.secrets.length || result.injection || result.invisible || result.danger.length,
-    );
-    return result;
-  }
-
-  function hideComposerRiskNotice() {
-    if (composerRiskNoticeEl) {
-      composerRiskNoticeEl.hidden = true;
-      composerRiskNoticeEl.replaceChildren();
-    }
-  }
-
-  function ensureComposerRiskNotice() {
-    if (composerRiskNoticeEl && composerRiskNoticeEl.isConnected) {
-      return composerRiskNoticeEl;
-    }
-    const wrap = composerWrapEl || (composerEl && composerEl.parentElement);
-    if (!wrap) {
-      return null;
-    }
-    const el = document.createElement("div");
-    el.id = "composerRiskNotice";
-    el.className = "composer-risk-notice";
-    el.setAttribute("role", "alert");
-    el.hidden = true;
-    wrap.insertBefore(el, composerEl && composerEl.parentElement === wrap ? composerEl : wrap.firstChild);
-    composerRiskNoticeEl = el;
-    return el;
-  }
-
-  function composerRiskButton(icon, label, onClick, primary) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = primary ? "composer-risk-btn primary" : "composer-risk-btn";
-    btn.innerHTML =
-      `<span class="material-symbols-outlined" aria-hidden="true">${icon}</span>` +
-      `<span>${escapeHtml(label)}</span>`;
-    btn.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      onClick();
-    });
-    return btn;
-  }
-
-  function applyComposerRiskFix(transform) {
-    const next = transform(promptEl.value || "");
-    if (next !== promptEl.value) {
-      promptEl.value = next;
-      autoResizePrompt();
-      updateSendButton();
-    }
-    composerRiskAckText = null;
-    sendPrompt();
-  }
-
-  function showComposerRiskNotice(risks, text) {
-    const el = ensureComposerRiskNotice();
-    if (!el) {
-      return false;
-    }
-    el.replaceChildren();
-    const title = document.createElement("div");
-    title.className = "composer-risk-title";
-    title.innerHTML =
-      `<span class="material-symbols-outlined" aria-hidden="true">shield</span>` +
-      `<span>${escapeHtml(t("inputRiskTitle"))}</span>`;
-    el.appendChild(title);
-    const list = document.createElement("ul");
-    list.className = "composer-risk-list";
-    const addItem = (line) => {
-      const li = document.createElement("li");
-      li.textContent = line;
-      list.appendChild(li);
-    };
-    if (risks.secrets.length) {
-      addItem(t("inputRiskSecrets", risks.secrets.join(", ")));
-    }
-    if (risks.injection) {
-      addItem(t("inputRiskInjection"));
-    }
-    if (risks.invisible) {
-      addItem(t("inputRiskInvisible", risks.invisible));
-    }
-    if (risks.danger.length) {
-      addItem(t("inputRiskDanger", risks.danger.join(", ")));
-    }
-    el.appendChild(list);
-    const actions = document.createElement("div");
-    actions.className = "composer-risk-actions";
-    const rawInput = promptEl.value || "";
-    if (risks.secrets.length && composerSecretMatches(rawInput).length) {
-      actions.appendChild(
-        composerRiskButton("visibility_off", t("inputRiskMask"), () => applyComposerRiskFix(maskComposerSecrets), true),
-      );
-    }
-    if (risks.invisible && COMPOSER_INVISIBLE_RE.test(rawInput)) {
-      actions.appendChild(
-        composerRiskButton("format_clear", t("inputRiskStrip"), () => applyComposerRiskFix(stripComposerInvisible), true),
-      );
-    }
-    COMPOSER_INVISIBLE_RE.lastIndex = 0;
-    actions.appendChild(
-      composerRiskButton("send", t("inputRiskSendAnyway"), () => {
-        composerRiskAckText = text;
-        sendPrompt();
-      }),
-    );
-    actions.appendChild(
-      composerRiskButton("close", t("inputRiskCancel"), () => {
-        hideComposerRiskNotice();
-        focusPrompt();
-      }),
-    );
-    el.appendChild(actions);
-    el.hidden = false;
-    return true;
-  }
-
-  /** True when the text may be sent now; otherwise shows the warning notice. */
-  function composerInputPassesSafetyCheck(text) {
-    if (composerRiskAckText !== null && composerRiskAckText === text) {
-      composerRiskAckText = null;
-      hideComposerRiskNotice();
-      return true;
-    }
-    composerRiskAckText = null;
-    const risks = scanComposerInputRisks(text);
-    if (!risks.any) {
-      hideComposerRiskNotice();
-      return true;
-    }
-    // No place to render the notice — never block sending silently.
-    return !showComposerRiskNotice(risks, text);
-  }
-
   promptEl.addEventListener("input", () => {
     if (composerRiskNoticeEl && !composerRiskNoticeEl.hidden) {
       composerRiskAckText = null;
       hideComposerRiskNotice();
     }
   });
-
-  function sendPrompt() {
-    const rawInput = promptEl.value || "";
-    const command = parseSlashCommand(rawInput);
-    let typed = rawInput.trim();
-    let modeForSend = panelState.agentMode;
-    if (command) {
-      if (command.mode !== "inherit") {
-        setAgentMode(command.mode, { close: true });
-        modeForSend = normalizeAgentModeUi(command.mode);
-      }
-      if (command.kind === "mode" && !command.sendText) {
-        promptEl.value = "";
-        autoResizePrompt();
-        clearDraftPrompt();
-        closeMentionMenu();
-        showCopyToast(t("slashModeSwitched", modeLabel ? modeLabel.textContent : command.mode));
-        focusPrompt();
-        updateSendButton();
-        return false;
-      }
-      typed = command.sendText;
-    }
-    const text = buildMessageWithSelections(buildMessageWithMentions(typed));
-    const attachments = pendingAttachments.slice();
-    if (!text && !attachments.length) {
-      return false;
-    }
-    if (!composerInputPassesSafetyCheck(text)) {
-      return false;
-    }
-    if (busy) {
-      const queued = enqueueComposerMessage({
-        text,
-        attachments,
-        mode: modeForSend,
-        model: getSelectedModel(),
-        reasoningEffort: selectedReasoningEffort || undefined,
-        tddMode: selectedTddMode,
-      });
-      if (!queued) {
-        return false;
-      }
-      promptEl.value = "";
-      autoResizePrompt();
-      clearDraftPrompt();
-      clearPendingAttachments();
-      clearPendingSelections();
-      clearPendingMentions();
-      closeSlashMenu();
-      closeMentionMenu();
-      updateSendButton();
-      focusPrompt();
-      return true;
-    }
-    panelState.editingUserIndex = null;
-    panelState.editingUserText = "";
-    panelState.editingModelId = "";
-    panelState.editingModeId = "";
-    panelState.editingAttachments = [];
-    panelState.stickToBottom = true;
-    panelState.uiMessagesCache.push({
-      role: "user",
-      text,
-      attachments,
-      mode: modeForSend,
-    });
-    appendMessage("user", text, panelState.uiMessagesCache.length - 1, -1, attachments);
-    promptEl.value = "";
-    autoResizePrompt();
-    clearDraftPrompt();
-    clearPendingAttachments();
-    clearPendingSelections();
-    clearPendingMentions();
-    closeSlashMenu();
-    closeMentionMenu();
-    setBusy(true, { restartRun: true });
-    pinChatToBottom();
-    host.postMessage({
-      type: "send",
-      text,
-      model: getSelectedModel(),
-      agentMode: modeForSend,
-      reasoningEffort: selectedReasoningEffort || undefined,
-      tddMode: selectedTddMode,
-      attachments: attachments.map(attachmentPayload),
-    });
-    return true;
-  }
-
-  /**
-   * Dedupe stamp for the primary composer button only. The shared
-   * harborEditSaveAt belongs to edit-save / regenerate / branch and used to
-   * swallow a Stop press that came right after one of those actions.
-   */
-  let lastSendActivateAt = 0;
-
-  /**
-   * Press on the primary composer button: queue/send the draft while a run is
-   * active only when the draft really dispatches — otherwise stop the run.
-   */
-  function activateSendButton(event) {
-    if (event && typeof event.button === "number" && event.button !== 0) {
-      return;
-    }
-    // Only dedupes the pointerdown → click double fire of one press (JCEF OSR
-    // delivers both).
-    if (Date.now() - lastSendActivateAt < 450) {
-      return;
-    }
-    lastSendActivateAt = Date.now();
-    panelState.harborEditSaveAt = Date.now();
-    if (busy) {
-      if (composerHasContent() && sendPrompt()) {
-        return;
-      }
-      // Stop must always work: name the chat explicitly so the host aborts the
-      // run the user is looking at, not whatever its store has as active.
-      host.postMessage({ type: "stop", chatId: activeChatId || "" });
-      return;
-    }
-    sendPrompt();
-  }
 
   sendBtn.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) {
@@ -1787,62 +1874,8 @@
       event.preventDefault();
       removePendingSelection(btn.getAttribute("data-id"));
     });
-  }
+  }  dropRoot = chatScreen || composerWrapEl || composerEl;
 
-  function setComposerDropActive(active, withHint) {
-    if (!composerEl) {
-      return;
-    }
-    // Подсветка только у поля ввода, даже если drag над всей областью чата
-    composerEl.classList.toggle("is-drop-target", Boolean(active));
-    if (composerWrapEl) {
-      composerWrapEl.classList.remove("is-drop-target");
-    }
-    if (composerDropHintEl) {
-      composerDropHintEl.hidden = !(active && withHint);
-    }
-  }
-
-  let composerDropWatchdog = 0;
-
-  function clearComposerDropState() {
-    composerDragDepth = 0;
-    if (composerDropWatchdog) {
-      clearTimeout(composerDropWatchdog);
-      composerDropWatchdog = 0;
-    }
-    setComposerDropActive(false, false);
-  }
-
-  // dragover идёт непрерывно, пока файл над панелью. Если drag отменили
-  // снаружи webview (Esc, отпустили над редактором), ни dragleave, ни dragend
-  // сюда могут не дойти — снимаем подсказку, когда dragover затих.
-  function armComposerDropWatchdog() {
-    if (composerDropWatchdog) {
-      clearTimeout(composerDropWatchdog);
-    }
-    composerDropWatchdog = setTimeout(clearComposerDropState, 400);
-  }
-
-  // dropId → File[] из drop, пока хост пробует прикрепить по путям
-  const pendingDropFallbacks = new Map();
-
-  function handleAttachUrisEmpty(msg) {
-    const dropId = msg && typeof msg.dropId === "string" ? msg.dropId : "";
-    const files = dropId ? pendingDropFallbacks.get(dropId) : null;
-    pendingDropFallbacks.delete(dropId);
-    if (!files || !files.length) {
-      return;
-    }
-    // file.path здесь вёл бы на тот же нечитаемый путь — берём байты
-    const bytesOnly = files.map((file) =>
-      file && file.path ? new File([file], file.name, { type: file.type }) : file
-    );
-    void ingestDroppedFiles(bytesOnly);
-  }
-
-  // Drop принимаем на весь экран чата; визуально подсвечиваем только composer
-  const dropRoot = chatScreen || composerWrapEl || composerEl;
   if (dropRoot) {
     dropRoot.addEventListener("dragenter", (event) => {
       if (!isFileDrag(event.dataTransfer)) {
@@ -1902,4 +1935,5 @@
       }
       showCopyToast(t("failedReadFile"));
     });
-  }
+  }  }
+

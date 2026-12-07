@@ -1,59 +1,49 @@
   import { panelState } from "./lib/panel-state.js";
+  import { t, UI_LANG } from "./01-bootstrap-i18n.js";
+  import { addModelBtn, addProviderBtn, applyUiFontSize, backFromArchiveBtn, chatAgentNameEl, chatBranchesEl, chatNewAgentBtn, chatSearchInput, chatSearchResults, closeChatSearchBtn, composerDropHintEl, composerPlusBtn, composerPlusMenu, contextRingEl, deleteAllArchiveBtn, fetchModelsAddBtn, fetchModelsCancelBtn, fetchModelsNote, fetchModelsSearchLabel, fetchModelsSelectNewBtn, fetchModelsTitle, mcpAddBtn, mcpConfiguredTitle, mcpEditNote, mcpPresetChromeDevtools, mcpPresetConfluence, mcpPresetGithub, mcpPresetJira, mcpPresetPlaywright, mcpPresetsLabel, mcpSearchInput, messageQueueEl, modeLabel, modelEditApiFetchBtn, modelEditApiNote, modelEditApiSearchLabel, modelEditApiSelectNewBtn, modelEditTabs, modelLabel, modelTrigger, modeTrigger, newAgentBtn, openArchiveBtn, openChatSearchBtn, openSettingsBtn, reasonLabel, reasonTrigger, sendBtn, settingsCommitLanguage, settingsCommitLanguageLabel, settingsCommitModelsLabel, settingsCommitNote, settingsCommitPrompt, settingsCommitPromptLabel, settingsCommitScope, settingsCommitScopeLabel, settingsFigmaConnectBtn, settingsFigmaDisconnectBtn, settingsFigmaPatConnectBtn, settingsFigmaPatHelpBtn, settingsFigmaPatLabel, settingsFigmaPatNote, settingsFontSize, settingsLanguage, settingsMcpNote, settingsSaveStatus, settingsVisionModelsLabel, settingsVisionRoutingNote, settingsVisionRoutingTitle, tddToggle, tddToggleLabel, updateCommitPromptPreview, updateCommitScopeWorkspaceOption, updateSystemPromptPreview } from "./02-dom-refs.js";
+  import { setPromptBasePlaceholder } from "./05-composer-core.js";
+  import { harborHostAvailable } from "./06-jetbrains-polyfills.js";
+  import { syncAgentsRailToggleUi } from "./10-navigation-search.js";
+  import { renderFigmaStatus } from "./11-settings-providers-models.js";
+  import { applyModeEditModalStrings } from "./13-settings-persist-modes.js";
+  import { models } from "./18-pickers-and-send.js";
 
-  const RESTORE_ICON =
+  export const RESTORE_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">unarchive</span>';
 
-  const DELETE_ICON =
+  export const DELETE_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">delete</span>';
 
-  const DELETE_SWEEP_ICON =
+  export const DELETE_SWEEP_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">delete_sweep</span>';
 
 
-  const CHECK_ICON =
+  export const CHECK_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">check</span>';
 
-  const SETTINGS_ICON =
+  export const SETTINGS_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">settings</span>';
 
-  const CLOUD_DOWNLOAD_ICON =
+  export const CLOUD_DOWNLOAD_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">cloud_download</span>';
 
-  const INFO_ICON =
+  export const INFO_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">info</span>';
 
-  const HEART_ICON =
+  export const HEART_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">favorite</span>';
 
-  const REGENERATE_ICON =
+  export const REGENERATE_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">refresh</span>';
 
-  const BRANCH_ICON =
+  export const BRANCH_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">fork_right</span>';
 
-  const COPY_ICON =
+  export const COPY_ICON =
     '<span class="material-symbols-outlined" aria-hidden="true">content_copy</span>';
+  export const NEAR_BOTTOM_PX = 80;
 
-  let chatSearchOpen = false;
-  let chatSearchScope = "current";
-  let chatSearchRequestId = 0;
-  let chatSearchTimer = null;
-  let chatSearchHits = [];
-  let chatSearchActiveIndex = -1;
-  let chatSearchHighlightTimer = null;
-  let chatSearchPendingRequestId = "";
-  panelState.pendingHighlightIndex = null;
-  panelState.pendingOpenSearch = null;
-  let chatSearchMatchEls = [];
-  let chatSearchMatchIndex = -1;
-  let restoringChatScroll = false;
-  let pendingScrollSync = 0;
-  /** Follow live output only while the viewport is pinned to the bottom. */
-  panelState.stickToBottom = true;
-  const NEAR_BOTTOM_PX = 80;
-  let scrollBottomRaf = 0;
-
-  function localizeStaticUi() {
+  export function localizeStaticUi() {
     document.title = "Harbor Agents";
     const agentTitles = document.querySelectorAll(".agents-title");
     if (agentTitles[0]) agentTitles[0].textContent = t("agents");
@@ -593,9 +583,7 @@
     }
   }
 
-  localizeStaticUi();
-
-  function localizeModeMeta(meta) {
+  export function localizeModeMeta(meta) {
     if (!meta || typeof meta !== "object") {
       return meta;
     }
@@ -646,7 +634,7 @@
     return meta;
   }
 
-  const DEFAULT_MODELS = [
+  export const DEFAULT_MODELS = [
     {
       id: "DeepSeek-V4-Flash",
       label: "DeepSeek V4 Flash",
@@ -680,7 +668,7 @@
     "Gemini 2.5 Flash": true,
   };
 
-  function guessModelSupportsVision(modelId) {
+  export function guessModelSupportsVision(modelId) {
     const id = String(modelId || "").trim();
     if (!id) {
       return false;
@@ -709,7 +697,7 @@
     return false;
   }
 
-  function resolveModelSupportsVision(model) {
+  export function resolveModelSupportsVision(model) {
     if (!model) {
       return false;
     }
@@ -723,18 +711,45 @@
     }
     return guessModelSupportsVision(id);
   }
-
-  let busy = false;
-  let canRegenerate = false;
-  panelState.uiMessagesCache = [];
-  let pendingAttachments = [];
-  let pendingSelections = [];
   /** @type {Array<{id: string, path: string, startLine: number, endLine: number}>} */
-  let pendingMentions = [];
   /** @type {Map<string, Array<{id: string, text: string, attachments: any[], mode: string, model: string, reasoningEffort?: string}>>} */
-  const messageQueues = new Map();
-  const MAX_MESSAGE_QUEUE = 10;
-  let drainingQueue = false;
+  export const messageQueues = new Map();
+  export const MAX_MESSAGE_QUEUE = 10;
+  export const PENDING_QUEUED_SEND_TTL_MS = 15000;
+  /** Live stopwatch: wall-clock ms when the current run started. */
+  /**
+   * Per-chat run start times. Chat switches re-assert busy via showChat/init
+   * and must not restart the stopwatch for a run that is already in flight.
+   */
+  export const runStartedAtByChat = new Map();
+  /** Live stopwatch interval id (updates .tool-group-duration every second). */
+
+  export const MAX_PENDING_ATTACHMENTS = 8;
+  export const MAX_PENDING_SELECTIONS = 8;
+  export const MAX_PENDING_MENTIONS = 8;
+
+  export function buildSlashInitPrompt(args) {
+    const target = String(args || "").trim();
+    return target ? t("slashInitWithTarget", target) : t("slashInitDefault");
+  }
+  /**
+   * Load-time side effects of 04-i18n-apply.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init04I18nApply() {
+
+
+  panelState.pendingHighlightIndex = null;
+  panelState.pendingOpenSearch = null;
+  /** Follow live output only while the viewport is pinned to the bottom. */
+  panelState.stickToBottom = true;
+
+  localizeStaticUi();
+
+  panelState.busy = false;
+  panelState.uiMessagesCache = [];
+  panelState.pendingAttachments = [];
   /**
    * Queued send posted, host not yet acked (`sendAccepted`). Until then
    * idle / finale catch-up / runDuration still in flight from the previous
@@ -743,50 +758,19 @@
    * @type {{ id: string, chatId: string, at: number } | null}
    */
   panelState.pendingQueuedSend = null;
-  const PENDING_QUEUED_SEND_TTL_MS = 15000;
-  let drainScheduled = false;
-  let mentionOpen = false;
-  let mentionItems = [];
-  let mentionActiveIndex = 0;
-  let mentionRequestId = 0;
-  let mentionQuery = "";
-  let mentionStart = -1;
   /** @type {HTMLTextAreaElement | null} */
-  let mentionTarget = null;
-  let mentionSearchTimer = null;
-  let slashOpen = false;
-  let slashItems = [];
-  let slashActiveIndex = 0;
-  let slashQuery = "";
-  let slashStart = -1;
   panelState.editingUserIndex = null;
   panelState.editingUserText = "";
   panelState.editingModelId = "";
   panelState.editingModeId = "";
   panelState.editingReasoningEffort = "";
   panelState.editingAttachments = [];
-  let editModelMenuOpen = false;
-  let editModeMenuOpen = false;
-  let editPlusMenuOpen = false;
-  let editReasonMenuOpen = false;
   /** True while a host file picker was opened from the edit-composer "+" button. */
   panelState.pickAttachmentsForEdit = false;
-  let harborEditPickerOpenedAt = 0;
   /** Timestamp of last edit-save / regenerate / branch pointer or submit. */
   panelState.harborEditSaveAt = 0;
   /** Timestamp of last JetBrains pointerdown for agents-rail / branch-pill switch. */
-  let harborAgentNavAt = 0;
-  let models = DEFAULT_MODELS.slice();
-  let selectedModelId = "";
-  let menuOpen = false;
-  let plusMenuOpen = false;
-  let modeMenuOpen = false;
-  let reasonMenuOpen = false;
   panelState.agentMode = "auto";
-  let selectedReasoningEffort = "medium";
-  let selectedTddMode = false;
-  let modeEditIndex = null;
-  let modeEditSource = "settings";
   panelState.chatModes = [];
   panelState.streamingEl = null;
   panelState.streamingRenderScheduled = false;
@@ -795,24 +779,6 @@
   /** Выходные токены последнего хода — для «62 ток/с» рядом со временем. */
   panelState.lastRunOutputTokens = 0;
   /** Chat the last runDuration stamp belongs to (guards cross-chat paints). */
-  panelState.lastRunDurationChatId = "";
-  let composerDragDepth = 0;
-  /** Live stopwatch: wall-clock ms when the current run started. */
-  let runStartedAt = 0;
-  /**
-   * Per-chat run start times. Chat switches re-assert busy via showChat/init
-   * and must not restart the stopwatch for a run that is already in flight.
-   */
-  const runStartedAtByChat = new Map();
-  /** Live stopwatch interval id (updates .tool-group-duration every second). */
-  let runStopwatchInterval = 0;
+  panelState.lastRunDurationChatId = "";  }
 
-  const MAX_PENDING_ATTACHMENTS = 8;
-  const MAX_PENDING_SELECTIONS = 8;
-  const MAX_PENDING_MENTIONS = 8;
-
-  function buildSlashInitPrompt(args) {
-    const target = String(args || "").trim();
-    return target ? t("slashInitWithTarget", target) : t("slashInitDefault");
-  }
 

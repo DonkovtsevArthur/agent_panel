@@ -51,3 +51,6 @@ vscode-opencode-deploy/**
 # хостами и debug.log. В репозитории файлы остаются.
 .pi/**
 dsh-plugins/**
+
+# Type-check build of the panel (scripts/typecheck-panel.js) — never ships
+media/.typecheck/**

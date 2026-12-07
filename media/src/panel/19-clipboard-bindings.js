@@ -1,7 +1,22 @@
   import { panelState } from "./lib/panel-state.js";
-
-  window.addEventListener("dragend", clearComposerDropState);
-  window.addEventListener("blur", clearComposerDropState);
+  import { applyUiLanguage, effectiveUiLangFromSetting, host, t, UI_LANG } from "./01-bootstrap-i18n.js";
+  import { addModeBtn, addModelBtn, addProviderBtn, agentsListEl, agentsRailBackdrop, agentsScreen, applyUiFontSize, archiveListEl, archiveScreen, backFromArchiveBtn, backFromMcpBtn, chatAgentNameEl, chatBranchesEl, chatNewAgentBtn, chatScreen, chatSearchInput, chatSearchPanel, chatSearchResults, closeChatSearchBtn, composerWrapEl, deleteAllArchiveBtn, exportModelsJsonBtn, fetchModelsAddBtn, fetchModelsCancelBtn, fetchModelsCloseBtn, fetchModelsModal, fetchModelsSearch, fetchModelsSelectNewBtn, importModelsJsonBtn, mcpAddBtn, mcpCustomArgs, mcpCustomCommand, mcpCustomEditCancelBtn, mcpCustomEditCloseBtn, mcpCustomEditModal, mcpCustomEditSaveBtn, mcpCustomEnv, mcpCustomJiraAdvancedBtn, mcpCustomTransport, mcpEditCloseBtn, mcpEditModal, mcpPresetChromeDevtools, mcpPresetConfluence, mcpPresetGithub, mcpPresetJira, mcpPresetPlaywright, mcpSearchInput, mcpServersList, mentionMenuEl, messagesEl, modeEditCancelBtn, modeEditCloseBtn, modeEditColor, modeEditColorRow, modeEditDoneBtn, modeEditModal, modelEditApiFetchBtn, modelEditApiSearch, modelEditApiSelectNewBtn, modelEditApiStatus, modelEditCancelBtn, modelEditCloseBtn, modelEditDoneBtn, modelEditId, modelEditModal, modelEditNewProviderId, modelEditProvider, modelEditTabs, NEW_PROVIDER_VALUE, newAgentBtn, openArchiveBtn, openChatSearchBtn, openMcpServersBtn, openSettingsBtn, promptEl, providerEditCancelBtn, providerEditCloseBtn, providerEditDoneBtn, providerEditModal, settingsCommitPrompt, settingsCommitPromptBody, settingsCommitPromptCard, settingsCommitPromptToggle, settingsFigmaConnectBtn, settingsFigmaDisconnectBtn, settingsFigmaPat, settingsFigmaPatConnectBtn, settingsFigmaPatHelpBtn, settingsFontSize, settingsLanguage, settingsModelsJson, settingsModelsList, settingsModesList, settingsProvidersList, settingsScreen, settingsSystemPrompt, settingsSystemPromptBody, settingsSystemPromptCard, settingsSystemPromptToggle, skillsFoldersList, skillsRefreshBtn, toggleAgentsRailBtn, updateCommitPromptPreview, updateSystemPromptPreview, workspaceShell } from "./02-dom-refs.js";
+  import { acceptPromptSuggestion, clearMessageQueue, tryCommitComposerMention, updateSendButton } from "./05-composer-core.js";
+  import { forceHarborUiRepaint, harborEditPickerOpenedAt, harborHostAvailable } from "./06-jetbrains-polyfills.js";
+  import { applyMentionSelection, applySlashSelection, ingestDroppedFiles, isFileDrag, onMentionInput, onMentionKeydown, onSlashInput, onSlashKeydown, openImgLightbox } from "./07-composer-dom.js";
+  import { autoResizePrompt, canRegenerate, closeEditModelMenu, closeEditModeMenu, copyAssistantFromButton, editModelMenuOpen, editModeMenuOpen, eventTargetElement, isNearBottom, persistDraftPrompt, pinChatToBottom, removeEditingAttachment, scrollToBottom, startEditingUserMessage, submitEditedUserMessage, syncChatScroll, toggleEditModelMenu, toggleEditModeMenu, toggleEditPlusMenu, toggleEditReasonMenu, trySubmitEditedUserMessageFromPointer } from "./08-scroll-and-turns.js";
+  import { relpinAllTodoTops, toolGroupHasContent, updateReasoningGroupSummary, updateToolGroupSummary } from "./09-timeline-tools.js";
+  import { applyAgentsRailVisibility, chatSearchActiveIndex, chatSearchHits, chatSearchMatchEls, chatSearchMatchIndex, chatSearchOpen, closeChatSearch, focusChatSearchMatch, openChatSearch, openSearchHit, scheduleChatSearch, setAgentsRailOpen, setChatSearchActiveIndex, showScreen, showSettingsCategory, updateComposerCompact, updateWorkspaceNarrow, workspaceNarrow } from "./10-navigation-search.js";
+  import { applyFetchedModels, applyModelEditModal, applyProviderEditModal, closeFetchModelsModal, closeModelEditModal, closeProviderEditModal, exportModelsToJson, fillModelProviderSelect, hideSettingsModelTip, importModelsFromJson, modelEditIndex, modelEditMode, openFetchModelsModal, openModelEditModal, openProviderEditModal, primaryProviderId, readCommitMessageModelIdsFromDom, readVisionModelIdsFromDom, renderFetchModelsPicker, renderSettingsModels, renderSettingsProviders, requestProviderModels, scheduleHideSettingsModelTip, selectNewFetchModels, selectSettingsProvider, setFetchModelsHint, setModelEditMode, setModelsHint, setProvidersHint, showSettingsModelTip, syncModelNewProviderFields } from "./11-settings-providers-models.js";
+  import { closeMcpCustomEditModal, closeMcpEditModal, getMcpServers, openMcpCustomEditModal, openMcpEditModal, openMcpPreset, renderMcpServersList, saveMcpCustomServer, syncMcpCustomTransportFields } from "./12-settings-mcp-skills.js";
+  import { closeModeEditModal, commitModeEdit, normalizeModeColorUi, openModeEditModal, persistModesNow, persistSettingsNow, renderSettingsModes, schedulePersistSettings, setModeEditColor, settingsModes, settingsProviders, syncModeAccentStyles } from "./13-settings-persist-modes.js";
+  import { onAgentsListKeyNav, openAgentMenu, renamingAgentId, startAgentRename } from "./14-agents-archive.js";
+  import { copyPlanFromCard, planCardKey, planCardUserCollapsed, requestLivePlanStatus, sendImplementPlan, sendPlanComplete, sendPlanContinue, stripPlanImplementWrapper } from "./15-plan-build-scm.js";
+  import { handleCodeBlockAction, openProposedPlanInTab, setProposedPlanCollapsed, toggleCodeBlock } from "./16-render-utils.js";
+  import { restoringChatScroll, showCopyToast } from "./17-message-render.js";
+  import { clearComposerDropState, renderModeMenu, selectedReasoningEffort, sendPrompt, setAgentMode, setBusy } from "./18-pickers-and-send.js";
+  import { activeAgentId } from "./20-message-router.js";
+  let harborAgentNavAt = 0;
 
   // VS Code (webview pre/index.html) слушает dragenter на window: если файловый
   // drag не отменён страницей, он ставит iframe pointer-events: none до конца
@@ -13,14 +28,6 @@
       event.preventDefault();
     }
   };
-  window.addEventListener("dragenter", preventFileDragDefault, true);
-  window.addEventListener("dragover", preventFileDragDefault, true);
-  // Drop мимо области чата (другой экран, край панели) — не открывать файл
-  // в webview и снять подсказку.
-  window.addEventListener("drop", (event) => {
-    event.preventDefault();
-    clearComposerDropState();
-  });
 
   function extractClipboardImages(clipboardData) {
     const files = [];
@@ -106,7 +113,7 @@
     host.postMessage({ type: "requestClipboardImage" });
   }
 
-  function handleHostClipboardImageResult(msg) {
+  export function handleHostClipboardImageResult(msg) {
     const fallback = hostClipboardPasteFallback;
     hostClipboardPasteFallback = null;
     if (msg && msg.found) {
@@ -147,15 +154,6 @@
       promptEl.focus();
     }
   }
-
-  // Capture на document: работает не только когда фокус в textarea
-  document.addEventListener(
-    "paste",
-    (event) => {
-      void handleChatImagePaste(event);
-    },
-    true
-  );
 
   // VS Code / JCEF: Ctrl/Cmd+C по выделению в ответе модели часто не копирует
   // (workbench/IDE action съедает клавишу). Контекстное Copy работает —
@@ -203,7 +201,7 @@
   }
 
   /** Host может позвать copy, когда IDE перехватила Ctrl/Cmd+C до webview. */
-  function copyWebviewSelection() {
+  export function copyWebviewSelection() {
     if (isEditableClipboardTarget(document.activeElement)) {
       return false;
     }
@@ -336,7 +334,7 @@
   }
 
   /** Host-ответ `{ type: "clipboardText", requestId, text }` (см. message-router). */
-  function resolveClipboardTextFromHost(msg) {
+  export function resolveClipboardTextFromHost(msg) {
     const resolve = pendingClipboardTextReqs.get(msg.requestId);
     if (resolve) {
       pendingClipboardTextReqs.delete(msg.requestId);
@@ -488,6 +486,63 @@
     }
   }
 
+  export const settingsBody = document.getElementById("settingsBody");
+  const settingsNav = document.getElementById("settingsNav");
+
+  function bindFetchModelsDismiss(el) {
+    if (!el) {
+      return;
+    }
+    el.addEventListener("click", () => {
+      closeFetchModelsModal();
+    });
+  }
+
+  function bindModelModalDismiss(el) {
+    if (!el) {
+      return;
+    }
+    el.addEventListener("click", () => {
+      closeModelEditModal();
+    });
+  }
+
+  function bindProviderModalDismiss(el) {
+    if (!el) {
+      return;
+    }
+    el.addEventListener("click", () => {
+      closeProviderEditModal();
+    });
+  }
+  /**
+   * Load-time side effects of 19-clipboard-bindings.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init19ClipboardBindings() {
+
+
+  window.addEventListener("dragend", clearComposerDropState);
+  window.addEventListener("blur", clearComposerDropState);
+  window.addEventListener("dragenter", preventFileDragDefault, true);
+  window.addEventListener("dragover", preventFileDragDefault, true);
+  // Drop мимо области чата (другой экран, край панели) — не открывать файл
+  // в webview и снять подсказку.
+  window.addEventListener("drop", (event) => {
+    event.preventDefault();
+    clearComposerDropState();
+  });
+
+  // Capture на document: работает не только когда фокус в textarea
+  document.addEventListener(
+    "paste",
+    (event) => {
+      void handleChatImagePaste(event);
+    },
+    true
+  );
+
   document.addEventListener("contextmenu", (event) => {
     event.preventDefault();
     closeEditContextMenu();
@@ -615,8 +670,6 @@
       host.postMessage({ type: "deleteAllArchived" });
     });
   }
-
-  const settingsBody = document.getElementById("settingsBody");
   if (settingsSystemPromptToggle && settingsSystemPromptCard) {
     settingsSystemPromptToggle.addEventListener("click", () => {
       const open = !settingsSystemPromptCard.classList.contains("is-open");
@@ -739,7 +792,6 @@
       showSettingsCategory("mcp");
     });
   }
-  const settingsNav = document.getElementById("settingsNav");
   if (settingsNav) {
     settingsNav.addEventListener("click", (event) => {
       const btn = event.target.closest(".settings-nav-item");
@@ -760,7 +812,7 @@
   }
   if (mcpSearchInput) {
     mcpSearchInput.addEventListener("input", () => {
-      mcpSearchQuery = mcpSearchInput.value || "";
+      panelState.mcpSearchQuery = mcpSearchInput.value || "";
       renderMcpServersList();
     });
   }
@@ -1044,15 +1096,6 @@
     });
   }
 
-  function bindFetchModelsDismiss(el) {
-    if (!el) {
-      return;
-    }
-    el.addEventListener("click", () => {
-      closeFetchModelsModal();
-    });
-  }
-
   bindFetchModelsDismiss(fetchModelsCloseBtn);
   bindFetchModelsDismiss(fetchModelsCancelBtn);
 
@@ -1288,15 +1331,6 @@
 
   window.addEventListener("resize", hideSettingsModelTip);
 
-  function bindModelModalDismiss(el) {
-    if (!el) {
-      return;
-    }
-    el.addEventListener("click", () => {
-      closeModelEditModal();
-    });
-  }
-
   bindModelModalDismiss(modelEditCloseBtn);
   bindModelModalDismiss(modelEditCancelBtn);
 
@@ -1332,15 +1366,6 @@
         event.preventDefault();
         applyModelEditModal();
       }
-    });
-  }
-
-  function bindProviderModalDismiss(el) {
-    if (!el) {
-      return;
-    }
-    el.addEventListener("click", () => {
-      closeProviderEditModal();
     });
   }
 
@@ -1400,7 +1425,7 @@
 
   if (toggleAgentsRailBtn) {
     toggleAgentsRailBtn.addEventListener("click", () => {
-      setAgentsRailOpen(!agentsRailOpen);
+      setAgentsRailOpen(!panelState.agentsRailOpen);
     });
   }
 
@@ -1456,7 +1481,7 @@
         return;
       }
       const chatId = pill.getAttribute("data-chat-id") || "";
-      if (!chatId || chatId === activeChatId) {
+      if (!chatId || chatId === panelState.activeChatId) {
         return;
       }
       event.preventDefault();
@@ -1485,7 +1510,7 @@
       }
       event.preventDefault();
       const chatId = pill.getAttribute("data-chat-id") || "";
-      if (!chatId || chatId === activeChatId) {
+      if (!chatId || chatId === panelState.activeChatId) {
         return;
       }
       host.postMessage({ type: "switchBranch", chatId });
@@ -2160,7 +2185,7 @@
         return;
       }
       event.preventDefault();
-      if (busy) {
+      if (panelState.busy) {
         showCopyToast(
           UI_LANG === "ru"
             ? "Дождитесь окончания текущего хода или остановите его."
@@ -2292,8 +2317,8 @@
       if (!restoringChatScroll) {
         panelState.stickToBottom = isNearBottom();
       }
-      if (!restoringChatScroll && chatScreen && !chatScreen.hidden && activeChatId) {
-        syncChatScroll(activeChatId);
+      if (!restoringChatScroll && chatScreen && !chatScreen.hidden && panelState.activeChatId) {
+        syncChatScroll(panelState.activeChatId);
       }
     },
     { passive: true }
@@ -2355,4 +2380,5 @@
     if (document.visibilityState === "visible") {
       requestLivePlanStatus();
     }
-  });
+  });  }
+

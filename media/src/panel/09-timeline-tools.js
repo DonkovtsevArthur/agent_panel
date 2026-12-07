@@ -1,4 +1,16 @@
   import { panelState } from "./lib/panel-state.js";
+  import { host, t, UI_LANG } from "./01-bootstrap-i18n.js";
+  import { composerEl, messagesEl } from "./02-dom-refs.js";
+  import { currentChatTurnEl, ensureChatTurn, keepStatusAtEnd, scrollToBottom, setAgentStatus } from "./08-scroll-and-turns.js";
+  import { escapeHtml } from "./lib/markdown-prep.js";
+  import { renderInlineMarkdown } from "./16-render-utils.js";
+  import { appendMessage, restoringChatScroll } from "./17-message-render.js";
+  import { runStartedAt, setIdleAndDrain } from "./18-pickers-and-send.js";
+  import { narrationTodoStepNumber, stripNarrationStepPrefix } from "./lib/narration-steps.js";
+  /**
+   * Map legacy tool names to current tool names so labels stay correct even
+   * if a stale bundle is loaded. Keys are old Harbor names; values are the
+   * canonical tool name.
    */
   const TOOL_NAME_ALIASES = {
     read_file: "read_files",
@@ -411,7 +423,7 @@
     }
   }
 
-  function formatToolLine(text) {
+  export function formatToolLine(text) {
     const raw = String(text || "").replace(/^⚙\s*/, "").trim();
     const match = raw.match(/^([a-zA-Z0-9_]+)\(([\s\S]*)\)$/);
     if (!match) {
@@ -691,7 +703,7 @@
     return files.size;
   }
 
-  function timelineLooksLikeTransportFailure(group) {
+  export function timelineLooksLikeTransportFailure(group) {
     if (!group) {
       return false;
     }
@@ -715,7 +727,7 @@
     });
   }
 
-  function markFailedToolGroups() {
+  export function markFailedToolGroups() {
     for (const group of messagesEl.querySelectorAll(
       ".tool-group.agent-timeline"
     )) {
@@ -734,7 +746,7 @@
    * End a failed run in the live UI: seal «Работаю…», show error bubble, clear busy.
    * Idempotent — safe if host also sent append/idle.
    */
-  function finishRunWithError(text, detail) {
+  export function finishRunWithError(text, detail) {
     const msg = String(text || "").trim();
     const full = String(detail || "").trim();
     sealToolGroups();
@@ -774,7 +786,7 @@
    * Run finished (idle/stopped/error): flip timelines that were sealed
    * mid-run from «выполняю» to «выполнено» and stop their pulsing dot.
    */
-  function finalizeRunningTimelines() {
+  export function finalizeRunningTimelines() {
     for (const group of messagesEl.querySelectorAll(
       ".tool-group.agent-timeline.is-run-working"
     )) {
@@ -785,13 +797,13 @@
     // stamp yet) — paint it so «выполнено · … · 18,6 с» is not lost.
     if (
       panelState.lastRunDurationMs > 0 &&
-      panelState.lastRunDurationChatId === String(activeChatId || "")
+      panelState.lastRunDurationChatId === String(panelState.activeChatId || "")
     ) {
       applyRunDurationToTimeline(panelState.lastRunDurationMs, panelState.lastTtftMs, panelState.lastRunOutputTokens);
     }
   }
 
-  function sealToolGroups() {    for (const group of messagesEl.querySelectorAll(
+  export function sealToolGroups() {    for (const group of messagesEl.querySelectorAll(
       ".tool-group:not([data-sealed])"
     )) {
       if (countAgentSteps(group) === 0) {
@@ -813,7 +825,7 @@
       // при перерисовке истории (редактирование/повторная отправка,
       // messagesReplaced, init/showChat) restoringChatScroll = true и
       // запечатанные ленты прошлых ходов остаются «выполнено».
-      if (busy && !restoringChatScroll) {
+      if (panelState.busy && !restoringChatScroll) {
         const turn = group.closest(".chat-turn");
         if (!currentChatTurnEl || !turn || turn === currentChatTurnEl) {
           group.classList.add("is-run-working");
@@ -988,7 +1000,7 @@
    * can't see the text at seal time. This second pass runs after the text is in
    * the DOM and removes placeholders that should have been dropped at seal.
    */
-  function cleanSealedThinkingPlaceholders() {
+  export function cleanSealedThinkingPlaceholders() {
     const turn =
       currentChatTurnEl && messagesEl.contains(currentChatTurnEl)
         ? currentChatTurnEl
@@ -1091,7 +1103,7 @@
     return false;
   }
 
-  function dedupeTurnTimelines() {
+  export function dedupeTurnTimelines() {
     const turn =
       currentChatTurnEl && messagesEl.contains(currentChatTurnEl)
         ? currentChatTurnEl
@@ -1137,7 +1149,7 @@
     dedupeThinkingSteps(primary);
   }
 
-  function updateReasoningGroupSummary(group) {
+  export function updateReasoningGroupSummary(group) {
     if (!group) {
       return;
     }
@@ -1187,7 +1199,7 @@
   /**
    * Reasoning goes into the unified timeline (Zed-like), not a separate card.
    */
-  function upsertReasoning(text, options = {}) {
+  export function upsertReasoning(text, options = {}) {
     const raw = String(text || "").trim();
     if (!raw) {
       return null;
@@ -1199,7 +1211,7 @@
     });
   }
 
-  function clearStoppedRunArtifacts() {
+  export function clearStoppedRunArtifacts() {
     if (panelState.streamingEl) {
       const wrap = panelState.streamingEl.closest(".msg-wrap-assistant");
       (wrap || panelState.streamingEl).remove();
@@ -1298,7 +1310,7 @@
    * that marks every step "done", auto-complete any still-running todo plan
    * cards so the user sees a finished checklist instead of a stuck spinner.
    */
-  function completeRunningTodoPlans() {
+  export function completeRunningTodoPlans() {
     const cards = messagesEl.querySelectorAll(
       '.agent-step-todo[data-status="running"]'
     );
@@ -1327,7 +1339,7 @@
     }
   }
 
-  function toolGroupHasContent(group) {
+  export function toolGroupHasContent(group) {
     const body = group?.querySelector(".tool-group-body");
     if (!body) {
       return false;
@@ -1392,7 +1404,7 @@
    * the step-level stamp never landed — otherwise «выполнено» renders
    * without the time.
    */
-  function applyRunDurationToTimeline(runDurationMs, ttftMs, runOutputTokens) {
+  export function applyRunDurationToTimeline(runDurationMs, ttftMs, runOutputTokens) {
     if (!(runDurationMs > 0)) {
       return;
     }
@@ -1459,7 +1471,7 @@
    * tool group with the elapsed wall-clock time since runStartedAt.
    * Called every second by the interval started in setBusy(true).
    */
-  function updateLiveStopwatch() {
+  export function updateLiveStopwatch() {
     if (!runStartedAt) {
       return;
     }
@@ -1523,7 +1535,7 @@
     return formatTurnTiming(ttftMs, totalMs);
   }
 
-  function updateToolGroupSummary(group) {
+  export function updateToolGroupSummary(group) {
     if (!group) {
       return;
     }
@@ -1725,7 +1737,7 @@
     return null;
   }
 
-  function ensureActiveToolGroup(opts) {
+  export function ensureActiveToolGroup(opts) {
     const existing = getActiveToolGroup();
     if (existing) {
       return existing;
@@ -1747,7 +1759,7 @@
     // is-run-working (restoringChatScroll). Reopen the last group that has no
     // final duration stamp instead of spawning a second «выполняю».
     // Skip for a fresh user-initiated run — that must start a new timeline.
-    if (!reopenable.length && busy && !(opts && opts.freshRun)) {
+    if (!reopenable.length && panelState.busy && !(opts && opts.freshRun)) {
       const undated = [
         ...scope.querySelectorAll(
           ".tool-group.agent-timeline[data-sealed]:not([data-run-duration-ms])"
@@ -1940,7 +1952,7 @@
     return el;
   }
 
-  function upsertAgentStep(step) {
+  export function upsertAgentStep(step) {
     if (!step || !step.stepId) {
       return null;
     }
@@ -2257,7 +2269,7 @@
           event.stopPropagation();
           host.postMessage({
             type: "compareCheckpoint",
-            chatId: activeChatId || "",
+            chatId: panelState.activeChatId || "",
             checkpointRunCount: Number(step.checkpointRunCount) || undefined,
           });
         };
@@ -2269,7 +2281,7 @@
         }
         host.postMessage({
           type: "restoreCheckpoint",
-          chatId: activeChatId || "",
+          chatId: panelState.activeChatId || "",
           checkpointRunCount: Number(step.checkpointRunCount) || undefined,
         });
       };
@@ -2308,7 +2320,7 @@
    * the ResizeObserver in 19-clipboard-bindings.js: a reflow can change a user
    * bubble's height, and the plan card must stay directly under it.
    */
-  function relpinAllTodoTops() {
+  export function relpinAllTodoTops() {
     for (const todoEl of messagesEl.querySelectorAll(".agent-step-todo")) {
       const turnScope = todoEl.closest(".chat-turn") || messagesEl;
       positionTodoPlanAfterUser(turnScope, todoEl);
@@ -2587,7 +2599,7 @@
     }
   }
 
-  function appendToolToGroup(text, index, step) {
+  export function appendToolToGroup(text, index, step) {
     if (step && step.stepId) {
       const el = upsertAgentStep(step);
       if (el && typeof index === "number") {
@@ -2675,35 +2687,6 @@
     return steps.length ? { card, steps } : null;
   }
 
-  /**
-   * «Шаг 9 — правлю тесты» / «Step 3: …» in the agent's narration → step
-   * number (1-based), or 0. Self-contained — tests eval it from panel.js.
-   */
-  function narrationTodoStepNumber(text) {
-    const m = /(?:^|[\n.;!?]\s*|\s)(?:Шаг|Этап|Step)\s*№?\s*(\d{1,2})(?!\d)(?:\s*(?:из|of|\/)\s*\d{1,2})?\s*(?:[—–:.-]|$)/i.exec(
-      String(text || "")
-    );
-    return m ? Number(m[1]) : 0;
-  }
-  // end narrationTodoStepNumber
-
-  /**
-   * Leading «Шаг 7 — » / «Step 3: » removed from a note (first letter
-   * re-capitalised); text without such a prefix is returned as is.
-   * Self-contained — tests eval it from panel.js.
-   */
-  function stripNarrationStepPrefix(text) {
-    const value = String(text || "");
-    const m = /^\s*(?:Шаг|Этап|Step)\s*№?\s*\d{1,2}(?!\d)(?:\s*(?:из|of|\/)\s*\d{1,2})?\s*(?:[—–:.-]\s*|$)/i.exec(
-      value
-    );
-    if (!m) {
-      return value;
-    }
-    const rest = value.slice(m[0].length);
-    return rest.charAt(0).toUpperCase() + rest.slice(1);
-  }
-  // end stripNarrationStepPrefix
 
   /**
    * Keep the running plan card in step with the work: when the agent says
@@ -2958,6 +2941,13 @@
       syncTodoDock();
     });
   }
+  /**
+   * Load-time side effects of 09-timeline-tools.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init09TimelineTools() {
+
 
   if (typeof MutationObserver !== "undefined" && messagesEl) {
     new MutationObserver(queueTodoDockSync).observe(messagesEl, {
@@ -2966,4 +2956,5 @@
       attributes: true,
       attributeFilter: ["data-status", "data-cancelled"],
     });
-  }
+  }  }
+

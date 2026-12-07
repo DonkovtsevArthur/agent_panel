@@ -1,9 +1,13 @@
   import { panelState } from "./lib/panel-state.js";
-  }
+  import { host, t } from "./01-bootstrap-i18n.js";
+  import { mcpConfiguredCount, mcpCustomArgs, mcpCustomArgsLabel, mcpCustomCommand, mcpCustomCommandLabel, mcpCustomCwd, mcpCustomCwdLabel, mcpCustomEditCancelBtn, mcpCustomEditId, mcpCustomEditModal, mcpCustomEditSaveBtn, mcpCustomEditTitle, mcpCustomEnv, mcpCustomEnvLabel, mcpCustomHttpFields, mcpCustomJiraAdvancedBtn, mcpCustomJiraFields, mcpCustomJiraToken, mcpCustomJiraTokenLabel, mcpCustomJiraUrl, mcpCustomJiraUrlLabel, mcpCustomName, mcpCustomNameLabel, mcpCustomStdioFields, mcpCustomToken, mcpCustomTokenLabel, mcpCustomTransport, mcpCustomTransportLabel, mcpCustomTransportRow, mcpCustomUrl, mcpCustomUrlLabel, mcpEditModal, mcpEditTitle, mcpEmpty, mcpPresetsNote, mcpServersList, skillsFoldersList } from "./02-dom-refs.js";
+  import { renderFigmaStatus } from "./11-settings-providers-models.js";
+  import { escapeHtml } from "./lib/markdown-prep.js";
+  import { showCopyToast } from "./17-message-render.js";
 
-  function getMcpServers() {
-    if (Array.isArray(mcpServersCache) && mcpServersCache.length) {
-      return mcpServersCache.map((s) => ({
+  export function getMcpServers() {
+    if (Array.isArray(panelState.mcpServersCache) && panelState.mcpServersCache.length) {
+      return panelState.mcpServersCache.map((s) => ({
         id: s.id,
         name: s.name || s.id,
         enabled: s.enabled !== false,
@@ -39,11 +43,11 @@
     ];
   }
 
-  function renderMcpServersList() {
+  export function renderMcpServersList() {
     if (!mcpServersList) {
       return;
     }
-    const q = String(mcpSearchQuery || "")
+    const q = String(panelState.mcpSearchQuery || "")
       .trim()
       .toLowerCase();
     const servers = getMcpServers().filter((s) => {
@@ -138,7 +142,7 @@
     return t("skillsSourceExtra");
   }
 
-  function renderSkillsSettings() {
+  export function renderSkillsSettings() {
     const directories = Array.isArray(panelState.skillsCache.directories)
       ? panelState.skillsCache.directories
       : [];
@@ -219,7 +223,7 @@
     }
   }
 
-  function openMcpEditModal(serverId) {
+  export function openMcpEditModal(serverId) {
     if (serverId && serverId !== "figma") {
       openMcpCustomEditModal(serverId);
       return;
@@ -234,7 +238,7 @@
     mcpEditModal.hidden = false;
   }
 
-  function closeMcpEditModal() {
+  export function closeMcpEditModal() {
     if (mcpEditModal) {
       mcpEditModal.hidden = true;
     }
@@ -275,9 +279,6 @@
     return mcpCustomAtlassianKind() === "confluence" ? "CONFLUENCE_URL" : "JIRA_URL";
   }
 
-  /** Jira / Confluence form: only URL + token; command/env stay under "Advanced". */
-  panelState.mcpJiraAdvancedOpen = false;
-
   function jiraUrlFromEnvText(envText) {
     const key = atlassianUrlEnv();
     const m = new RegExp(`^\\s*${key}\\s*=\\s*(.*)$`, "m").exec(String(envText || ""));
@@ -292,7 +293,7 @@
     return [`${key}=${url}`, ...rest].join("\n").replace(/\n+$/, "");
   }
 
-  function syncMcpCustomTransportFields() {
+  export function syncMcpCustomTransportFields() {
     const isHttp = mcpCustomTransport && mcpCustomTransport.value === "http";
     const isJira = isMcpCustomJiraForm();
     const hideAdvanced = isJira && !panelState.mcpJiraAdvancedOpen;
@@ -323,11 +324,11 @@
     }
   }
 
-  function openMcpCustomEditModal(serverId, presetPrefill) {
+  export function openMcpCustomEditModal(serverId, presetPrefill) {
     if (!mcpCustomEditModal) {
       return;
     }
-    const existing = (mcpServersCache || []).find((s) => s.id === serverId);
+    const existing = (panelState.mcpServersCache || []).find((s) => s.id === serverId);
     if (mcpCustomEditTitle) {
       mcpCustomEditTitle.textContent = existing
         ? t("mcpCustomTitleEdit")
@@ -517,12 +518,12 @@
     },
   };
 
-  function openMcpPreset(presetId) {
+  export function openMcpPreset(presetId) {
     const def = MCP_PRESET_DEFS[presetId];
     if (!def) {
       return;
     }
-    const existing = (mcpServersCache || []).find((s) => {
+    const existing = (panelState.mcpServersCache || []).find((s) => {
       const id = String(s.id || "").toLowerCase();
       const name = String(s.name || "").toLowerCase();
       return (
@@ -548,7 +549,7 @@
     });
   }
 
-  function closeMcpCustomEditModal() {
+  export function closeMcpCustomEditModal() {
     if (mcpCustomEditModal) {
       mcpCustomEditModal.hidden = true;
     }
@@ -558,7 +559,7 @@
     }
   }
 
-  function saveMcpCustomServer() {
+  export function saveMcpCustomServer() {
     const name = mcpCustomName ? mcpCustomName.value.trim() : "";
     if (!name) {
       showCopyToast(t("mcpNameRequired"));
@@ -572,7 +573,7 @@
         return;
       }
       const editingId = mcpCustomEditId ? mcpCustomEditId.value.trim() : "";
-      const existing = (mcpServersCache || []).find((s) => s.id === editingId);
+      const existing = (panelState.mcpServersCache || []).find((s) => s.id === editingId);
       const token = mcpCustomJiraToken ? mcpCustomJiraToken.value.trim() : "";
       if (!token && !existing?.hasSecretToken) {
         showCopyToast(t(atlassianKey("TokenRequired")));
@@ -618,4 +619,15 @@
     });
     closeMcpCustomEditModal();
   }
+  /**
+   * Load-time side effects of 12-settings-mcp-skills.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init12SettingsMcpSkills() {
+
+
+  /** Jira / Confluence form: only URL + token; command/env stay under "Advanced". */
+  panelState.mcpJiraAdvancedOpen = false;  }
+
 

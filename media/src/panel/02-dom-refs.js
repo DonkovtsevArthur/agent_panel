@@ -1,167 +1,157 @@
   import { panelState } from "./lib/panel-state.js";
-  const messagesEl = document.getElementById("messages");
-  const promptEl = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("prompt"));
-  const sendBtn = document.getElementById("sendBtn");
-  const composerPlusEl = document.getElementById("composerPlus");
-  const composerPlusBtn = document.getElementById("composerPlusBtn");
-  const composerPlusMenu = document.getElementById("composerPlusMenu");
-  const modePicker = document.getElementById("modePicker");
-  const modeTrigger = document.getElementById("modeTrigger");
-  const modeLabel = document.getElementById("modeLabel");
-  const modeMenu = document.getElementById("modeMenu");
-  const tddToggle = document.getElementById("tddToggle");
-  const tddToggleLabel = document.getElementById("tddToggleLabel");
-  const reasonPicker = document.getElementById("reasonPicker");
-  const reasonTrigger = document.getElementById("reasonTrigger");
-  const reasonLabel = document.getElementById("reasonLabel");
-  const reasonMenu = document.getElementById("reasonMenu");
-  const attachPreviewEl = document.getElementById("attachPreview");
-  const selectionPreviewEl = document.getElementById("selectionPreview");
-  const mentionMenuEl = document.getElementById("mentionMenu");
-  const composerEl = document.getElementById("composer");
-  const composerWrapEl = document.getElementById("composerWrap");
-  const composerScmActionsEl = document.getElementById("composerScmActions");
-  const composerPlanActionsEl = document.getElementById("composerPlanActions");
-  /** Latest proposed_plan markdown for the composer Build tag. */
-  let pendingPlanText = "";
-  /** Avoid re-opening the same plan markdown repeatedly. */
-  panelState.lastOpenedPlanKey = "";
-  const composerDropHintEl = document.getElementById("composerDropHint");
-  const messageQueueEl = document.getElementById("messageQueue");
-  const modelPicker = document.getElementById("modelPicker");
-  const modelTrigger = document.getElementById("modelTrigger");
-  const modelLabel = document.getElementById("modelLabel");
-  const modelMenu = document.getElementById("modelMenu");
+  import { state, t } from "./01-bootstrap-i18n.js";
+  export const messagesEl = document.getElementById("messages");
+  export const promptEl = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("prompt"));
+  export const sendBtn = document.getElementById("sendBtn");
+  export const composerPlusEl = document.getElementById("composerPlus");
+  export const composerPlusBtn = document.getElementById("composerPlusBtn");
+  export const composerPlusMenu = document.getElementById("composerPlusMenu");
+  export const modePicker = document.getElementById("modePicker");
+  export const modeTrigger = document.getElementById("modeTrigger");
+  export const modeLabel = document.getElementById("modeLabel");
+  export const modeMenu = document.getElementById("modeMenu");
+  export const tddToggle = document.getElementById("tddToggle");
+  export const tddToggleLabel = document.getElementById("tddToggleLabel");
+  export const reasonPicker = document.getElementById("reasonPicker");
+  export const reasonTrigger = document.getElementById("reasonTrigger");
+  export const reasonLabel = document.getElementById("reasonLabel");
+  export const reasonMenu = document.getElementById("reasonMenu");
+  export const attachPreviewEl = document.getElementById("attachPreview");
+  export const selectionPreviewEl = document.getElementById("selectionPreview");
+  export const mentionMenuEl = document.getElementById("mentionMenu");
+  export const composerEl = document.getElementById("composer");
+  export const composerWrapEl = document.getElementById("composerWrap");
+  export const composerScmActionsEl = document.getElementById("composerScmActions");
+  export const composerPlanActionsEl = document.getElementById("composerPlanActions");
+  export const composerDropHintEl = document.getElementById("composerDropHint");
+  export const messageQueueEl = document.getElementById("messageQueue");
+  export const modelPicker = document.getElementById("modelPicker");
+  export const modelTrigger = document.getElementById("modelTrigger");
+  export const modelLabel = document.getElementById("modelLabel");
+  export const modelMenu = document.getElementById("modelMenu");
 
-  let agentStatusEl = null;
-  let agentStatusState = { text: "", hidden: true, phase: "", modelLabel: "" };
-  const workspaceShell = document.getElementById("workspaceShell");
-  const agentsRailBackdrop = document.getElementById("agentsRailBackdrop");
-  const agentsScreen = document.getElementById("agentsScreen");
-  const archiveScreen = document.getElementById("archiveScreen");
-  const settingsScreen = document.getElementById("settingsScreen");
-  const chatScreen = document.getElementById("chatScreen");
-  const chatBranchesEl = document.getElementById("chatBranches");
-  const agentsListEl = document.getElementById("agentsList");
-  const archiveListEl = document.getElementById("archiveList");
-  const settingsProvidersList = document.getElementById("settingsProvidersPane");
-  const settingsModelsList = document.getElementById("settingsModelsPane");
-  const newAgentBtn = document.getElementById("newAgentBtn");
-  const chatNewAgentBtn = document.getElementById("chatNewAgentBtn");
-  const openArchiveBtn = document.getElementById("openArchiveBtn");
-  const openSettingsBtn = document.getElementById("openSettingsBtn");
-  const backFromArchiveBtn = document.getElementById("backFromArchiveBtn");
-  const deleteAllArchiveBtn = document.getElementById("deleteAllArchiveBtn");
-  const settingsSaveStatus = document.getElementById("settingsSaveStatus");
-  const addModelBtn = document.getElementById("addModelBtn");
-  const settingsModelsHint = document.getElementById("settingsModelsHint");
-  const settingsModelsJson = document.getElementById("settingsModelsJson");
-  const importModelsJsonBtn = document.getElementById("importModelsJsonBtn");
-  const exportModelsJsonBtn = document.getElementById("exportModelsJsonBtn");
-  const settingsJsonHint = document.getElementById("settingsJsonHint");
-  const modelEditApiPane = document.getElementById("modelEditApiPane");
-  const modelEditApiNote = document.getElementById("modelEditApiNote");
-  const modelEditApiFetchBtn = document.getElementById("modelEditApiFetchBtn");
-  const modelEditApiSelectNewBtn = document.getElementById(
+  export const workspaceShell = document.getElementById("workspaceShell");
+  export const agentsRailBackdrop = document.getElementById("agentsRailBackdrop");
+  export const agentsScreen = document.getElementById("agentsScreen");
+  export const archiveScreen = document.getElementById("archiveScreen");
+  export const settingsScreen = document.getElementById("settingsScreen");
+  export const chatScreen = document.getElementById("chatScreen");
+  export const chatBranchesEl = document.getElementById("chatBranches");
+  export const agentsListEl = document.getElementById("agentsList");
+  export const archiveListEl = document.getElementById("archiveList");
+  export const settingsProvidersList = document.getElementById("settingsProvidersPane");
+  export const settingsModelsList = document.getElementById("settingsModelsPane");
+  export const newAgentBtn = document.getElementById("newAgentBtn");
+  export const chatNewAgentBtn = document.getElementById("chatNewAgentBtn");
+  export const openArchiveBtn = document.getElementById("openArchiveBtn");
+  export const openSettingsBtn = document.getElementById("openSettingsBtn");
+  export const backFromArchiveBtn = document.getElementById("backFromArchiveBtn");
+  export const deleteAllArchiveBtn = document.getElementById("deleteAllArchiveBtn");
+  export const settingsSaveStatus = document.getElementById("settingsSaveStatus");
+  export const addModelBtn = document.getElementById("addModelBtn");
+  export const settingsModelsHint = document.getElementById("settingsModelsHint");
+  export const settingsModelsJson = document.getElementById("settingsModelsJson");
+  export const importModelsJsonBtn = document.getElementById("importModelsJsonBtn");
+  export const exportModelsJsonBtn = document.getElementById("exportModelsJsonBtn");
+  export const settingsJsonHint = document.getElementById("settingsJsonHint");
+  export const modelEditApiPane = document.getElementById("modelEditApiPane");
+  export const modelEditApiNote = document.getElementById("modelEditApiNote");
+  export const modelEditApiFetchBtn = document.getElementById("modelEditApiFetchBtn");
+  export const modelEditApiSelectNewBtn = document.getElementById(
     "modelEditApiSelectNewBtn"
   );
-  const modelEditApiStatus = document.getElementById("modelEditApiStatus");
-  const modelEditApiSearchWrap = document.getElementById(
+  export const modelEditApiStatus = document.getElementById("modelEditApiStatus");
+  export const modelEditApiSearchWrap = document.getElementById(
     "modelEditApiSearchWrap"
   );
-  const modelEditApiSearchLabel = document.getElementById(
+  export const modelEditApiSearchLabel = document.getElementById(
     "modelEditApiSearchLabel"
   );
-  const modelEditApiSearch = document.getElementById("modelEditApiSearch");
-  const modelEditApiList = document.getElementById("modelEditApiList");
-  const fetchModelsModal = document.getElementById("fetchModelsModal");
-  const fetchModelsTitle = document.getElementById("fetchModelsTitle");
-  const fetchModelsNote = document.getElementById("fetchModelsNote");
-  const fetchModelsStatus = document.getElementById("fetchModelsStatus");
-  const fetchModelsSearchWrap = document.getElementById("fetchModelsSearchWrap");
-  const fetchModelsSearchLabel = document.getElementById(
+  export const modelEditApiSearch = document.getElementById("modelEditApiSearch");
+  export const modelEditApiList = document.getElementById("modelEditApiList");
+  export const fetchModelsModal = document.getElementById("fetchModelsModal");
+  export const fetchModelsTitle = document.getElementById("fetchModelsTitle");
+  export const fetchModelsNote = document.getElementById("fetchModelsNote");
+  export const fetchModelsStatus = document.getElementById("fetchModelsStatus");
+  export const fetchModelsSearchWrap = document.getElementById("fetchModelsSearchWrap");
+  export const fetchModelsSearchLabel = document.getElementById(
     "fetchModelsSearchLabel"
   );
-  const fetchModelsSearch = document.getElementById("fetchModelsSearch");
-  const fetchModelsSelectWrap = document.getElementById(
+  export const fetchModelsSearch = document.getElementById("fetchModelsSearch");
+  export const fetchModelsSelectWrap = document.getElementById(
     "fetchModelsSelectWrap"
   );
-  const fetchModelsSelectNewBtn = document.getElementById(
+  export const fetchModelsSelectNewBtn = document.getElementById(
     "fetchModelsSelectNewBtn"
   );
-  const fetchModelsList = document.getElementById("fetchModelsList");
-  const fetchModelsCloseBtn = document.getElementById("fetchModelsCloseBtn");
-  const fetchModelsCancelBtn = document.getElementById("fetchModelsCancelBtn");
-  const fetchModelsAddBtn = document.getElementById("fetchModelsAddBtn");
-  const modelEditModal = document.getElementById("modelEditModal");
-  const modelEditTitle = document.getElementById("modelEditTitle");
-  const modelEditTabs = document.getElementById("modelEditTabs");
-  const modelEditManualPane = document.getElementById("modelEditManualPane");
-  const modelEditJsonPane = document.getElementById("modelEditJsonPane");
-  const modelEditId = document.getElementById("modelEditId");
-  const modelEditLabel = document.getElementById("modelEditLabel");
-  const modelEditContext = document.getElementById("modelEditContext");
-  const modelEditOutput = document.getElementById("modelEditOutput");
-  const modelEditVision = document.getElementById("modelEditVision");
-  const modelEditProvider = document.getElementById("modelEditProvider");
-  const modelEditNewProvider = document.getElementById("modelEditNewProvider");
-  const modelEditNewProviderId = document.getElementById(
+  export const fetchModelsList = document.getElementById("fetchModelsList");
+  export const fetchModelsCloseBtn = document.getElementById("fetchModelsCloseBtn");
+  export const fetchModelsCancelBtn = document.getElementById("fetchModelsCancelBtn");
+  export const fetchModelsAddBtn = document.getElementById("fetchModelsAddBtn");
+  export const modelEditModal = document.getElementById("modelEditModal");
+  export const modelEditTitle = document.getElementById("modelEditTitle");
+  export const modelEditTabs = document.getElementById("modelEditTabs");
+  export const modelEditManualPane = document.getElementById("modelEditManualPane");
+  export const modelEditJsonPane = document.getElementById("modelEditJsonPane");
+  export const modelEditId = document.getElementById("modelEditId");
+  export const modelEditLabel = document.getElementById("modelEditLabel");
+  export const modelEditContext = document.getElementById("modelEditContext");
+  export const modelEditOutput = document.getElementById("modelEditOutput");
+  export const modelEditVision = document.getElementById("modelEditVision");
+  export const modelEditProvider = document.getElementById("modelEditProvider");
+  export const modelEditNewProvider = document.getElementById("modelEditNewProvider");
+  export const modelEditNewProviderId = document.getElementById(
     "modelEditNewProviderId"
   );
-  const modelEditNewProviderName = document.getElementById(
+  export const modelEditNewProviderName = document.getElementById(
     "modelEditNewProviderName"
   );
-  const modelEditNewProviderUrl = document.getElementById(
+  export const modelEditNewProviderUrl = document.getElementById(
     "modelEditNewProviderUrl"
   );
-  const modelEditNewProviderKey = document.getElementById(
+  export const modelEditNewProviderKey = document.getElementById(
     "modelEditNewProviderKey"
   );
-  const NEW_PROVIDER_VALUE = "__new__";
-  const modelEditCloseBtn = document.getElementById("modelEditCloseBtn");
-  const modelEditCancelBtn = document.getElementById("modelEditCancelBtn");
-  const modelEditDoneBtn = document.getElementById("modelEditDoneBtn");
-  const settingsProvidersHint = document.getElementById("settingsProvidersHint");
-  const addProviderBtn = document.getElementById("addProviderBtn");
-  const providerEditModal = document.getElementById("providerEditModal");
-  const providerEditTitle = document.getElementById("providerEditTitle");
-  const providerEditId = document.getElementById("providerEditId");
-  const providerEditName = document.getElementById("providerEditName");
-  const providerEditBaseUrl = document.getElementById("providerEditBaseUrl");
-  const providerEditStatusUrl = document.getElementById("providerEditStatusUrl");
-  const providerEditApiKey = document.getElementById("providerEditApiKey");
-  const providerEditProtocol = document.getElementById("providerEditProtocol");
-  const providerEditPromptCache = document.getElementById("providerEditPromptCache");
-  const providerEditCloseBtn = document.getElementById("providerEditCloseBtn");
-  const providerEditCancelBtn = document.getElementById("providerEditCancelBtn");
-  const providerEditDoneBtn = document.getElementById("providerEditDoneBtn");
-  const toggleAgentsRailBtn = document.getElementById("toggleAgentsRailBtn");
-  const chatAgentNameEl = document.getElementById("chatAgentName");
-  const chatTitleEl = document.getElementById("chatTitle");
-  const providerConnStatusEl = document.getElementById("providerConnStatus");
-  const openChatSearchBtn = document.getElementById("openChatSearchBtn");
-  const chatSearchPanel = document.getElementById("chatSearchPanel");
-  const chatSearchInput = /** @type {HTMLInputElement | null} */ (document.getElementById("chatSearchInput"));
-  const closeChatSearchBtn = document.getElementById("closeChatSearchBtn");
-  const chatSearchResults = document.getElementById("chatSearchResults");
-  const contextRingEl = document.getElementById("contextRing");
-  const contextRingValueEl = contextRingEl
+  export const NEW_PROVIDER_VALUE = "__new__";
+  export const modelEditCloseBtn = document.getElementById("modelEditCloseBtn");
+  export const modelEditCancelBtn = document.getElementById("modelEditCancelBtn");
+  export const modelEditDoneBtn = document.getElementById("modelEditDoneBtn");
+  export const settingsProvidersHint = document.getElementById("settingsProvidersHint");
+  export const addProviderBtn = document.getElementById("addProviderBtn");
+  export const providerEditModal = document.getElementById("providerEditModal");
+  export const providerEditTitle = document.getElementById("providerEditTitle");
+  export const providerEditId = document.getElementById("providerEditId");
+  export const providerEditName = document.getElementById("providerEditName");
+  export const providerEditBaseUrl = document.getElementById("providerEditBaseUrl");
+  export const providerEditStatusUrl = document.getElementById("providerEditStatusUrl");
+  export const providerEditApiKey = document.getElementById("providerEditApiKey");
+  export const providerEditProtocol = document.getElementById("providerEditProtocol");
+  export const providerEditPromptCache = document.getElementById("providerEditPromptCache");
+  export const providerEditCloseBtn = document.getElementById("providerEditCloseBtn");
+  export const providerEditCancelBtn = document.getElementById("providerEditCancelBtn");
+  export const providerEditDoneBtn = document.getElementById("providerEditDoneBtn");
+  export const toggleAgentsRailBtn = document.getElementById("toggleAgentsRailBtn");
+  export const chatAgentNameEl = document.getElementById("chatAgentName");
+  export const chatTitleEl = document.getElementById("chatTitle");
+  export const providerConnStatusEl = document.getElementById("providerConnStatus");
+  export const openChatSearchBtn = document.getElementById("openChatSearchBtn");
+  export const chatSearchPanel = document.getElementById("chatSearchPanel");
+  export const chatSearchInput = /** @type {HTMLInputElement | null} */ (document.getElementById("chatSearchInput"));
+  export const closeChatSearchBtn = document.getElementById("closeChatSearchBtn");
+  export const chatSearchResults = document.getElementById("chatSearchResults");
+  export const contextRingEl = document.getElementById("contextRing");
+  export const contextRingValueEl = contextRingEl
     ? contextRingEl.querySelector(".context-ring-value")
     : null;
 
-  let agentsRailOpen = Boolean(state.agentsRailOpen);
-  let workspaceNarrow = false;
-  let currentScreen = "chat";
-
-  const settingsDefaultModel = document.getElementById("settingsDefaultModel");
-  const settingsLanguage = document.getElementById("settingsLanguage");
-  const settingsFontSize = document.getElementById("settingsFontSize");
+  export const settingsLanguage = document.getElementById("settingsLanguage");
+  export const settingsFontSize = document.getElementById("settingsFontSize");
   const settingsFontSizeValue = document.getElementById("settingsFontSizeValue");
   const FONT_SIZE_MIN = 11;
   const FONT_SIZE_MAX = 20;
-  const FONT_SIZE_DEFAULT = 13;
+  export const FONT_SIZE_DEFAULT = 13;
 
-  function clampUiFontSize(value) {
+  export function clampUiFontSize(value) {
     const n = Number(value);
     if (!Number.isFinite(n)) {
       return FONT_SIZE_DEFAULT;
@@ -169,7 +159,7 @@
     return Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(n)));
   }
 
-  function applyUiFontSize(value) {
+  export function applyUiFontSize(value) {
     const px = clampUiFontSize(value);
     const fill =
       ((px - FONT_SIZE_MIN) / (FONT_SIZE_MAX - FONT_SIZE_MIN)) * 100;
@@ -186,28 +176,28 @@
     return px;
   }
 
-  const settingsRejectUnauthorized = document.getElementById(
+  export const settingsRejectUnauthorized = document.getElementById(
     "settingsRejectUnauthorized"
   );
-  const settingsSoundNotificationsEnabled = document.getElementById(
+  export const settingsSoundNotificationsEnabled = document.getElementById(
     "settingsSoundNotificationsEnabled"
   );
-  const settingsSubagentsEnabled = document.getElementById(
+  export const settingsSubagentsEnabled = document.getElementById(
     "settingsSubagentsEnabled"
   );
-  const settingsParallelToolCallsEnabled = document.getElementById(
+  export const settingsParallelToolCallsEnabled = document.getElementById(
     "settingsParallelToolCallsEnabled"
   );
-  const settingsAutoCompactEnabled = document.getElementById(
+  export const settingsAutoCompactEnabled = document.getElementById(
     "settingsAutoCompactEnabled"
   );
-  const settingsPromptSuggestionsEnabled = document.getElementById(
+  export const settingsPromptSuggestionsEnabled = document.getElementById(
     "settingsPromptSuggestionsEnabled"
   );
-  const settingsToolsAutoApprove = document.getElementById(
+  export const settingsToolsAutoApprove = document.getElementById(
     "settingsToolsAutoApprove"
   );
-  const settingsApprovalSelects = {
+  export const settingsApprovalSelects = {
     reads: document.getElementById("settingsApprovalReads"),
     web: document.getElementById("settingsApprovalWeb"),
     edits: document.getElementById("settingsApprovalEdits"),
@@ -216,30 +206,30 @@
     subagents: document.getElementById("settingsApprovalSubagents"),
     plan: document.getElementById("settingsApprovalPlan"),
   };
-  const settingsTurnContextFollowUps = document.getElementById(
+  export const settingsTurnContextFollowUps = document.getElementById(
     "settingsTurnContextFollowUps"
   );
-  const settingsCheckpointsEnabled = document.getElementById(
+  export const settingsCheckpointsEnabled = document.getElementById(
     "settingsCheckpointsEnabled"
   );
-  const settingsSelectionHintsEnabled = document.getElementById(
+  export const settingsSelectionHintsEnabled = document.getElementById(
     "settingsSelectionHintsEnabled"
   );
-  const settingsSystemPrompt = document.getElementById("settingsSystemPrompt");
-  const settingsSystemPromptToggle = document.getElementById(
+  export const settingsSystemPrompt = document.getElementById("settingsSystemPrompt");
+  export const settingsSystemPromptToggle = document.getElementById(
     "settingsSystemPromptToggle"
   );
-  const settingsSystemPromptCard = document.getElementById(
+  export const settingsSystemPromptCard = document.getElementById(
     "settingsSystemPromptCard"
   );
-  const settingsSystemPromptBody = document.getElementById(
+  export const settingsSystemPromptBody = document.getElementById(
     "settingsSystemPromptBody"
   );
   const settingsSystemPromptPreview = document.getElementById(
     "settingsSystemPromptPreview"
   );
 
-  function updateSystemPromptPreview() {
+  export function updateSystemPromptPreview() {
     if (!settingsSystemPromptPreview) {
       return;
     }
@@ -249,43 +239,43 @@
     settingsSystemPromptPreview.textContent = raw || t("systemPromptEmpty");
   }
 
-  const settingsCommitScope = document.getElementById("settingsCommitScope");
-  const settingsCommitLanguage = document.getElementById(
+  export const settingsCommitScope = document.getElementById("settingsCommitScope");
+  export const settingsCommitLanguage = document.getElementById(
     "settingsCommitLanguage"
   );
-  const settingsCommitModelList = document.getElementById("settingsCommitModelList");
-  const settingsVisionModelList = document.getElementById("settingsVisionModelList");
-  const settingsVisionRoutingTitle = document.getElementById("settingsVisionRoutingTitle");
-  const settingsVisionRoutingNote = document.getElementById("settingsVisionRoutingNote");
-  const settingsVisionModelsLabel = document.getElementById("settingsVisionModelsLabel");
-  const settingsCommitPrompt = document.getElementById("settingsCommitPrompt");
-  const settingsCommitPromptToggle = document.getElementById(
+  export const settingsCommitModelList = document.getElementById("settingsCommitModelList");
+  export const settingsVisionModelList = document.getElementById("settingsVisionModelList");
+  export const settingsVisionRoutingTitle = document.getElementById("settingsVisionRoutingTitle");
+  export const settingsVisionRoutingNote = document.getElementById("settingsVisionRoutingNote");
+  export const settingsVisionModelsLabel = document.getElementById("settingsVisionModelsLabel");
+  export const settingsCommitPrompt = document.getElementById("settingsCommitPrompt");
+  export const settingsCommitPromptToggle = document.getElementById(
     "settingsCommitPromptToggle"
   );
-  const settingsCommitPromptCard = document.getElementById(
+  export const settingsCommitPromptCard = document.getElementById(
     "settingsCommitPromptCard"
   );
-  const settingsCommitPromptBody = document.getElementById(
+  export const settingsCommitPromptBody = document.getElementById(
     "settingsCommitPromptBody"
   );
   const settingsCommitPromptPreview = document.getElementById(
     "settingsCommitPromptPreview"
   );
-  const settingsCommitNote = document.getElementById("settingsCommitNote");
-  const settingsCommitScopeLabel = document.getElementById(
+  export const settingsCommitNote = document.getElementById("settingsCommitNote");
+  export const settingsCommitScopeLabel = document.getElementById(
     "settingsCommitScopeLabel"
   );
-  const settingsCommitLanguageLabel = document.getElementById(
+  export const settingsCommitLanguageLabel = document.getElementById(
     "settingsCommitLanguageLabel"
   );
-  const settingsCommitModelsLabel = document.getElementById(
+  export const settingsCommitModelsLabel = document.getElementById(
     "settingsCommitModelsLabel"
   );
-  const settingsCommitPromptLabel = document.getElementById(
+  export const settingsCommitPromptLabel = document.getElementById(
     "settingsCommitPromptLabel"
   );
 
-  function updateCommitPromptPreview() {
+  export function updateCommitPromptPreview() {
     if (!settingsCommitPromptPreview) {
       return;
     }
@@ -295,7 +285,7 @@
     settingsCommitPromptPreview.textContent = raw || t("commitPromptEmpty");
   }
 
-  function updateCommitScopeWorkspaceOption() {
+  export function updateCommitScopeWorkspaceOption() {
     if (!settingsCommitScope) {
       return;
     }
@@ -305,186 +295,152 @@
     if (workspaceOpt) {
       workspaceOpt.textContent = t(
         "commitScopeWorkspaceNamed",
-        settingsWorkspaceName
+        panelState.settingsWorkspaceName
       );
     }
   }
-  const settingsMcpTitle = document.getElementById("settingsMcpTitle");
-  const settingsMcpNote = document.getElementById("settingsMcpNote");
-  const settingsMcpEntryTitle = document.getElementById(
-    "settingsMcpEntryTitle"
-  );
-  const settingsMcpEntrySub = document.getElementById("settingsMcpEntrySub");
-  const openMcpServersBtn = document.getElementById("openMcpServersBtn");
-  const mcpScreen = document.getElementById("mcpScreen");
-  const backFromMcpBtn = document.getElementById("backFromMcpBtn");
-  const mcpScreenTitle = document.getElementById("mcpScreenTitle");
-  const mcpSubtitle = document.getElementById("mcpSubtitle");
-  const mcpSearchInput = document.getElementById("mcpSearchInput");
-  const mcpAddBtn = document.getElementById("mcpAddBtn");
-  const mcpPresetsLabel = document.getElementById("mcpPresetsLabel");
-  const mcpPresetsNote = document.getElementById("mcpPresetsNote");
-  const mcpPresetPlaywright = document.getElementById("mcpPresetPlaywright");
-  const mcpPresetGithub = document.getElementById("mcpPresetGithub");
-  const mcpPresetJira = document.getElementById("mcpPresetJira");
-  const mcpPresetConfluence = document.getElementById("mcpPresetConfluence");
-  const mcpPresetChromeDevtools = document.getElementById(
+  export const settingsMcpNote = document.getElementById("settingsMcpNote");
+  export const openMcpServersBtn = document.getElementById("openMcpServersBtn");
+  export const mcpScreen = document.getElementById("mcpScreen");
+  export const backFromMcpBtn = document.getElementById("backFromMcpBtn");
+  export const mcpSearchInput = document.getElementById("mcpSearchInput");
+  export const mcpAddBtn = document.getElementById("mcpAddBtn");
+  export const mcpPresetsLabel = document.getElementById("mcpPresetsLabel");
+  export const mcpPresetsNote = document.getElementById("mcpPresetsNote");
+  export const mcpPresetPlaywright = document.getElementById("mcpPresetPlaywright");
+  export const mcpPresetGithub = document.getElementById("mcpPresetGithub");
+  export const mcpPresetJira = document.getElementById("mcpPresetJira");
+  export const mcpPresetConfluence = document.getElementById("mcpPresetConfluence");
+  export const mcpPresetChromeDevtools = document.getElementById(
     "mcpPresetChromeDevtools"
   );
-  const mcpConfiguredTitle = document.getElementById("mcpConfiguredTitle");
-  const mcpConfiguredCount = document.getElementById("mcpConfiguredCount");
-  const mcpServersList = document.getElementById("mcpServersList");
-  const mcpEmpty = document.getElementById("mcpEmpty");
-  const mcpEditModal = document.getElementById("mcpEditModal");
-  const mcpEditTitle = document.getElementById("mcpEditTitle");
-  const mcpEditCloseBtn = document.getElementById("mcpEditCloseBtn");
-  const mcpEditNote = document.getElementById("mcpEditNote");
+  export const mcpConfiguredTitle = document.getElementById("mcpConfiguredTitle");
+  export const mcpConfiguredCount = document.getElementById("mcpConfiguredCount");
+  export const mcpServersList = document.getElementById("mcpServersList");
+  export const mcpEmpty = document.getElementById("mcpEmpty");
+  export const mcpEditModal = document.getElementById("mcpEditModal");
+  export const mcpEditTitle = document.getElementById("mcpEditTitle");
+  export const mcpEditCloseBtn = document.getElementById("mcpEditCloseBtn");
+  export const mcpEditNote = document.getElementById("mcpEditNote");
   const mcpEditStatus = document.getElementById("mcpEditStatus");
-  const mcpCustomEditModal = document.getElementById("mcpCustomEditModal");
-  const mcpCustomEditTitle = document.getElementById("mcpCustomEditTitle");
-  const mcpCustomEditCloseBtn = document.getElementById(
+  export const mcpCustomEditModal = document.getElementById("mcpCustomEditModal");
+  export const mcpCustomEditTitle = document.getElementById("mcpCustomEditTitle");
+  export const mcpCustomEditCloseBtn = document.getElementById(
     "mcpCustomEditCloseBtn"
   );
-  const mcpCustomEditCancelBtn = document.getElementById(
+  export const mcpCustomEditCancelBtn = document.getElementById(
     "mcpCustomEditCancelBtn"
   );
-  const mcpCustomEditSaveBtn = document.getElementById("mcpCustomEditSaveBtn");
-  const mcpCustomEditId = document.getElementById("mcpCustomEditId");
-  const mcpCustomName = document.getElementById("mcpCustomName");
-  const mcpCustomTransport = document.getElementById("mcpCustomTransport");
-  const mcpCustomStdioFields = document.getElementById("mcpCustomStdioFields");
-  const mcpCustomHttpFields = document.getElementById("mcpCustomHttpFields");
-  const mcpCustomCommand = document.getElementById("mcpCustomCommand");
-  const mcpCustomArgs = document.getElementById("mcpCustomArgs");
-  const mcpCustomEnv = document.getElementById("mcpCustomEnv");
-  const mcpCustomCwd = document.getElementById("mcpCustomCwd");
-  const mcpCustomUrl = document.getElementById("mcpCustomUrl");
-  const mcpCustomToken = document.getElementById("mcpCustomToken");
-  const mcpCustomJiraFields = document.getElementById("mcpCustomJiraFields");
-  const mcpCustomJiraUrl = document.getElementById("mcpCustomJiraUrl");
-  const mcpCustomJiraUrlLabel = document.getElementById("mcpCustomJiraUrlLabel");
-  const mcpCustomJiraAdvancedBtn = document.getElementById(
+  export const mcpCustomEditSaveBtn = document.getElementById("mcpCustomEditSaveBtn");
+  export const mcpCustomEditId = document.getElementById("mcpCustomEditId");
+  export const mcpCustomName = document.getElementById("mcpCustomName");
+  export const mcpCustomTransport = document.getElementById("mcpCustomTransport");
+  export const mcpCustomStdioFields = document.getElementById("mcpCustomStdioFields");
+  export const mcpCustomHttpFields = document.getElementById("mcpCustomHttpFields");
+  export const mcpCustomCommand = document.getElementById("mcpCustomCommand");
+  export const mcpCustomArgs = document.getElementById("mcpCustomArgs");
+  export const mcpCustomEnv = document.getElementById("mcpCustomEnv");
+  export const mcpCustomCwd = document.getElementById("mcpCustomCwd");
+  export const mcpCustomUrl = document.getElementById("mcpCustomUrl");
+  export const mcpCustomToken = document.getElementById("mcpCustomToken");
+  export const mcpCustomJiraFields = document.getElementById("mcpCustomJiraFields");
+  export const mcpCustomJiraUrl = document.getElementById("mcpCustomJiraUrl");
+  export const mcpCustomJiraUrlLabel = document.getElementById("mcpCustomJiraUrlLabel");
+  export const mcpCustomJiraAdvancedBtn = document.getElementById(
     "mcpCustomJiraAdvancedBtn"
   );
-  const mcpCustomTransportRow = document.getElementById("mcpCustomTransportRow");
-  const mcpCustomJiraToken = document.getElementById("mcpCustomJiraToken");
-  const mcpCustomJiraTokenLabel = document.getElementById(
+  export const mcpCustomTransportRow = document.getElementById("mcpCustomTransportRow");
+  export const mcpCustomJiraToken = document.getElementById("mcpCustomJiraToken");
+  export const mcpCustomJiraTokenLabel = document.getElementById(
     "mcpCustomJiraTokenLabel"
   );
-  const mcpCustomNameLabel = document.getElementById("mcpCustomNameLabel");
-  const mcpCustomTransportLabel = document.getElementById(
+  export const mcpCustomNameLabel = document.getElementById("mcpCustomNameLabel");
+  export const mcpCustomTransportLabel = document.getElementById(
     "mcpCustomTransportLabel"
   );
-  const mcpCustomCommandLabel = document.getElementById(
+  export const mcpCustomCommandLabel = document.getElementById(
     "mcpCustomCommandLabel"
   );
-  const mcpCustomArgsLabel = document.getElementById("mcpCustomArgsLabel");
-  const mcpCustomEnvLabel = document.getElementById("mcpCustomEnvLabel");
-  const mcpCustomCwdLabel = document.getElementById("mcpCustomCwdLabel");
-  const mcpCustomUrlLabel = document.getElementById("mcpCustomUrlLabel");
-  const mcpCustomTokenLabel = document.getElementById("mcpCustomTokenLabel");
-  let mcpServersCache = [];
-  const skillsRefreshBtn = document.getElementById("skillsRefreshBtn");
-  const skillsFoldersList = document.getElementById("skillsFoldersList");
-  panelState.skillsCache = { enabled: true, directories: [], skills: [] };
+  export const mcpCustomArgsLabel = document.getElementById("mcpCustomArgsLabel");
+  export const mcpCustomEnvLabel = document.getElementById("mcpCustomEnvLabel");
+  export const mcpCustomCwdLabel = document.getElementById("mcpCustomCwdLabel");
+  export const mcpCustomUrlLabel = document.getElementById("mcpCustomUrlLabel");
+  export const mcpCustomTokenLabel = document.getElementById("mcpCustomTokenLabel");
+  export const skillsRefreshBtn = document.getElementById("skillsRefreshBtn");
+  export const skillsFoldersList = document.getElementById("skillsFoldersList");
   /** User slash commands from .harbor/commands/*.md (host-side). */
-  let userSlashCommands = [];
-  const settingsFigmaStatus = mcpEditStatus;
-  const settingsFigmaConnectBtn = document.getElementById(
+  export const settingsFigmaStatus = mcpEditStatus;
+  export const settingsFigmaConnectBtn = document.getElementById(
     "settingsFigmaConnectBtn"
   );
-  const settingsFigmaDisconnectBtn = document.getElementById(
+  export const settingsFigmaDisconnectBtn = document.getElementById(
     "settingsFigmaDisconnectBtn"
   );
-  const settingsFigmaPatBlock = document.getElementById(
+  export const settingsFigmaPatBlock = document.getElementById(
     "settingsFigmaPatBlock"
   );
-  const settingsFigmaPatNote = document.getElementById("settingsFigmaPatNote");
-  const settingsFigmaPatLabel = document.getElementById(
+  export const settingsFigmaPatNote = document.getElementById("settingsFigmaPatNote");
+  export const settingsFigmaPatLabel = document.getElementById(
     "settingsFigmaPatLabel"
   );
-  const settingsFigmaPat = document.getElementById("settingsFigmaPat");
-  const settingsFigmaPatConnectBtn = document.getElementById(
+  export const settingsFigmaPat = document.getElementById("settingsFigmaPat");
+  export const settingsFigmaPatConnectBtn = document.getElementById(
     "settingsFigmaPatConnectBtn"
   );
-  const settingsFigmaPatHelpBtn = document.getElementById(
+  export const settingsFigmaPatHelpBtn = document.getElementById(
     "settingsFigmaPatHelpBtn"
   );
-  panelState.figmaStatus = { state: "disconnected", enabled: true };
-  let mcpSearchQuery = "";
-  let mcpScreenOpen = false;
-  const settingsModesList = document.getElementById("settingsModesList");
-  const addModeBtn = document.getElementById("addModeBtn");
-  const modeEditModal = document.getElementById("modeEditModal");
-  const modeEditTitle = document.getElementById("modeEditTitle");
-  const modeEditLabel = document.getElementById("modeEditLabel");
-  const modeEditDescription = document.getElementById("modeEditDescription");
-  const modeEditTools = document.getElementById("modeEditTools");
-  const modeEditPrompt = document.getElementById("modeEditPrompt");
-  const modeEditColor = document.getElementById("modeEditColor");
-  const modeEditColorRow = document.getElementById("modeEditColorRow");
-  const modeEditCloseBtn = document.getElementById("modeEditCloseBtn");
-  const modeEditCancelBtn = document.getElementById("modeEditCancelBtn");
-  const modeEditDoneBtn = document.getElementById("modeEditDoneBtn");
-
-  let agentsData = [];
-  let archiveAgentsData = [];
-  let activeAgentId = "";
-  let activeChatId = "";
+  export const settingsModesList = document.getElementById("settingsModesList");
+  export const addModeBtn = document.getElementById("addModeBtn");
+  export const modeEditModal = document.getElementById("modeEditModal");
+  export const modeEditTitle = document.getElementById("modeEditTitle");
+  export const modeEditLabel = document.getElementById("modeEditLabel");
+  export const modeEditDescription = document.getElementById("modeEditDescription");
+  export const modeEditTools = document.getElementById("modeEditTools");
+  export const modeEditPrompt = document.getElementById("modeEditPrompt");
+  export const modeEditColor = document.getElementById("modeEditColor");
+  export const modeEditColorRow = document.getElementById("modeEditColorRow");
+  export const modeEditCloseBtn = document.getElementById("modeEditCloseBtn");
+  export const modeEditCancelBtn = document.getElementById("modeEditCancelBtn");
+  export const modeEditDoneBtn = document.getElementById("modeEditDoneBtn");
   /** Ghost-text next-message guesses from the host, one per chat: chatId → text. */
-  const promptSuggestions = new Map();
+  export const promptSuggestions = new Map();
   /** Chats already asked for a fresh suggestion; reset when the chat runs again. */
-  const promptSuggestionRequested = new Set();
+  export const promptSuggestionRequested = new Set();
+  /** @type {Record<string, { providerId?: string, providerName?: string, state?: string, message?: string }>} */
+  export let providerConnById = {};
+  /**
+   * Load-time side effects of 02-dom-refs.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init02DomRefs() {
+
+  /** Latest proposed_plan markdown for the composer Build tag. */
+  /** Avoid re-opening the same plan markdown repeatedly. */
+  panelState.lastOpenedPlanKey = "";
+
+  panelState.agentsRailOpen = Boolean(state.agentsRailOpen);
+  panelState.mcpServersCache = [];
+  panelState.skillsCache = { enabled: true, directories: [], skills: [] };
+  panelState.figmaStatus = { state: "disconnected", enabled: true };
+  panelState.mcpSearchQuery = "";
+
+  panelState.activeChatId = "";
   /** Mode placeholder shown when no suggestion is active. */
-  let promptBasePlaceholder = "";
-  let promptSuggestionsEnabled = true;
-  let chatBranches = [];
-  let renamingAgentId = null;
+  panelState.promptBasePlaceholder = "";
+  panelState.promptSuggestionsEnabled = true;
   panelState.settingsModels = [];
-  let settingsProviders = [];
   /** Selected provider key in the models catalog: provider id or "__orphans__". */
   panelState.selectedSettingsProviderKey = "";
-  /** @type {Record<string, { providerId?: string, providerName?: string, state?: string, message?: string }>} */
-  let providerConnById = {};
-  let settingsModes = [];
   panelState.settingsDefaultModelId = "";
   panelState.settingsLanguageValue = "auto";
-  let settingsWorkspaceName = "";
-  let settingsDefaultContextWindow = 128000;
-  let modelEditIndex = null;
-  let modelEditMode = "manual";
-  let providerEditIndex = null;
-  let fetchModelsRequestId = 0;
-  let fetchModelsActiveRequestId = "";
-  let fetchModelsProviderId = "";
-  let fetchModelsIds = [];
-  let fetchModelsById = new Map();
-  let fetchModelsSelected = new Set();
-  let fetchModelsExisting = new Set();
-  let fetchModelsLoading = false;
-  let fetchModelsError = "";
-  let fetchModelsTarget = "modal"; // "modal" | "editApi"
-  let settingsHydrating = false;
+  panelState.settingsWorkspaceName = "";  }
+
   /** Last known commit-message model selection (survives list rebuild / empty DOM). */
-  let settingsCommitMessageModelIds = [];
   /** Last known preferred vision model selection. */
-  let settingsVisionModelIds = [];
-  let settingsSaveTimer = null;
-  let settingsSaveStatusTimer = null;
-  let settingsModelTipEl = null;
-  let settingsModelTipRows = null;
-  let settingsModelTipIndex = null;
-  let settingsModelTipHideTimer = null;
-  let contextUsed = 0;
-  let contextMax = 128000;
   // Cumulative billing totals for the active chat (from runtime usage events).
   // Shown in the context ring tooltip so users can see what a chat actually
   // consumed — including prompt-cache hits — without leaving the product.
-  let totalInputTokens = 0;
-  let totalOutputTokens = 0;
-  let totalCacheReadTokens = 0;
-  let totalCacheWriteTokens = 0;
   // Last model request of the active chat: full input + the part served from
   // the prompt cache (per-call, not cumulative). Shown as its own tooltip line.
-  let lastPromptTokens = 0;
-  let lastCacheReadTokens = 0;

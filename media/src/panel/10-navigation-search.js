@@ -1,4 +1,27 @@
   import { panelState } from "./lib/panel-state.js";
+  import { host, state, t } from "./01-bootstrap-i18n.js";
+  import { agentsRailBackdrop, agentsScreen, archiveScreen, chatScreen, chatSearchInput, chatSearchPanel, chatSearchResults, composerEl, mcpScreen, messagesEl, settingsScreen, toggleAgentsRailBtn, workspaceShell } from "./02-dom-refs.js";
+  import { contextMax, contextUsed, setContextUsage } from "./08-scroll-and-turns.js";
+  import { closeMcpCustomEditModal, closeMcpEditModal, renderMcpServersList, renderSkillsSettings } from "./12-settings-mcp-skills.js";
+  import { renderPluginsSettings } from "./12b-settings-plugins.js";
+  import { focusPrompt } from "./15-plan-build-scm.js";
+  import { escapeHtml } from "./lib/markdown-prep.js";
+  import { setMessageContent } from "./17-message-render.js";
+  import { settingsBody } from "./19-clipboard-bindings.js";
+  import { activeAgentId } from "./20-message-router.js";
+  export let workspaceNarrow = false;
+  let currentScreen = "chat";
+  let mcpScreenOpen = false;
+  export let chatSearchOpen = false;
+  let chatSearchScope = "current";
+  let chatSearchRequestId = 0;
+  let chatSearchTimer = null;
+  export let chatSearchHits = [];
+  export let chatSearchActiveIndex = -1;
+  let chatSearchHighlightTimer = null;
+  export let chatSearchPendingRequestId = "";
+  export let chatSearchMatchEls = [];
+  export let chatSearchMatchIndex = -1;
   // Раздел берём из DOM: в JetBrains навигацию по меню перехватывает
   // capture-обработчик хоста и панельный click не срабатывает.
   function activeSettingsCategory() {
@@ -8,7 +31,7 @@
     return (btn && btn.getAttribute("data-settings-cat")) || "models";
   }
 
-  function showSettingsCategory(category) {
+  export function showSettingsCategory(category) {
     const allowed = [
       "models",
       "vision",
@@ -66,58 +89,58 @@
     }
   }
 
-  function syncAgentsRailToggleUi() {
+  export function syncAgentsRailToggleUi() {
     if (!toggleAgentsRailBtn) {
       return;
     }
-    const label = agentsRailOpen ? t("hideAgentsList") : t("showAgentsList");
+    const label = panelState.agentsRailOpen ? t("hideAgentsList") : t("showAgentsList");
     toggleAgentsRailBtn.title = label;
     toggleAgentsRailBtn.setAttribute("aria-label", label);
     toggleAgentsRailBtn.setAttribute(
       "aria-pressed",
-      agentsRailOpen ? "true" : "false"
+      panelState.agentsRailOpen ? "true" : "false"
     );
     const icon = toggleAgentsRailBtn.querySelector(".material-symbols-outlined");
     if (icon) {
-      icon.textContent = agentsRailOpen ? "menu_open" : "menu";
+      icon.textContent = panelState.agentsRailOpen ? "menu_open" : "menu";
     }
   }
 
   function persistAgentsRailOpen() {
-    state.agentsRailOpen = agentsRailOpen;
+    state.agentsRailOpen = panelState.agentsRailOpen;
     host.setState(state);
   }
 
-  function applyAgentsRailVisibility() {
+  export function applyAgentsRailVisibility() {
     if (workspaceShell) {
-      workspaceShell.classList.toggle("is-rail-open", agentsRailOpen);
+      workspaceShell.classList.toggle("is-rail-open", panelState.agentsRailOpen);
       workspaceShell.classList.toggle("is-narrow", workspaceNarrow);
     }
     if (agentsScreen) {
-      agentsScreen.hidden = !(currentScreen === "chat" && agentsRailOpen);
+      agentsScreen.hidden = !(currentScreen === "chat" && panelState.agentsRailOpen);
     }
     if (agentsRailBackdrop) {
       agentsRailBackdrop.hidden = !(
         currentScreen === "chat" &&
-        agentsRailOpen &&
+        panelState.agentsRailOpen &&
         workspaceNarrow
       );
     }
     syncAgentsRailToggleUi();
   }
 
-  function setAgentsRailOpen(open, opts) {
+  export function setAgentsRailOpen(open, opts) {
     const next = Boolean(open);
-    if (agentsRailOpen === next && !(opts && opts.force)) {
+    if (panelState.agentsRailOpen === next && !(opts && opts.force)) {
       applyAgentsRailVisibility();
       return;
     }
-    agentsRailOpen = next;
+    panelState.agentsRailOpen = next;
     persistAgentsRailOpen();
     applyAgentsRailVisibility();
   }
 
-  function updateWorkspaceNarrow() {
+  export function updateWorkspaceNarrow() {
     if (!workspaceShell) {
       return;
     }
@@ -132,7 +155,7 @@
 
   /** On narrow panels, collapse model + intelligence chips to icons so they
    *  never get clipped off the composer's right edge. */
-  function updateComposerCompact() {
+  export function updateComposerCompact() {
     if (!composerEl) {
       return;
     }
@@ -140,7 +163,7 @@
     composerEl.classList.toggle("is-compact", w > 0 && w < 360);
   }
 
-  function showScreen(name) {
+  export function showScreen(name) {
     let screen =
       name === "chat" ||
       name === "archive" ||
@@ -311,7 +334,7 @@
     return found;
   }
 
-  function focusChatSearchMatch(index, scrollIntoView) {
+  export function focusChatSearchMatch(index, scrollIntoView) {
     if (!messagesEl || !chatSearchMatchEls.length) {
       chatSearchMatchIndex = -1;
       return;
@@ -331,7 +354,7 @@
     }
   }
 
-  function applyInChatSearchHighlights(query) {
+  export function applyInChatSearchHighlights(query) {
     if (!messagesEl) {
       return;
     }
@@ -395,7 +418,7 @@
       .forEach((el) => el.classList.remove("is-search-hit"));
   }
 
-  function highlightMessageByIndex(index) {
+  export function highlightMessageByIndex(index) {
     clearMessageSearchHighlight();
     if (!messagesEl || !Number.isInteger(index) || index < 0) {
       return;
@@ -430,7 +453,7 @@
     }
   }
 
-  function renderChatSearchResults(hits, query) {
+  export function renderChatSearchResults(hits, query) {
     if (!chatSearchResults) {
       return;
     }
@@ -475,7 +498,7 @@
       .join("");
   }
 
-  function setChatSearchActiveIndex(next) {
+  export function setChatSearchActiveIndex(next) {
     if (!chatSearchHits.length || !chatSearchResults) {
       return;
     }
@@ -519,7 +542,7 @@
     chatSearchPendingRequestId = requestId;
   }
 
-  function scheduleChatSearch() {
+  export function scheduleChatSearch() {
     const query = chatSearchInput ? String(chatSearchInput.value || "") : "";
     applyInChatSearchHighlights(query);
     syncChatSearchBody();
@@ -532,7 +555,7 @@
     }, 160);
   }
 
-  function openSearchHit(hit) {
+  export function openSearchHit(hit) {
     if (!hit || !hit.agentId) {
       return;
     }
@@ -543,7 +566,7 @@
     closeChatSearch();
     if (
       hit.agentId === activeAgentId &&
-      (!hit.chatId || hit.chatId === activeChatId) &&
+      (!hit.chatId || hit.chatId === panelState.activeChatId) &&
       chatScreen &&
       !chatScreen.hidden
     ) {
@@ -562,7 +585,7 @@
     host.postMessage(payload);
   }
 
-  function openChatSearch(opts) {
+  export function openChatSearch(opts) {
     if (!chatSearchPanel) {
       return;
     }
@@ -591,7 +614,7 @@
     scheduleChatSearch();
   }
 
-  function closeChatSearch() {
+  export function closeChatSearch() {
     chatSearchOpen = false;
     if (chatSearchTimer) {
       clearTimeout(chatSearchTimer);

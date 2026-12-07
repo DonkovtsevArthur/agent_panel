@@ -1,5 +1,20 @@
   import { panelState } from "./lib/panel-state.js";
-  function persistSettingsNow() {
+  import { applyUiLanguage, effectiveUiLangFromSetting, host, t, UI_LANG } from "./01-bootstrap-i18n.js";
+  import { applyUiFontSize, clampUiFontSize, FONT_SIZE_DEFAULT, modeEditCancelBtn, modeEditCloseBtn, modeEditColor, modeEditColorRow, modeEditDescription, modeEditDoneBtn, modeEditLabel, modeEditModal, modeEditPrompt, modeEditTitle, modeEditTools, settingsApprovalSelects, settingsAutoCompactEnabled, settingsCheckpointsEnabled, settingsCommitLanguage, settingsCommitPrompt, settingsCommitScope, settingsFontSize, settingsLanguage, settingsModesList, settingsParallelToolCallsEnabled, settingsPromptSuggestionsEnabled, settingsRejectUnauthorized, settingsSelectionHintsEnabled, settingsSoundNotificationsEnabled, settingsSubagentsEnabled, settingsSystemPrompt, settingsToolsAutoApprove, settingsTurnContextFollowUps, updateCommitPromptPreview, updateCommitScopeWorkspaceOption, updateSystemPromptPreview } from "./02-dom-refs.js";
+  import { DELETE_ICON, guessModelSupportsVision, localizeModeMeta, SETTINGS_ICON } from "./04-i18n-apply.js";
+  import { clearPromptSuggestion } from "./05-composer-core.js";
+  import { cloneProvider, cloneRequestOptions, closeModelEditModal, closeProviderEditModal, fillCommitMessageModelCheckboxes, fillVisionModelCheckboxes, firstEnabledSettingsModelId, ingestProviderConnStatuses, modelLabelWithProvider, primaryProviderId, readCommitMessageModelIdsFromDom, readModelsFromDom, readVisionModelIdsFromDom, renderFigmaStatus, renderSettingsModels, renderSettingsProviders, showSettingsSaved } from "./11-settings-providers-models.js";
+  import { showCopyToast } from "./17-message-render.js";
+  import { renderModeMenu, setAgentMode } from "./18-pickers-and-send.js";
+  export let hostResolvedUiLang;
+  export let settingsProviders = [];
+  export let settingsModes = [];
+  let settingsDefaultContextWindow = 128000;
+  let settingsHydrating = false;
+  let settingsSaveTimer = null;
+  let modeEditIndex = null;
+  let modeEditSource = "settings";
+  export function persistSettingsNow() {
     if (settingsHydrating) {
       return;
     }
@@ -10,7 +25,7 @@
     showSettingsSaved();
   }
 
-  function persistModesNow() {
+  export function persistModesNow() {
     if (settingsHydrating) {
       return;
     }
@@ -20,7 +35,7 @@
     });
   }
 
-  function schedulePersistSettings(delayMs) {
+  export function schedulePersistSettings(delayMs) {
     if (settingsHydrating) {
       return;
     }
@@ -33,7 +48,7 @@
     }, typeof delayMs === "number" ? delayMs : 450);
   }
 
-  function fillSettings(settings) {
+  export function fillSettings(settings) {
     if (!settings || typeof settings !== "object") {
       return;
     }
@@ -103,7 +118,7 @@
         }))
       : [];
     panelState.settingsDefaultModelId = settings.defaultModel || "";
-    settingsWorkspaceName = String(settings.workspaceName || "").trim();
+    panelState.settingsWorkspaceName = String(settings.workspaceName || "").trim();
     if (settingsCommitScope) {
       settingsCommitScope.value =
         settings.commitMessageScope === "workspace" ? "workspace" : "global";
@@ -161,11 +176,11 @@
       settingsAutoCompactEnabled.checked =
         settings.autoCompactEnabled !== false;
     }
-    promptSuggestionsEnabled = settings.promptSuggestionsEnabled !== false;
+    panelState.promptSuggestionsEnabled = settings.promptSuggestionsEnabled !== false;
     if (settingsPromptSuggestionsEnabled) {
-      settingsPromptSuggestionsEnabled.checked = promptSuggestionsEnabled;
+      settingsPromptSuggestionsEnabled.checked = panelState.promptSuggestionsEnabled;
     }
-    if (!promptSuggestionsEnabled) {
+    if (!panelState.promptSuggestionsEnabled) {
       clearPromptSuggestion(null);
     }
     if (settingsToolsAutoApprove) {
@@ -394,58 +409,7 @@
       });
   }
 
-  const DEFAULT_CHAT_MODES = [
-    {
-      id: "agent",
-      label: t("agent"),
-      description: UI_LANG === "ru" ? "Читает и правит код" : "Reads and edits code",
-      tools: "agent",
-      builtin: true,
-      placeholder: t("taskPlaceholder"),
-    },
-    {
-      id: "plan",
-      label: t("plan"),
-      description: UI_LANG === "ru" ? "Только план, без правок" : "Plan only, no edits",
-      tools: "readonly",
-      builtin: true,
-      placeholder:
-        UI_LANG === "ru"
-          ? "Опишите задачу — агент составит план без правок… (@ — файл)"
-          : "Describe the task — the agent will draft a plan without edits... (@ for file)",
-    },
-    {
-      id: "ask",
-      label: t("ask"),
-      description: UI_LANG === "ru" ? "Ответы и объяснения" : "Answers and explanations",
-      tools: "readonly",
-      builtin: true,
-      placeholder:
-        UI_LANG === "ru"
-          ? "Спросите про код или задачу… (@ — файл)"
-          : "Ask about code or a task... (@ for file)",
-    },
-    {
-      id: "auto",
-      label: t("auto"),
-      description:
-        UI_LANG === "ru"
-          ? "Сам выбирает Агент/План/Спросить под запрос"
-          : "Picks Agent/Plan/Ask per request",
-      tools: "agent",
-      builtin: true,
-      placeholder:
-        UI_LANG === "ru"
-          ? "Напишите что угодно — режим подберётся сам… (@ — файл)"
-          : "Type anything — the mode is picked per request... (@ for file)",
-    },
-  ];
-  if (!panelState.chatModes.length) {
-    panelState.chatModes = DEFAULT_CHAT_MODES.slice();
-  }
-  if (!settingsModes.length) {
-    settingsModes = DEFAULT_CHAT_MODES.map((m) => ({ ...m }));
-  }
+  export let DEFAULT_CHAT_MODES;
 
   function slugifyModeId(label) {
     const map = {
@@ -514,7 +478,7 @@
     }));
   }
 
-  function applyModes(list, { keepSelection = true } = {}) {
+  export function applyModes(list, { keepSelection = true } = {}) {
     const next = normalizeModesList(list);
     settingsModes = next.map((m) => localizeModeMeta({ ...m }));
     panelState.chatModes = next
@@ -537,7 +501,7 @@
     }
   }
 
-  function renderSettingsModes() {
+  export function renderSettingsModes() {
     if (!settingsModesList) {
       return;
     }
@@ -578,7 +542,7 @@
     });
   }
 
-  function closeModeEditModal() {
+  export function closeModeEditModal() {
     if (!modeEditModal) {
       return;
     }
@@ -592,7 +556,7 @@
     ask: "#2d6a4f",
   };
 
-  function normalizeModeColorUi(value) {
+  export function normalizeModeColorUi(value) {
     const raw = String(value || "").trim();
     if (!raw) {
       return "";
@@ -642,7 +606,7 @@
       .replace(/"/g, '\\"');
   }
 
-  function syncModeAccentStyles() {
+  export function syncModeAccentStyles() {
     const styleEl = ensureModeAccentStyleEl();
     const modes = settingsModes.length
       ? settingsModes
@@ -690,7 +654,7 @@
     styleEl.textContent = chunks.join("\n");
   }
 
-  function applyModeAccentToElement(el, modeId) {
+  export function applyModeAccentToElement(el, modeId) {
     if (!el) {
       return;
     }
@@ -722,7 +686,7 @@
     return "";
   }
 
-  function setModeEditColor(value) {
+  export function setModeEditColor(value) {
     const color = normalizeModeColorUi(value);
     if (!modeEditColorRow) {
       return;
@@ -749,7 +713,7 @@
     }
   }
 
-  function applyModeEditModalStrings() {
+  export function applyModeEditModalStrings() {
     const nameLabel = document.getElementById("modeEditNameLabel");
     if (nameLabel) nameLabel.textContent = t("name");
     const descLabel = document.getElementById("modeEditDescriptionLabel");
@@ -801,7 +765,7 @@
     }
   }
 
-  function openModeEditModal(index, source) {
+  export function openModeEditModal(index, source) {
     if (!modeEditModal) {
       return;
     }
@@ -833,7 +797,7 @@
     }
   }
 
-  function commitModeEdit() {
+  export function commitModeEdit() {
     const label = modeEditLabel ? modeEditLabel.value.trim() : "";
     if (!label) {
       showCopyToast(t("enterModeName"));
@@ -897,3 +861,64 @@
       setAgentMode(id, { close: false, notify: false });
     }
   }
+  /**
+   * Load-time side effects of 13-settings-persist-modes.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init13SettingsPersistModes() {
+  hostResolvedUiLang = UI_LANG;
+  DEFAULT_CHAT_MODES = [
+    {
+      id: "agent",
+      label: t("agent"),
+      description: UI_LANG === "ru" ? "Читает и правит код" : "Reads and edits code",
+      tools: "agent",
+      builtin: true,
+      placeholder: t("taskPlaceholder"),
+    },
+    {
+      id: "plan",
+      label: t("plan"),
+      description: UI_LANG === "ru" ? "Только план, без правок" : "Plan only, no edits",
+      tools: "readonly",
+      builtin: true,
+      placeholder:
+        UI_LANG === "ru"
+          ? "Опишите задачу — агент составит план без правок… (@ — файл)"
+          : "Describe the task — the agent will draft a plan without edits... (@ for file)",
+    },
+    {
+      id: "ask",
+      label: t("ask"),
+      description: UI_LANG === "ru" ? "Ответы и объяснения" : "Answers and explanations",
+      tools: "readonly",
+      builtin: true,
+      placeholder:
+        UI_LANG === "ru"
+          ? "Спросите про код или задачу… (@ — файл)"
+          : "Ask about code or a task... (@ for file)",
+    },
+    {
+      id: "auto",
+      label: t("auto"),
+      description:
+        UI_LANG === "ru"
+          ? "Сам выбирает Агент/План/Спросить под запрос"
+          : "Picks Agent/Plan/Ask per request",
+      tools: "agent",
+      builtin: true,
+      placeholder:
+        UI_LANG === "ru"
+          ? "Напишите что угодно — режим подберётся сам… (@ — файл)"
+          : "Type anything — the mode is picked per request... (@ for file)",
+    },
+  ];
+
+  if (!panelState.chatModes.length) {
+    panelState.chatModes = DEFAULT_CHAT_MODES.slice();
+  }
+  if (!settingsModes.length) {
+    settingsModes = DEFAULT_CHAT_MODES.map((m) => ({ ...m }));
+  }  }
+

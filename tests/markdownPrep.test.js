@@ -20,14 +20,15 @@ const {
 } = require("../media/src/panel/lib/markdown-prep.js");
 
 const root = path.resolve(__dirname, "..");
-const panel = fs.readFileSync(path.join(root, "media/panel.js"), "utf8");
+const { bundleText } = require("./helpers/bundle-text");
+const panel = bundleText(fs.readFileSync(path.join(root, "media/panel.js"), "utf8"));
 const build = fs.readFileSync(path.join(root, "scripts/build-panel.js"), "utf8");
 
 test("markdown-prep module is part of the panel bundle", () => {
   assert.match(build, /"lib\/markdown-prep\.js"/);
   // The same declarations must still be reachable from the shared IIFE scope.
   for (const fn of ["escapeHtml", "isFilePath", "parseCodeFenceMeta"]) {
-    assert.match(panel, new RegExp(`function ${fn}\\(`));
+    assert.match(panel, new RegExp(`function ${fn}\\d*\\(`));
   }
 });
 

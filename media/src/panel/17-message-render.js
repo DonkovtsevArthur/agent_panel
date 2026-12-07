@@ -1,4 +1,20 @@
   import { panelState } from "./lib/panel-state.js";
+  import { host, t } from "./01-bootstrap-i18n.js";
+  import { chatSearchInput, messagesEl, promptEl } from "./02-dom-refs.js";
+  import { harborHostAvailable } from "./06-jetbrains-polyfills.js";
+  import { renderMessageAttachments } from "./07-composer-dom.js";
+  import { assistantActionsHtml, canRegenerate, currentChatTurnEl, ensureChatTurn, focusEditingInput, keepStatusAtEnd, modeDisplayName, modelDisplayName, refreshEditingAttachmentsPreview, resetChatTurns, restoreAgentStatus, restoreChatScroll, scrollToBottom, startChatTurn, trySubmitEditedUserMessageFromPointer } from "./08-scroll-and-turns.js";
+  import { appendToolToGroup, applyRunDurationToTimeline, formatToolLine, sealToolGroups, upsertReasoning } from "./09-timeline-tools.js";
+  import { applyInChatSearchHighlights, chatSearchOpen } from "./10-navigation-search.js";
+  import { applyModeAccentToElement } from "./13-settings-persist-modes.js";
+  import { shortModelChip } from "./14-agents-archive.js";
+  import { appendReview, looksLikePlanImplementDisplay, parseReviewData, stripPlanImplementWrapper, syncComposerPlanFromCache, syncComposerScmFromCache } from "./15-plan-build-scm.js";
+  import { escapeHtml } from "./lib/markdown-prep.js";
+  import { extractUserFileChips, linkifyPlainText, maybeStripTodoPlanText, renderInlineMarkdown } from "./16-render-utils.js";
+  import { clampReasonLevel, defaultReasonForModel, modelSupportsReasoning, normalizeAgentModeUi, reasonLevelLabel, selectedModelId } from "./18-pickers-and-send.js";
+  import { activeAgentId, agentsData } from "./20-message-router.js";
+  import { maybeCollapseLongUserMessage, maybeInsertTimeSeparator, paintAssistantMeta } from "./21-feed-ux.js";
+  export let restoringChatScroll = false;
 
   let copyToastEl = null;
   let copyToastTimer = null;
@@ -14,7 +30,7 @@
     return copyToastEl;
   }
 
-  function showCopyToast(text) {
+  export function showCopyToast(text) {
     const toast = ensureCopyToast();
     toast.textContent = text || t("copied");
     toast.hidden = false;
@@ -28,7 +44,7 @@
   }
 
 
-  function setMessageContent(el, role, text) {
+  export function setMessageContent(el, role, text) {
     let raw = text || "";
     // Assistant bubble: drop a text plan that duplicates the visible
     // update_todo checklist card (same turn). Keeps dataset.raw clean for copy.
@@ -94,7 +110,7 @@
     body.textContent = raw;
   }
 
-  function appendMessage(
+  export function appendMessage(
     role,
     text,
     index,
@@ -340,7 +356,7 @@
    * появляется первое сообщение (.chat-turn / .msg) — без отдельного
    * состояния, которое могло бы разойтись с лентой.
    */
-  function renderChatWelcome() {
+  export function renderChatWelcome() {
     if (!messagesEl) {
       return;
     }
@@ -447,7 +463,7 @@
     messagesEl.appendChild(root);
   }
 
-  function renderMessages(list, scrollMode = "bottom", restoredScrollTop) {
+  export function renderMessages(list, scrollMode = "bottom", restoredScrollTop) {
     restoringChatScroll = true;
     // Full remount destroys DOM nodes — drop the streaming ref so later
     // assistantDelta/Done do not paint into a detached element (invisible

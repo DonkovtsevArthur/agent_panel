@@ -1,3 +1,7 @@
+  import { t, UI_LANG } from "./01-bootstrap-i18n.js";
+  import { contextRingEl } from "./02-dom-refs.js";
+  import { contextMax, contextUsed, lastCacheReadTokens, lastPromptTokens, totalCacheReadTokens, totalCacheWriteTokens, totalInputTokens, totalOutputTokens } from "./08-scroll-and-turns.js";
+  import { escapeHtml } from "./lib/markdown-prep.js";
 
   // --- «Context» popover: context window split by category ---
   // Opens from the composer context ring. Data: `breakdown` on contextUsage /
@@ -31,7 +35,7 @@
   let contextPopoverCollapsed = false;
   const contextPopoverExpanded = { mcpTools: false, memoryFiles: false };
 
-  function setContextBreakdown(breakdown) {
+  export function setContextBreakdown(breakdown) {
     contextBreakdownData =
       breakdown && typeof breakdown === "object" && Array.isArray(breakdown.categories)
         ? breakdown
@@ -390,6 +394,13 @@
       }
     }, CONTEXT_HOVER_CLOSE_MS);
   }
+  /**
+   * Load-time side effects of 22-context-popover.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init22ContextPopover() {
+
 
   if (contextRingEl) {
     contextRingEl.setAttribute("aria-haspopup", "dialog");
@@ -426,4 +437,5 @@
       setContextPopoverOpen(false);
       contextRingEl?.focus();
     }
-  });
+  });  }
+

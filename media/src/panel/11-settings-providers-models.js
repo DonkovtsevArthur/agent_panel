@@ -1,5 +1,31 @@
   import { panelState } from "./lib/panel-state.js";
-  function setModelsHint(text, isError) {
+  import { host, t } from "./01-bootstrap-i18n.js";
+  import { CORPORATE_BUILD, CORPORATE_PROVIDER_PRESETS } from "./corporate-config.js";
+  import { fetchModelsAddBtn, fetchModelsList, fetchModelsModal, fetchModelsSearch, fetchModelsSearchWrap, fetchModelsSelectNewBtn, fetchModelsSelectWrap, fetchModelsStatus, fetchModelsTitle, modelEditApiList, modelEditApiPane, modelEditApiSearch, modelEditApiSearchWrap, modelEditApiSelectNewBtn, modelEditApiStatus, modelEditContext, modelEditDoneBtn, modelEditId, modelEditJsonPane, modelEditLabel, modelEditManualPane, modelEditModal, modelEditNewProvider, modelEditNewProviderId, modelEditNewProviderKey, modelEditNewProviderName, modelEditNewProviderUrl, modelEditOutput, modelEditProvider, modelEditTabs, modelEditTitle, modelEditVision, NEW_PROVIDER_VALUE, providerConnById, providerConnStatusEl, providerEditApiKey, providerEditBaseUrl, providerEditId, providerEditModal, providerEditName, providerEditPromptCache, providerEditProtocol, providerEditStatusUrl, providerEditTitle, settingsCommitModelList, settingsFigmaConnectBtn, settingsFigmaDisconnectBtn, settingsFigmaPatBlock, settingsFigmaPatConnectBtn, settingsFigmaStatus, settingsJsonHint, settingsModelsHint, settingsModelsJson, settingsModelsList, settingsProvidersHint, settingsProvidersList, settingsRejectUnauthorized, settingsSaveStatus, settingsVisionModelList } from "./02-dom-refs.js";
+  import { CLOUD_DOWNLOAD_ICON, DELETE_ICON, DELETE_SWEEP_ICON, guessModelSupportsVision, HEART_ICON, INFO_ICON, resolveModelSupportsVision, SETTINGS_ICON } from "./04-i18n-apply.js";
+  import { renderMcpServersList } from "./12-settings-mcp-skills.js";
+  import { schedulePersistSettings, settingsProviders } from "./13-settings-persist-modes.js";
+  export let modelEditIndex = null;
+  export let modelEditMode = "manual";
+  let providerEditIndex = null;
+  let fetchModelsRequestId = 0;
+  let fetchModelsActiveRequestId = "";
+  let fetchModelsProviderId = "";
+  let fetchModelsIds = [];
+  let fetchModelsById = new Map();
+  let fetchModelsSelected = new Set();
+  let fetchModelsExisting = new Set();
+  let fetchModelsLoading = false;
+  let fetchModelsError = "";
+  let fetchModelsTarget = "modal"; // "modal" | "editApi"
+  let settingsCommitMessageModelIds = [];
+  let settingsVisionModelIds = [];
+  let settingsSaveStatusTimer = null;
+  let settingsModelTipEl = null;
+  let settingsModelTipRows = null;
+  let settingsModelTipIndex = null;
+  let settingsModelTipHideTimer = null;
+  export function setModelsHint(text, isError) {
     if (!settingsModelsHint) {
       return;
     }
@@ -14,7 +40,7 @@
     settingsModelsHint.classList.toggle("is-error", Boolean(isError));
   }
 
-  function setProvidersHint(text, isError) {
+  export function setProvidersHint(text, isError) {
     if (!settingsProvidersHint) {
       return;
     }
@@ -42,7 +68,7 @@
   }
 
   /** Display name always carries the provider prefix: `гена · glm-5.3`. */
-  function modelLabelWithProvider(providerId, name) {
+  export function modelLabelWithProvider(providerId, name) {
     const base = String(name || "").trim();
     if (!base) {
       return "";
@@ -55,12 +81,12 @@
     return base.startsWith(prefix) ? base : prefix + base;
   }
 
-  function primaryProviderId() {
+  export function primaryProviderId() {
     const def = settingsProviders.find((p) => p.id === "default");
     return def?.id || settingsProviders[0]?.id || "";
   }
 
-  function cloneProvider(provider) {
+  export function cloneProvider(provider) {
     return {
       id: provider.id || "",
       name: provider.name || "",
@@ -74,7 +100,7 @@
     };
   }
 
-  function fillModelProviderSelect(selectedId) {
+  export function fillModelProviderSelect(selectedId) {
     if (!modelEditProvider) {
       return;
     }
@@ -106,7 +132,7 @@
     syncModelNewProviderFields();
   }
 
-  function syncModelNewProviderFields() {
+  export function syncModelNewProviderFields() {
     const show =
       Boolean(modelEditNewProvider) &&
       modelEditProvider &&
@@ -167,7 +193,7 @@
     return id;
   }
 
-  function openProviderEditModal(index, preset) {
+  export function openProviderEditModal(index, preset) {
     if (!providerEditModal) {
       return;
     }
@@ -227,7 +253,7 @@
     (isNew ? providerEditId : providerEditName)?.focus();
   }
 
-  function closeProviderEditModal() {
+  export function closeProviderEditModal() {
     if (!providerEditModal) {
       return;
     }
@@ -235,7 +261,7 @@
     providerEditIndex = null;
   }
 
-  function applyProviderEditModal() {
+  export function applyProviderEditModal() {
     const id = providerEditId ? providerEditId.value.trim() : "";
     const baseUrl = providerEditBaseUrl
       ? providerEditBaseUrl.value.trim().replace(/\/$/, "")
@@ -298,7 +324,7 @@
     }
   }
 
-  function renderSettingsProviders() {
+  export function renderSettingsProviders() {
     renderSettingsCatalog();
   }
 
@@ -348,7 +374,7 @@
     }
   }
 
-  function selectSettingsProvider(key) {
+  export function selectSettingsProvider(key) {
     const next = String(key || "");
     if (next && next === panelState.selectedSettingsProviderKey) {
       return;
@@ -483,7 +509,7 @@
       });
   }
 
-  function ingestProviderConnStatuses(list) {
+  export function ingestProviderConnStatuses(list) {
     if (!Array.isArray(list)) {
       return;
     }
@@ -791,13 +817,13 @@
     schedulePersistSettings(0);
   }
 
-  function renderSettingsModels() {
+  export function renderSettingsModels() {
     renderSettingsCatalog();
     fillCommitMessageModelCheckboxes(readCommitMessageModelIdsFromDom());
     fillVisionModelCheckboxes(readVisionModelIdsFromDom());
   }
 
-  function fillCommitMessageModelCheckboxes(selectedIds) {
+  export function fillCommitMessageModelCheckboxes(selectedIds) {
     if (!settingsCommitModelList) {
       return;
     }
@@ -832,7 +858,7 @@
     }
   }
 
-  function readCommitMessageModelIdsFromDom() {
+  export function readCommitMessageModelIdsFromDom() {
     if (!settingsCommitModelList) {
       return settingsCommitMessageModelIds.slice();
     }
@@ -853,7 +879,7 @@
     return fromDom;
   }
 
-  function fillVisionModelCheckboxes(selectedIds) {
+  export function fillVisionModelCheckboxes(selectedIds) {
     if (!settingsVisionModelList) {
       return;
     }
@@ -906,7 +932,7 @@
     return Boolean(guessModelSupportsVision && guessModelSupportsVision(model.id));
   }
 
-  function readVisionModelIdsFromDom() {
+  export function readVisionModelIdsFromDom() {
     if (!settingsVisionModelList) {
       return settingsVisionModelIds.slice();
     }
@@ -1023,7 +1049,7 @@
     return Object.keys(out).length ? out : undefined;
   }
 
-  function cloneRequestOptions(options) {
+  export function cloneRequestOptions(options) {
     if (!options || typeof options !== "object" || Array.isArray(options)) {
       return undefined;
     }
@@ -1418,7 +1444,7 @@
     return settingsProviders.find((p) => p.id === id) || null;
   }
 
-  function setFetchModelsHint(el, text, isError) {
+  export function setFetchModelsHint(el, text, isError) {
     if (!el) {
       return;
     }
@@ -1463,7 +1489,7 @@
     };
   }
 
-  function renderFetchModelsPicker() {
+  export function renderFetchModelsPicker() {
     const els = currentFetchListEls();
     const filter = String(els.search?.value || "")
       .trim()
@@ -1604,14 +1630,14 @@
     }
   }
 
-  function selectNewFetchModels() {
+  export function selectNewFetchModels() {
     fetchModelsSelected = new Set(
       fetchModelsIds.filter((id) => !fetchModelsExisting.has(id))
     );
     renderFetchModelsPicker();
   }
 
-  function requestProviderModels(providerId, target) {
+  export function requestProviderModels(providerId, target) {
     const provider = providerById(providerId);
     if (!provider) {
       setModelsHint(t("fetchModelsNeedProvider"), true);
@@ -1656,7 +1682,7 @@
     return requestId;
   }
 
-  function openFetchModelsModal(providerIndex) {
+  export function openFetchModelsModal(providerIndex) {
     if (!fetchModelsModal) {
       return;
     }
@@ -1677,7 +1703,7 @@
     }
   }
 
-  function closeFetchModelsModal() {
+  export function closeFetchModelsModal() {
     if (!fetchModelsModal) {
       return;
     }
@@ -1688,7 +1714,7 @@
     }
   }
 
-  function applyFetchedModels() {
+  export function applyFetchedModels() {
     const selectedNew = Array.from(fetchModelsSelected).filter(
       (id) => !fetchModelsExisting.has(id)
     );
@@ -1751,7 +1777,7 @@
     return model;
   }
 
-  function onProviderModelsListed(msg) {
+  export function onProviderModelsListed(msg) {
     const requestId = String(msg?.requestId || "");
     if (!requestId || requestId !== fetchModelsActiveRequestId) {
       return;
@@ -1957,7 +1983,7 @@
     return providerId;
   }
 
-  function importModelsFromJson() {
+  export function importModelsFromJson() {
     try {
       const providerId = resolveProviderFromModelForm();
       if (!providerId) {
@@ -1982,7 +2008,7 @@
     }
   }
 
-  function exportModelsToJson() {
+  export function exportModelsToJson() {
     const payload = panelState.settingsModels
       .filter((m) => String(m.id || "").trim())
       .map((m) => {
@@ -2018,7 +2044,7 @@
     }
   }
 
-  function firstEnabledSettingsModelId() {
+  export function firstEnabledSettingsModelId() {
     const model = panelState.settingsModels.find(
       (m) => String(m.id || "").trim() && m.enabled !== false
     );
@@ -2029,7 +2055,7 @@
     panelState.settingsDefaultModelId = firstEnabledSettingsModelId();
   }
 
-  function setModelEditMode(mode) {
+  export function setModelEditMode(mode) {
     modelEditMode =
       mode === "json" ? "json" : mode === "api" ? "api" : "manual";
     if (modelEditTabs) {
@@ -2085,7 +2111,7 @@
     }
   }
 
-  function openModelEditModal(index) {
+  export function openModelEditModal(index) {
     if (!modelEditModal) {
       return;
     }
@@ -2152,7 +2178,7 @@
     }
   }
 
-  function closeModelEditModal() {
+  export function closeModelEditModal() {
     if (!modelEditModal) {
       return;
     }
@@ -2170,7 +2196,7 @@
     }
   }
 
-  function applyModelEditModal() {
+  export function applyModelEditModal() {
     if (modelEditIndex === -1 && modelEditMode === "json") {
       if (importModelsFromJson()) {
         closeModelEditModal();
@@ -2306,7 +2332,7 @@
     return settingsModelTipEl;
   }
 
-  function hideSettingsModelTip() {
+  export function hideSettingsModelTip() {
     if (settingsModelTipHideTimer) {
       clearTimeout(settingsModelTipHideTimer);
       settingsModelTipHideTimer = null;
@@ -2354,7 +2380,7 @@
     tip.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
   }
 
-  function showSettingsModelTip(anchor, model, index) {
+  export function showSettingsModelTip(anchor, model, index) {
     if (!anchor || !model) {
       return;
     }
@@ -2371,7 +2397,7 @@
     positionSettingsModelTip(anchor);
   }
 
-  function scheduleHideSettingsModelTip() {
+  export function scheduleHideSettingsModelTip() {
     if (settingsModelTipHideTimer) {
       clearTimeout(settingsModelTipHideTimer);
     }
@@ -2381,13 +2407,13 @@
     }, 40);
   }
 
-  function readModelsFromDom() {
+  export function readModelsFromDom() {
     return panelState.settingsModels
       .map((m) => cloneModel(m))
       .filter((m) => String(m.id || "").trim());
   }
 
-  function showSettingsSaved() {
+  export function showSettingsSaved() {
     if (!settingsSaveStatus) {
       return;
     }
@@ -2400,7 +2426,7 @@
     }, 1200);
   }
 
-  function renderProviderConnStatus(status) {
+  export function renderProviderConnStatus(status) {
     const id = String(status?.providerId || "").trim();
     if (id) {
       providerConnById[id] = status || providerConnById[id] || {};
@@ -2427,7 +2453,7 @@
       : text;
   }
 
-  function renderFigmaStatus(status) {
+  export function renderFigmaStatus(status) {
     panelState.figmaStatus = status || panelState.figmaStatus || { state: "disconnected", enabled: true };
     const state = panelState.figmaStatus.state || "disconnected";
     const mode = panelState.figmaStatus.mode || "";
@@ -2468,3 +2494,4 @@
       settingsFigmaPatConnectBtn.disabled = connecting;
     }
     renderMcpServersList();
+  }

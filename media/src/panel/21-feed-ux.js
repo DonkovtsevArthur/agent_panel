@@ -1,4 +1,11 @@
   import { panelState } from "./lib/panel-state.js";
+  import { t, UI_LANG } from "./01-bootstrap-i18n.js";
+  import { chatScreen, composerWrapEl, messagesEl } from "./02-dom-refs.js";
+  import { isNearBottom, pinChatToBottom } from "./08-scroll-and-turns.js";
+  import { looksLikePlanImplementDisplay, stripPlanImplementWrapper } from "./15-plan-build-scm.js";
+  import { feedDayKind, shouldCollapseLongUser, shouldInsertTimeSeparator } from "./lib/feed-time.js";
+  import { escapeHtml } from "./lib/markdown-prep.js";
+  import { summarizePlanMarkdown } from "./lib/plan-summary.js";
 
   /* ===================================================================
    * Лента: навигация и подписи.
@@ -82,7 +89,7 @@
    * час или сменился день. Живое сообщение без ts от хоста получает
    * локальное «сейчас» (хост проставит своё при сохранении).
    */
-  function maybeInsertTimeSeparator(turnEl, index, live) {
+  export function maybeInsertTimeSeparator(turnEl, index, live) {
     if (!turnEl || typeof index !== "number") {
       return;
     }
@@ -141,7 +148,7 @@
       .trim();
   }
 
-  function maybeCollapseLongUserMessage(el, text) {
+  export function maybeCollapseLongUserMessage(el, text) {
     if (!el) {
       return;
     }
@@ -198,7 +205,7 @@
 
   /** Подпись «модель · время · длительность» в строке действий ответа. */
   /** Подпись под ответом (модель · время · длительность) отключена — убираем остатки. */
-  function paintAssistantMeta(index) {
+  export function paintAssistantMeta(index) {
     if (typeof index !== "number" || !messagesEl) {
       return;
     }
@@ -209,7 +216,7 @@
     wrap?.querySelector(":scope > .msg-actions > .msg-meta")?.remove();
   }
 
-  function paintLatestAssistantMeta() {
+  export function paintLatestAssistantMeta() {
     for (let i = panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
       if (panelState.uiMessagesCache[i]?.role === "assistant") {
         paintAssistantMeta(i);
@@ -523,6 +530,13 @@
     }
     scrollFeedToTurn(wraps[next]);
   }
+  /**
+   * Load-time side effects of 21-feed-ux.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init21FeedUx() {
+
 
   if (messagesEl) {
     messagesEl.addEventListener("scroll", scheduleFeedUpdate, {
@@ -559,4 +573,5 @@
     if (document.visibilityState === "visible") {
       scheduleFeedUpdate();
     }
-  });
+  });  }
+

@@ -5,19 +5,14 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
-const panel = read("media/panel.js");
+const { bundleText } = require("./helpers/bundle-text");
+const panel = bundleText(read("media/panel.js"));
 const styles = read("media/panel.css");
 
-/** Pull the self-contained plan summary parser out of the built panel. */
-function loadSummarize() {
-  const defsStart = panel.indexOf("const PLAN_SECTION_DEFS = [");
-  const fnEnd = panel.indexOf("// end summarizePlanMarkdown");
-  assert.ok(defsStart > 0 && fnEnd > defsStart, "parser source found");
-  const source = panel.slice(defsStart, fnEnd);
-  return new Function(`${source}\nreturn summarizePlanMarkdown;`)();
-}
-
-const summarize = loadSummarize();
+const {
+  PLAN_PATH_LINE_RE,
+  summarizePlanMarkdown: summarize,
+} = require("../media/src/panel/lib/plan-summary.js");
 
 const FULL_RU = [
   "## Цель",
@@ -110,9 +105,7 @@ test("plan card i18n keys exist in both languages", () => {
 });
 
 test("ruPlural picks the right Russian form", () => {
-  const start = panel.indexOf("function ruPlural(");
-  const end = panel.indexOf("const t = (key", start);
-  const ruPlural = new Function(`${panel.slice(start, end)}\nreturn ruPlural;`)();
+  const { ruPlural } = require("../media/src/panel/lib/i18n-plural.js");
   const forms = ["шаг", "шага", "шагов"];
   assert.equal(ruPlural(1, ...forms), "шаг");
   assert.equal(ruPlural(3, ...forms), "шага");
@@ -155,10 +148,10 @@ test("todo reminder: Plan mode asks for an exploration checklist", () => {
 
 test("plan card v2: sections, path chips, line jump, Edit keeps Plan.md edits", () => {
   for (const fn of ["decoratePlanSections", "chipifyPlanPaths", "groupPlanFiles", "planFileChipHtml", "sendPlanComplete"]) {
-    assert.match(panel, new RegExp(`function ${fn}\\(`), fn);
+    assert.match(panel, new RegExp(`function ${fn}\\d*\\(`), fn);
   }
   assert.match(panel, /line > 0 \? \{ type: "openFile", path, line \}/);
-  assert.match(panel, /keepExisting,\n/);
+  assert.match(panel, /\bkeepExisting\b/);
   const provider = read("src/agentPanelProvider.ts");
   assert.match(provider, /keepExisting: message\.keepExisting === true/);
   assert.match(provider, /selection: new vscode\.Range\(position, position\)/);
@@ -171,9 +164,7 @@ test("plan card v2: sections, path chips, line jump, Edit keeps Plan.md edits", 
 });
 
 test("path regex splits path and line range", () => {
-  const start = panel.indexOf("const PLAN_PATH_LINE_RE =");
-  const end = panel.indexOf(";", panel.indexOf("/;", start) ) + 1;
-  const re = new Function(`${panel.slice(start, end)}\nreturn PLAN_PATH_LINE_RE;`)();
+  const re = PLAN_PATH_LINE_RE;
   const m = re.exec("src/entities/x/model.ts:198-235");
   assert.equal(m[1], "src/entities/x/model.ts");
   assert.equal(m[2], "198");

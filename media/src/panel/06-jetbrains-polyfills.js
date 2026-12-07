@@ -1,4 +1,11 @@
   import { panelState } from "./lib/panel-state.js";
+  import { cryptoToken, host } from "./01-bootstrap-i18n.js";
+  import { attachPreviewEl, messagesEl, selectionPreviewEl } from "./02-dom-refs.js";
+  import { CHECK_ICON } from "./04-i18n-apply.js";
+  import { canRegenerate, copyAssistantFromButton, pinChatToBottom, placeModelMenu, resetModelMenuPlacement, submitEditedUserMessage, toggleEditModelMenu, toggleEditModeMenu, toggleEditPlusMenu, toggleEditReasonMenu } from "./08-scroll-and-turns.js";
+  import { selectedReasoningEffort, setBusy } from "./18-pickers-and-send.js";
+  export let harborEditPickerOpenedAt = 0;
+  export function harborHostAvailable() {
     return Boolean(
       typeof globalThis !== "undefined" && globalThis.__harborHost
     );
@@ -11,8 +18,6 @@
     }
     document.documentElement.setAttribute("data-harbor-host", "jetbrains");
   }
-
-  applyJetBrainsSettingsVisibility();
 
   /**
    * JCEF OSR: CSS cursor is applied by the Kotlin host; HTML title tooltips are
@@ -158,8 +163,6 @@
       { passive: true }
     );
   }
-
-  installJetBrainsChromeUx();
 
   /** JCEF OSR often skips paints after DOM updates until a click — nudge it. */
   export function forceHarborUiRepaint() {
@@ -770,8 +773,6 @@
     );
   }
 
-  installHarborSelectPolyfill();
-
   /**
    * OSR often drops the synthesized `click` after pointerup on icon/primary
    * controls (edit-resend, send, regenerate). Retry via el.click() if needed.
@@ -955,4 +956,18 @@
       true
     );
   }
+  /**
+   * Load-time side effects of 06-jetbrains-polyfills.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init06JetbrainsPolyfills() {
+
+
+  applyJetBrainsSettingsVisibility();
+
+  installJetBrainsChromeUx();
+
+  installHarborSelectPolyfill();  }
+
 

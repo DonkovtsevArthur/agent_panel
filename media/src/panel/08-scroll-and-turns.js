@@ -1,5 +1,34 @@
   import { panelState } from "./lib/panel-state.js";
-  function isNearBottom(threshold = NEAR_BOTTOM_PX) {
+  import { cryptoToken, host, state, t, UI_LANG, UI_SURFACE } from "./01-bootstrap-i18n.js";
+  import { chatBranchesEl, chatScreen, contextRingEl, contextRingValueEl, messagesEl, promptEl } from "./02-dom-refs.js";
+  import { BRANCH_ICON, CHECK_ICON, COPY_ICON, HEART_ICON, localizeModeMeta, MAX_PENDING_ATTACHMENTS, NEAR_BOTTOM_PX, REGENERATE_ICON } from "./04-i18n-apply.js";
+  import { attachmentPayload } from "./05-composer-core.js";
+  import { forceHarborUiRepaint } from "./06-jetbrains-polyfills.js";
+  import { attachmentLooksLikeImage, attachmentPreviewSrc, renderFileTypeChip } from "./07-composer-dom.js";
+  import { applyModeAccentToElement, DEFAULT_CHAT_MODES } from "./13-settings-persist-modes.js";
+  import { shortModelChip } from "./14-agents-archive.js";
+  import { escapeHtml } from "./lib/markdown-prep.js";
+  import { renderMessages, restoringChatScroll, showCopyToast } from "./17-message-render.js";
+  import { clampReasonLevel, closeMenu, closeModeMenu, closeReasonMenu, defaultReasonForModel, models, modelSupportsReasoning, normalizeAgentModeUi, normalizeReasonLevel, reasonLevelLabel, reasonLevelsForModel, selectedModelId, selectedReasoningEffort, setAgentMode, setBusy, setSelectedModel } from "./18-pickers-and-send.js";
+  let agentStatusEl = null;
+  let agentStatusState = { text: "", hidden: true, phase: "", modelLabel: "" };
+  let chatBranches = [];
+  export let contextUsed = 0;
+  export let contextMax = 128000;
+  export let totalInputTokens = 0;
+  export let totalOutputTokens = 0;
+  export let totalCacheReadTokens = 0;
+  export let totalCacheWriteTokens = 0;
+  export let lastPromptTokens = 0;
+  export let lastCacheReadTokens = 0;
+  let pendingScrollSync = 0;
+  let scrollBottomRaf = 0;
+  export let canRegenerate = false;
+  export let editModelMenuOpen = false;
+  export let editModeMenuOpen = false;
+  export let editPlusMenuOpen = false;
+  export let editReasonMenuOpen = false;
+  export function isNearBottom(threshold = NEAR_BOTTOM_PX) {
     if (!messagesEl) {
       return true;
     }
@@ -16,7 +45,7 @@
   }
 
   /** Scroll to end only if pinned (or forced — new send / full re-render). */
-  function scrollToBottom(options) {
+  export function scrollToBottom(options) {
     const force = Boolean(options && options.force);
     if (!force && !panelState.stickToBottom) {
       return;
@@ -36,7 +65,7 @@
     });
   }
 
-  function pinChatToBottom() {
+  export function pinChatToBottom() {
     panelState.stickToBottom = true;
     scrollToBottom({ force: true });
   }
@@ -53,13 +82,13 @@
     return state.draftPromptByChat;
   }
 
-  function persistDraftPrompt() {
+  export function persistDraftPrompt() {
     if (!promptEl) {
       return;
     }
     const value = promptEl.value || "";
-    if (activeChatId) {
-      draftPromptSlots()[activeChatId] = value;
+    if (panelState.activeChatId) {
+      draftPromptSlots()[panelState.activeChatId] = value;
     } else {
       state.draftPrompt = value;
     }
@@ -67,7 +96,7 @@
   }
 
   /** Grow #prompt with content up to CSS max-height (~15 lines). */
-  function autoResizePrompt() {
+  export function autoResizePrompt() {
     if (!(promptEl instanceof HTMLTextAreaElement)) {
       return;
     }
@@ -86,13 +115,13 @@
     promptEl.style.height = `${Math.ceil(next)}px`;
   }
 
-  function restoreDraftPrompt() {
+  export function restoreDraftPrompt() {
     if (!promptEl || UI_SURFACE !== "panel") {
       return;
     }
     let draft = "";
-    if (activeChatId) {
-      const own = draftPromptSlots()[activeChatId];
+    if (panelState.activeChatId) {
+      const own = draftPromptSlots()[panelState.activeChatId];
       draft = typeof own === "string" ? own : "";
     } else if (typeof state.draftPrompt === "string") {
       draft = state.draftPrompt;
@@ -109,7 +138,7 @@
    * текст в композере (restore/ввод до первого showChat) закрепляем за
    * первым показанным чатом, чтобы он не «переезжал» в другие чаты.
    */
-  function applyDraftPromptForChat(chatId, options) {
+  export function applyDraftPromptForChat(chatId, options) {
     if (!promptEl || UI_SURFACE !== "panel") {
       return;
     }
@@ -131,15 +160,15 @@
     autoResizePrompt();
   }
 
-  function clearDraftPrompt() {
-    if (activeChatId) {
-      delete draftPromptSlots()[activeChatId];
+  export function clearDraftPrompt() {
+    if (panelState.activeChatId) {
+      delete draftPromptSlots()[panelState.activeChatId];
     }
     state.draftPrompt = "";
     persistUiState();
   }
 
-  function syncChatScroll(chatId) {
+  export function syncChatScroll(chatId) {
     if (!chatId || !messagesEl || restoringChatScroll) {
       return;
     }
@@ -154,7 +183,7 @@
     }, 120);
   }
 
-  function restoreChatScroll(scrollTop) {
+  export function restoreChatScroll(scrollTop) {
     if (typeof scrollTop === "number" && Number.isFinite(scrollTop)) {
       messagesEl.scrollTop = scrollTop;
       panelState.stickToBottom = isNearBottom();
@@ -163,13 +192,13 @@
     }
   }
 
-  let currentChatTurnEl = null;
+  export let currentChatTurnEl = null;
 
-  function resetChatTurns() {
+  export function resetChatTurns() {
     currentChatTurnEl = null;
   }
 
-  function startChatTurn() {
+  export function startChatTurn() {
     currentChatTurnEl = document.createElement("div");
     currentChatTurnEl.className = "chat-turn";
     const status = messagesEl.querySelector(
@@ -183,7 +212,7 @@
     return currentChatTurnEl;
   }
 
-  function ensureChatTurn() {
+  export function ensureChatTurn() {
     if (currentChatTurnEl && messagesEl.contains(currentChatTurnEl)) {
       return currentChatTurnEl;
     }
@@ -202,7 +231,7 @@
     return agentStatusEl;
   }
 
-  function applyAgentStatusState(text, hidden, phase, modelLabel) {
+  export function applyAgentStatusState(text, hidden, phase, modelLabel) {
     const nextHidden = Boolean(hidden || !text);
     agentStatusState = {
       text: nextHidden ? "" : text,
@@ -233,11 +262,11 @@
     );
   }
 
-  function setAgentStatus(text, hidden, phase, modelLabel) {
+  export function setAgentStatus(text, hidden, phase, modelLabel) {
     // «выполняю» replaces the pulsing «Думаю…» line for the whole run,
     // even before the first tool/thinking step arrives.
     const suppressPhase =
-      !hidden && (busy || isAgentTimelineBusy() || shouldSuppressStatusPhase(phase || ""));
+      !hidden && (panelState.busy || isAgentTimelineBusy() || shouldSuppressStatusPhase(phase || ""));
     if (suppressPhase) {
       applyAgentStatusState(text, false, phase, modelLabel);
       if (agentStatusEl) {
@@ -273,7 +302,7 @@
     scrollToBottom();
   }
 
-  function restoreAgentStatus() {
+  export function restoreAgentStatus() {
     if (agentStatusState.hidden) {
       agentStatusEl = null;
       return;
@@ -287,12 +316,12 @@
     );
   }
 
-  function keepStatusAtEnd() {
+  export function keepStatusAtEnd() {
     if (agentStatusState.hidden) {
       return;
     }
     if (
-      busy ||
+      panelState.busy ||
       isAgentTimelineBusy() ||
       shouldSuppressStatusPhase(agentStatusState.phase || "")
     ) {
@@ -307,11 +336,11 @@
     messagesEl.appendChild(ensureAgentStatusEl());
   }
 
-  function setCanRegenerate(nextValue) {
+  export function setCanRegenerate(nextValue) {
     canRegenerate = Boolean(nextValue);
   }
 
-  function focusEditingInput() {
+  export function focusEditingInput() {
     if (!Number.isInteger(panelState.editingUserIndex)) {
       return;
     }
@@ -328,9 +357,9 @@
     });
   }
 
-  function startEditingUserMessage(index) {
+  export function startEditingUserMessage(index) {
     const item = panelState.uiMessagesCache[index];
-    if (!item || item.role !== "user" || busy) {
+    if (!item || item.role !== "user" || panelState.busy) {
       return;
     }
     const preservedScrollTop = messagesEl.scrollTop;
@@ -359,7 +388,7 @@
     renderMessages(uiMessagesCache, "restore", preservedScrollTop);
   }
 
-  function cancelEditingUserMessage() {
+  export function cancelEditingUserMessage() {
     const preservedScrollTop = messagesEl.scrollTop;
     closeEditModelMenu();
     closeEditModeMenu();
@@ -377,11 +406,11 @@
     renderMessages(uiMessagesCache, "restore", preservedScrollTop);
   }
 
-  function submitEditedUserMessage() {
+  export function submitEditedUserMessage() {
     if (!Number.isInteger(panelState.editingUserIndex)) {
       return;
     }
-    if (busy) {
+    if (panelState.busy) {
       showCopyToast(
         UI_LANG === "ru"
           ? "Дождитесь окончания текущего хода или остановите его."
@@ -452,7 +481,7 @@
    * host's messagesReplaced. If the host rejects the edit (bare idle /
    * stopped), drop that dead composer so the bubble can be edited again.
    */
-  function dropStaleEditComposer() {
+  export function dropStaleEditComposer() {
     if (Number.isInteger(panelState.editingUserIndex) || !messagesEl) {
       return;
     }
@@ -462,7 +491,7 @@
     renderMessages(panelState.uiMessagesCache, "restore", messagesEl.scrollTop);
   }
 
-  function eventTargetElement(event) {
+  export function eventTargetElement(event) {
     const target = event.target;
     if (target instanceof Element) {
       return target;
@@ -474,7 +503,7 @@
   }
 
   /** VS Code webview often drops `click` on the sticky edit-save control. */
-  function trySubmitEditedUserMessageFromPointer(event) {
+  export function trySubmitEditedUserMessageFromPointer(event) {
     if (event.button != null && event.button !== 0) {
       return false;
     }
@@ -495,12 +524,12 @@
     return true;
   }
 
-  function modelDisplayName(id) {
+  export function modelDisplayName(id) {
     const model = models.find((m) => m.id === id);
     return model ? model.label || model.id : id || t("noModels");
   }
 
-  function modeDisplayName(id) {
+  export function modeDisplayName(id) {
     const modes = panelState.chatModes.length ? panelState.chatModes : DEFAULT_CHAT_MODES;
     const wanted = String(id || "").trim();
     const raw =
@@ -559,7 +588,7 @@
     }
   }
 
-  function getEditModelPicker() {
+  export function getEditModelPicker() {
     return messagesEl.querySelector(".msg-edit-model-picker");
   }
 
@@ -594,7 +623,7 @@
     }
   }
 
-  function findEditModelMenu(picker) {
+  export function findEditModelMenu(picker) {
     if (picker) {
       const nested = picker.querySelector(".msg-edit-model-menu");
       if (nested) {
@@ -621,7 +650,7 @@
     menu.style.visibility = "";
   }
 
-  function resetModelMenuPlacement(picker, menu) {
+  export function resetModelMenuPlacement(picker, menu) {
     if (picker) {
       picker.classList.remove("opens-down");
     }
@@ -633,7 +662,7 @@
    * Float the menu to document.body + position:fixed so #messages overflow
    * and sticky stacking contexts cannot clip it.
    */
-  function placeModelMenu(picker, menu, boundaryEl) {
+  export function placeModelMenu(picker, menu, boundaryEl) {
     if (!picker || !menu || menu.hidden) {
       return;
     }
@@ -731,7 +760,7 @@
     }
   }
 
-  function closeEditModelMenu() {
+  export function closeEditModelMenu() {
     editModelMenuOpen = false;
     const picker = getEditModelPicker();
     const menu = findEditModelMenu(picker);
@@ -753,7 +782,7 @@
     if (!picker) {
       return;
     }
-    if (busy) {
+    if (panelState.busy) {
       showCopyToast(
         UI_LANG === "ru"
           ? "Дождитесь окончания текущего хода или остановите его."
@@ -777,7 +806,7 @@
     }
   }
 
-  function toggleEditModelMenu() {
+  export function toggleEditModelMenu() {
     if (editModelMenuOpen) {
       closeEditModelMenu();
     } else {
@@ -785,7 +814,7 @@
     }
   }
 
-  function selectEditingModel(id) {
+  export function selectEditingModel(id) {
     const next = String(id || "").trim();
     if (!next) {
       closeEditModelMenu();
@@ -817,7 +846,7 @@
     closeEditModelMenu();
   }
 
-  function editingModelIdFromOption(option) {
+  export function editingModelIdFromOption(option) {
     if (!(option instanceof Element)) {
       return "";
     }
@@ -829,7 +858,7 @@
     );
   }
 
-  function selectEditingModelFromEvent(event) {
+  export function selectEditingModelFromEvent(event) {
     if (typeof event.button === "number" && event.button !== 0) {
       return false;
     }
@@ -844,11 +873,11 @@
     return true;
   }
 
-  function getEditModePicker() {
+  export function getEditModePicker() {
     return messagesEl.querySelector(".msg-edit-mode-picker");
   }
 
-  function findEditModeMenu(picker) {
+  export function findEditModeMenu(picker) {
     if (picker) {
       const nested = picker.querySelector(".msg-edit-mode-menu");
       if (nested) {
@@ -903,7 +932,7 @@
     }
   }
 
-  function closeEditModeMenu() {
+  export function closeEditModeMenu() {
     editModeMenuOpen = false;
     const picker = getEditModePicker();
     const menu = findEditModeMenu(picker);
@@ -925,7 +954,7 @@
     if (!picker) {
       return;
     }
-    if (busy) {
+    if (panelState.busy) {
       showCopyToast(
         UI_LANG === "ru"
           ? "Дождитесь окончания текущего хода или остановите его."
@@ -950,7 +979,7 @@
     }
   }
 
-  function toggleEditModeMenu() {
+  export function toggleEditModeMenu() {
     if (editModeMenuOpen) {
       closeEditModeMenu();
     } else {
@@ -958,7 +987,7 @@
     }
   }
 
-  function selectEditingMode(id) {
+  export function selectEditingMode(id) {
     const next = normalizeAgentModeUi(id);
     panelState.editingModeId = next;
     const picker = getEditModePicker();
@@ -980,7 +1009,7 @@
     closeEditModeMenu();
   }
 
-  function selectEditingModeFromEvent(event) {
+  export function selectEditingModeFromEvent(event) {
     if (typeof event.button === "number" && event.button !== 0) {
       return false;
     }
@@ -1001,11 +1030,11 @@
 
   /* --- Edit-composer "+" (attachments) picker — mirrors composerPlus. --- */
 
-  function getEditPlusPicker() {
+  export function getEditPlusPicker() {
     return messagesEl.querySelector(".msg-edit-plus");
   }
 
-  function findEditPlusMenu(picker) {
+  export function findEditPlusMenu(picker) {
     if (picker) {
       const nested = picker.querySelector(".msg-edit-plus-menu");
       if (nested) {
@@ -1015,7 +1044,7 @@
     return document.body.querySelector(":scope > .msg-edit-plus-menu");
   }
 
-  function closeEditPlusMenu() {
+  export function closeEditPlusMenu() {
     editPlusMenuOpen = false;
     const picker = getEditPlusPicker();
     const menu = findEditPlusMenu(picker);
@@ -1056,7 +1085,7 @@
     }
   }
 
-  function toggleEditPlusMenu() {
+  export function toggleEditPlusMenu() {
     if (editPlusMenuOpen) {
       closeEditPlusMenu();
     } else {
@@ -1066,11 +1095,11 @@
 
   /* --- Edit-composer reason (Intelligence) picker — mirrors reasonPicker. --- */
 
-  function getEditReasonPicker() {
+  export function getEditReasonPicker() {
     return messagesEl.querySelector(".msg-edit-reason-picker");
   }
 
-  function findEditReasonMenu(picker) {
+  export function findEditReasonMenu(picker) {
     if (picker) {
       const nested = picker.querySelector(".msg-edit-reason-menu");
       if (nested) {
@@ -1134,7 +1163,7 @@
     }
   }
 
-  function closeEditReasonMenu() {
+  export function closeEditReasonMenu() {
     editReasonMenuOpen = false;
     const picker = getEditReasonPicker();
     const menu = findEditReasonMenu(picker);
@@ -1176,7 +1205,7 @@
     }
   }
 
-  function toggleEditReasonMenu() {
+  export function toggleEditReasonMenu() {
     if (editReasonMenuOpen) {
       closeEditReasonMenu();
     } else {
@@ -1184,7 +1213,7 @@
     }
   }
 
-  function selectEditingReasoningEffort(id) {
+  export function selectEditingReasoningEffort(id) {
     const next = normalizeReasonLevel(id);
     if (!modelSupportsReasoning(panelState.editingModelId || selectedModelId)) {
       panelState.editingReasoningEffort = "";
@@ -1200,7 +1229,7 @@
 
   /* --- Edit-composer attachments — mirrors pendingAttachments flow. --- */
 
-  function refreshEditingAttachmentsPreview() {
+  export function refreshEditingAttachmentsPreview() {
     const composer = messagesEl.querySelector(".msg-edit-composer");
     if (!composer) {
       return;
@@ -1260,7 +1289,7 @@
       .join("");
   }
 
-  function mergeEditingAttachments(list) {
+  export function mergeEditingAttachments(list) {
     if (!Array.isArray(list) || !list.length) {
       return;
     }
@@ -1296,7 +1325,7 @@
     }
   }
 
-  function removeEditingAttachment(id) {
+  export function removeEditingAttachment(id) {
     const before = panelState.editingAttachments.length;
     panelState.editingAttachments = panelState.editingAttachments.filter((a) => a.id !== id);
     if (panelState.editingAttachments.length !== before) {
@@ -1304,7 +1333,7 @@
     }
   }
 
-  function selectEditingReasonFromEvent(event) {
+  export function selectEditingReasonFromEvent(event) {
     if (typeof event.button === "number" && event.button !== 0) {
       return false;
     }
@@ -1319,7 +1348,7 @@
     return true;
   }
 
-  function selectEditPlusItemFromEvent(event) {
+  export function selectEditPlusItemFromEvent(event) {
     if (typeof event.button === "number" && event.button !== 0) {
       return false;
     }
@@ -1352,7 +1381,7 @@
     );
   }
 
-  function copyAssistantFromButton(btn) {
+  export function copyAssistantFromButton(btn) {
     const wrap = btn.closest(".msg-wrap-assistant");
     const msg = wrap?.querySelector(".msg.assistant");
     const raw = String(msg?.dataset.raw || msg?.querySelector(".msg-body")?.innerText || "").trim();
@@ -1369,7 +1398,7 @@
     host.postMessage({ type: "copyText", text: raw });
   }
 
-  function assistantActionsHtml(index, showRegen) {
+  export function assistantActionsHtml(index, showRegen) {
     const copyHtml =
       `<button type="button" class="icon-btn msg-copy" data-index="${index}" title="${t("copy")}" aria-label="${t("copy")}">` +
       COPY_ICON +
@@ -1383,7 +1412,7 @@
     return copyHtml + branchHtml + regenHtml;
   }
 
-  function ensureRegenerateButton() {
+  export function ensureRegenerateButton() {
     removeRegenerateButtons();
     if (!canRegenerate) {
       return;
@@ -1419,7 +1448,7 @@
     wrap.appendChild(actions);
   }
 
-  function renderChatBranches(list) {
+  export function renderChatBranches(list) {
     chatBranches = Array.isArray(list) ? list : [];
     if (!chatBranchesEl) {
       return;
@@ -1477,7 +1506,7 @@
     return Math.min(1, u / m);
   }
 
-  function setContextUsage(used, max, totals) {
+  export function setContextUsage(used, max, totals) {
     if (!contextRingEl || !contextRingValueEl) {
       return;
     }
@@ -1571,7 +1600,3 @@
     return lines.join("\n");
   }
 
-  /**
-   * Map legacy tool names to current tool names so labels stay correct even
-   * if a stale bundle is loaded. Keys are old Harbor names; values are the
-   * canonical tool name.

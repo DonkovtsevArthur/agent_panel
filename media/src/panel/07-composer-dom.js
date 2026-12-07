@@ -1,7 +1,28 @@
   import { panelState } from "./lib/panel-state.js";
-  installHarborClickPolyfill();
+  import { cryptoToken, host, t, UI_LANG } from "./01-bootstrap-i18n.js";
+  import { attachPreviewEl, mentionMenuEl, modeLabel, promptEl } from "./02-dom-refs.js";
+  import { MAX_PENDING_ATTACHMENTS } from "./04-i18n-apply.js";
+  import { addPendingMention, attachmentPayload, getSlashCommands, pendingMentions, renderComposerMentionChip, selectionFileType, updateSendButton } from "./05-composer-core.js";
+  import { forceHarborUiRepaint, installHarborClickPolyfill } from "./06-jetbrains-polyfills.js";
+  import { autoResizePrompt, closeEditModelMenu, closeEditModeMenu, persistDraftPrompt } from "./08-scroll-and-turns.js";
+  import { escapeHtml } from "./lib/markdown-prep.js";
+  import { showCopyToast } from "./17-message-render.js";
+  import { closeMenu, closePlusMenu, setAgentMode } from "./18-pickers-and-send.js";
+  export let mentionOpen = false;
+  let mentionItems = [];
+  let mentionActiveIndex = 0;
+  let mentionRequestId = 0;
+  let mentionQuery = "";
+  let mentionStart = -1;
+  export let mentionTarget = null;
+  let mentionSearchTimer = null;
+  let slashOpen = false;
+  let slashItems = [];
+  let slashActiveIndex = 0;
+  let slashQuery = "";
+  let slashStart = -1;
 
-  function attachmentLooksLikeImage(att) {
+  export function attachmentLooksLikeImage(att) {
     const mime = String(att?.mime || "").toLowerCase();
     if (mime.startsWith("image/") && mime !== "image/svg+xml") {
       return true;
@@ -14,7 +35,7 @@
     );
   }
 
-  function attachmentPreviewSrc(att) {
+  export function attachmentPreviewSrc(att) {
     if (att?.previewDataUrl) {
       return String(att.previewDataUrl);
     }
@@ -24,7 +45,7 @@
     return "";
   }
 
-  function renderFileTypeChip(att, extraClass, extraHtml) {
+  export function renderFileTypeChip(att, extraClass, extraHtml) {
     const full = String(att.path || att.name || "file");
     const label = displayAttachmentName(att);
     const fileType = selectionFileType({ path: full });
@@ -41,12 +62,12 @@
     );
   }
 
-  function renderAttachPreview() {
+  export function renderAttachPreview() {
     if (!attachPreviewEl) {
       return;
     }
     const mentionHtml = pendingMentions.map(renderComposerMentionChip).join("");
-    if (!pendingAttachments.length && !mentionHtml) {
+    if (!panelState.pendingAttachments.length && !mentionHtml) {
       attachPreviewEl.hidden = true;
       attachPreviewEl.innerHTML = "";
       updateSendButton();
@@ -56,7 +77,7 @@
     attachPreviewEl.hidden = false;
     attachPreviewEl.innerHTML =
       mentionHtml +
-      pendingAttachments
+      panelState.pendingAttachments
         .map((att) => {
         const full = String(att.path || att.name || "file");
         const title = escapeHtml(full);
@@ -99,7 +120,7 @@
     setTimeout(forceHarborUiRepaint, 120);
   }
 
-  function closeMentionMenu() {
+  export function closeMentionMenu() {
     mentionOpen = false;
     mentionItems = [];
     mentionActiveIndex = 0;
@@ -116,7 +137,7 @@
     }
   }
 
-  function closeSlashMenu() {
+  export function closeSlashMenu() {
     slashOpen = false;
     slashItems = [];
     slashActiveIndex = 0;
@@ -222,12 +243,12 @@
     }
   }
 
-  function pathBasename(filePath) {
+  export function pathBasename(filePath) {
     const parts = String(filePath || "").split("/");
     return parts[parts.length - 1] || filePath || "file";
   }
 
-  function findMentionAtCursor(textarea) {
+  export function findMentionAtCursor(textarea) {
     if (!(textarea instanceof HTMLTextAreaElement)) {
       return null;
     }
@@ -294,7 +315,7 @@
     renderSlashMenu();
   }
 
-  function applySlashSelection(index) {
+  export function applySlashSelection(index) {
     const item = slashItems[index];
     if (!item || !(promptEl instanceof HTMLTextAreaElement) || slashStart < 0) {
       closeSlashMenu();
@@ -417,7 +438,7 @@
     }, 80);
   }
 
-  function applyMentionSelection(index) {
+  export function applyMentionSelection(index) {
     const item = mentionItems[index];
     const textarea = mentionTarget;
     if (!item || !(textarea instanceof HTMLTextAreaElement) || mentionStart < 0) {
@@ -466,7 +487,7 @@
     closeMentionMenu();
   }
 
-  function handleMentionResults(msg) {
+  export function handleMentionResults(msg) {
     if (!mentionOpen) {
       return;
     }
@@ -481,7 +502,7 @@
     renderMentionMenu();
   }
 
-  function onMentionInput(textarea) {
+  export function onMentionInput(textarea) {
     const mention = findMentionAtCursor(textarea);
     if (!mention) {
       if (mentionOpen && mentionTarget === textarea) {
@@ -492,7 +513,7 @@
     openMentionMenu(textarea, mention.start, mention.query);
   }
 
-  function onSlashInput(textarea) {
+  export function onSlashInput(textarea) {
     const slash = findSlashAtCursor(textarea);
     if (!slash) {
       if (slashOpen) {
@@ -504,7 +525,7 @@
     return true;
   }
 
-  function onSlashKeydown(event, textarea) {
+  export function onSlashKeydown(event, textarea) {
     if (!slashOpen || textarea !== promptEl) {
       return false;
     }
@@ -543,7 +564,7 @@
     return false;
   }
 
-  function onMentionKeydown(event, textarea) {
+  export function onMentionKeydown(event, textarea) {
     if (!mentionOpen || mentionTarget !== textarea) {
       return false;
     }
@@ -583,7 +604,7 @@
     return false;
   }
 
-  function parseMentionTarget(raw) {
+  export function parseMentionTarget(raw) {
     const s = String(raw || "").trim();
     const m = s.match(
       /^(.*?)(?::(\d+)(?:-(\d+))?|#L(\d+)(?:-L?(\d+))?)?$/
@@ -596,7 +617,7 @@
     return { path: m[1] || s, startLine, endLine };
   }
 
-  function renderMentionChip(pathRaw) {
+  export function renderMentionChip(pathRaw) {
     const parsed = parseMentionTarget(pathRaw);
     const name = pathBasename(parsed.path);
     const fileType = selectionFileType({ path: parsed.path });
@@ -643,7 +664,7 @@
     return name.length > 42 ? `${stem.slice(0, 28)}…${ext}` : name;
   }
 
-  function renderMessageAttachments(attachments) {
+  export function renderMessageAttachments(attachments) {
     if (!Array.isArray(attachments) || !attachments.length) {
       return "";
     }
@@ -673,7 +694,7 @@
     );
   }
 
-  let imgLightboxEl = null;
+  export let imgLightboxEl = null;
 
   function ensureImgLightbox() {
     if (imgLightboxEl) {
@@ -696,7 +717,7 @@
     return imgLightboxEl;
   }
 
-  function openImgLightbox(src) {
+  export function openImgLightbox(src) {
     const url = String(src || "").trim();
     if (!url) {
       return;
@@ -709,7 +730,7 @@
     box.hidden = false;
   }
 
-  function closeImgLightbox() {
+  export function closeImgLightbox() {
     if (!imgLightboxEl) {
       return;
     }
@@ -784,7 +805,7 @@
     return out;
   }
 
-  function extractDropUris(dataTransfer) {
+  export function extractDropUris(dataTransfer) {
     if (!dataTransfer) {
       return [];
     }
@@ -854,7 +875,7 @@
     return found;
   }
 
-  function isFileDrag(dataTransfer) {
+  export function isFileDrag(dataTransfer) {
     if (!dataTransfer) {
       return false;
     }
@@ -868,7 +889,7 @@
     );
   }
 
-  async function ingestDroppedFiles(fileList) {
+  export async function ingestDroppedFiles(fileList) {
     const files = Array.from(fileList || []);
     if (!files.length) {
       return;
@@ -876,7 +897,7 @@
     const withPath = [];
     const withoutPath = [];
     for (const file of files) {
-      if (pendingAttachments.length + withPath.length + withoutPath.length >= MAX_PENDING_ATTACHMENTS) {
+      if (panelState.pendingAttachments.length + withPath.length + withoutPath.length >= MAX_PENDING_ATTACHMENTS) {
         break;
       }
       if (file && file.path) {
@@ -896,7 +917,7 @@
     }
     const parsed = [];
     for (const file of withoutPath) {
-      if (pendingAttachments.length + parsed.length >= MAX_PENDING_ATTACHMENTS) {
+      if (panelState.pendingAttachments.length + parsed.length >= MAX_PENDING_ATTACHMENTS) {
         break;
       }
       try {
@@ -912,4 +933,13 @@
       });
     }
   }
+  /**
+   * Load-time side effects of 07-composer-dom.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init07ComposerDom() {
+
+  installHarborClickPolyfill();  }
+
 

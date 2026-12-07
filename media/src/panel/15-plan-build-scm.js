@@ -1,14 +1,24 @@
   import { panelState } from "./lib/panel-state.js";
-    input.addEventListener("input", fitInputWidth);
-  }
+  import { host, t } from "./01-bootstrap-i18n.js";
+  import { composerPlanActionsEl, composerScmActionsEl, messagesEl, promptEl } from "./02-dom-refs.js";
+  import { addPendingMention } from "./05-composer-core.js";
+  import { ensureChatTurn, keepStatusAtEnd, scrollToBottom } from "./08-scroll-and-turns.js";
+  import { updateToolGroupSummary } from "./09-timeline-tools.js";
+  import { showScreen } from "./10-navigation-search.js";
+  import { escapeHtml } from "./lib/markdown-prep.js";
+  import { setProposedPlanCollapsed } from "./16-render-utils.js";
+  import { summarizePlanMarkdown } from "./lib/plan-summary.js";
+  import { appendMessage, showCopyToast } from "./17-message-render.js";
+  import { getSelectedModel, selectedReasoningEffort, setAgentMode, setBusy } from "./18-pickers-and-send.js";
+  let pendingPlanText = "";
 
-    function focusPrompt() {
+    export function focusPrompt() {
     requestAnimationFrame(() => {
       promptEl.focus();
     });
   }
 
-  function insertComposerText(text) {
+  export function insertComposerText(text) {
     if (!promptEl) {
       return;
     }
@@ -45,7 +55,7 @@
   }
 
   /** Вставить @path упоминания в composer чипами (как в пузыре пользователя). */
-  function insertComposerMentions(paths) {
+  export function insertComposerMentions(paths) {
     const list = (Array.isArray(paths) ? paths : [])
       .map((p) => String(p || "").trim().replace(/^@+/, ""))
       .filter(Boolean);
@@ -62,7 +72,7 @@
     }
   }
 
-  function parseReviewData(raw) {
+  export function parseReviewData(raw) {
     if (Array.isArray(raw)) {
       return { files: raw, showScm: false };
     }
@@ -82,7 +92,7 @@
     return { files: [], showScm: false };
   }
 
-  function appendReview(filesOrPayload, showScmFlag) {
+  export function appendReview(filesOrPayload, showScmFlag) {
     let parsed = parseReviewData(filesOrPayload);
     if (Array.isArray(filesOrPayload)) {
       parsed = {
@@ -134,7 +144,7 @@
    * Strip Build handoff chrome ([[harbor:implement_plan]] + implement prefix)
    * so plan cards / Plan.md show only the plan markdown.
    */
-  function stripPlanImplementWrapper(text) {
+  export function stripPlanImplementWrapper(text) {
     let value = String(text || "")
       .replace(/^\uFEFF/, "")
       .trim();
@@ -149,7 +159,7 @@
     return value.trim();
   }
 
-  function looksLikePlanImplementDisplay(text) {
+  export function looksLikePlanImplementDisplay(text) {
     const value = String(text || "").trim();
     if (!value) {
       return false;
@@ -191,9 +201,9 @@
 
   let livePlanBuildRequestId = 0;
 
-  function sendImplementPlanWithText(planText) {
+  export function sendImplementPlanWithText(planText) {
     const text = stripPlanImplementWrapper(planText);
-    if (!text || busy) {
+    if (!text || panelState.busy) {
       return;
     }
     const payload =
@@ -217,8 +227,8 @@
   }
 
   /** Build: prefer live editable Plan.md (incl. unsaved edits), else card text. */
-  function sendImplementPlan(planText) {
-    if (busy) {
+  export function sendImplementPlan(planText) {
+    if (panelState.busy) {
       return;
     }
     const fallback = stripPlanImplementWrapper(planText || pendingPlanText);
@@ -232,11 +242,11 @@
   }
 
   /** Plan key (whitespace-normalized) → collapsed, for cards the user toggled. */
-  const planCardUserCollapsed = new Map();
+  export const planCardUserCollapsed = new Map();
   /** Latest Plan.md text from the host (null — not asked yet). */
   let livePlanEditorText = null;
 
-  function planCardKey(text) {
+  export function planCardKey(text) {
     return stripPlanImplementWrapper(text).replace(/\s+/g, " ").trim();
   }
 
@@ -289,11 +299,11 @@
       card.classList.toggle("is-edited", edited);
       const buildBtn = card.querySelector("[data-plan-action='build']");
       if (buildBtn instanceof HTMLButtonElement) {
-        buildBtn.disabled = busy;
+        buildBtn.disabled = panelState.busy;
       }
       const continueBtn = card.querySelector("[data-plan-action='continue']");
       if (continueBtn instanceof HTMLButtonElement) {
-        continueBtn.disabled = busy;
+        continueBtn.disabled = panelState.busy;
       }
       const collapsed = planCardUserCollapsed.has(key)
         ? planCardUserCollapsed.get(key)
@@ -303,7 +313,7 @@
   }
 
   /** Ask the host for Plan.md text (panel regained focus — user may have edited it). */
-  function requestLivePlanStatus() {
+  export function requestLivePlanStatus() {
     if (!panelState.lastOpenedPlanKey || !messagesEl) {
       return;
     }
@@ -313,12 +323,12 @@
     host.postMessage({ type: "requestLivePlanStatus" });
   }
 
-  function applyLivePlanStatus(text) {
+  export function applyLivePlanStatus(text) {
     livePlanEditorText = String(text || "");
     syncPlanCardStates();
   }
 
-  function copyPlanFromCard(card) {
+  export function copyPlanFromCard(card) {
     const raw = stripPlanImplementWrapper(card?.dataset.planRaw || "");
     if (!raw) {
       return;
@@ -334,12 +344,12 @@
   }
 
   /** «Continue plan» on a cut-off card: re-ask in the current mode. */
-  function sendPlanContinue() {
+  export function sendPlanContinue() {
     sendPlanFollowup(t("proposedPlanContinuePrompt"));
   }
 
   /** «Complete» on a plan missing required sections. */
-  function sendPlanComplete(card) {
+  export function sendPlanComplete(card) {
     const summary = summarizePlanMarkdown(card?.dataset.planRaw || "");
     const keys = summary.missing.length ? summary.missing : ["verify"];
     const names = keys.map((key) => t(`proposedPlanSection_${key}`)).join(", ");
@@ -348,7 +358,7 @@
 
   /** Card follow-up prompt in the current mode (Plan stays Plan). */
   function sendPlanFollowup(text) {
-    if (busy || !text) {
+    if (panelState.busy || !text) {
       return;
     }
     const mode = panelState.agentMode;
@@ -366,7 +376,7 @@
     });
   }
 
-  function setComposerPlanBuild(planText, show) {
+  export function setComposerPlanBuild(planText, show) {
     syncPlanCardStates();
     if (!composerPlanActionsEl) {
       return;
@@ -384,7 +394,7 @@
     btn.type = "button";
     btn.className = "composer-plan-build";
     btn.title = t("proposedPlanBuild");
-    btn.disabled = busy;
+    btn.disabled = panelState.busy;
     btn.innerHTML =
       `<span class="material-symbols-outlined" aria-hidden="true">construction</span>` +
       `<span>${escapeHtml(t("proposedPlanBuild"))}</span>`;
@@ -449,7 +459,7 @@
    * sync the live editable Plan.md tab (reveal "editor"). Card «Open in tab»
    * can still open markdown preview. Skip if this plan is already executed.
    */
-  function presentProposedPlan(
+  export function presentProposedPlan(
     raw,
     { openEditor = false, forceOpen = false, reveal = "editor" } = {}
   ) {
@@ -485,7 +495,7 @@
     return true;
   }
 
-  function syncComposerPlanFromCache({ openEditor = false } = {}) {
+  export function syncComposerPlanFromCache({ openEditor = false } = {}) {
     const list = Array.isArray(panelState.uiMessagesCache) ? panelState.uiMessagesCache : [];
     for (let i = list.length - 1; i >= 0; i--) {
       const item = list[i];
@@ -548,12 +558,12 @@
     commitPushBtn.type = "button";
     commitPushBtn.className = "review-commit-push";
     commitPushBtn.title = t("commitAndPush");
-    commitPushBtn.disabled = busy;
+    commitPushBtn.disabled = panelState.busy;
     commitPushBtn.innerHTML =
       `<span class="material-symbols-outlined" aria-hidden="true">commit</span>` +
       `<span>${escapeHtml(t("commitAndPushShort"))}</span>`;
     commitPushBtn.addEventListener("click", () => {
-      if (busy) {
+      if (panelState.busy) {
         return;
       }
       setBusy(true, { restartRun: true });
@@ -750,12 +760,12 @@
     return out;
   }
 
-  function syncComposerScmFromCache() {
+  export function syncComposerScmFromCache() {
     const files = collectChatScmFiles(reviewEntriesFromCache());
     setComposerScmActions(files, files.length > 0);
   }
 
-  function applyScmButtons(reviews) {
+  export function applyScmButtons(reviews) {
     const list = Array.isArray(reviews) ? reviews : [];
     syncReviewCardsFromScm(list);
     const entries = list.map((entry) => {

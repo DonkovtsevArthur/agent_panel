@@ -20,7 +20,8 @@ const {
 } = require("../media/src/panel/lib/feed-time.js");
 
 const root = path.resolve(__dirname, "..");
-const panel = fs.readFileSync(path.join(root, "media/panel.js"), "utf8");
+const { bundleText } = require("./helpers/bundle-text");
+const panel = bundleText(fs.readFileSync(path.join(root, "media/panel.js"), "utf8"));
 const build = fs.readFileSync(path.join(root, "scripts/build-panel.js"), "utf8");
 
 // Fixed local instants (mid-January — away from DST transitions, so a calendar
@@ -34,7 +35,7 @@ const TOMORROW = new Date(2026, 0, 16, 8, 0).getTime();
 test("feed-time module is part of the panel bundle", () => {
   assert.match(build, /"lib\/feed-time\.js"/);
   for (const fn of ["feedDayStart", "feedDayKind", "shouldInsertTimeSeparator"]) {
-    assert.match(panel, new RegExp(`function ${fn}\\(`));
+    assert.match(panel, new RegExp(`function ${fn}\\d*\\(`));
   }
 });
 

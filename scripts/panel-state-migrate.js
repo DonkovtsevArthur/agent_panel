@@ -44,7 +44,7 @@
 const fs = require("fs");
 const path = require("path");
 const ts = require("typescript");
-const { MODULES, SRC_DIR, stripModuleSyntax } = require("./build-panel");
+const { MODULES, SRC_DIR, WRAP_PREFIX, stripModuleSyntax } = require("./build-panel");
 
 const ROOT = path.join(__dirname, "..");
 const BUNDLE = path.join(ROOT, "media", "panel.js");
@@ -63,7 +63,7 @@ const apply = process.argv.includes("--apply");
  */
 function moduleRanges() {
   const ranges = [];
-  let offset = 0;
+  let offset = WRAP_PREFIX.length;
   for (const name of MODULES) {
     const raw = fs.readFileSync(path.join(SRC_DIR, name), "utf8");
     const { text, lineMap } = stripModuleSyntax(raw);

@@ -1,16 +1,20 @@
   import { panelState } from "./lib/panel-state.js";
-(function () {
+  import { localizeStaticUi } from "./04-i18n-apply.js";
+  import { forceHarborUiRepaint } from "./06-jetbrains-polyfills.js";
+  import { hostResolvedUiLang } from "./13-settings-persist-modes.js";
+  import { applySelectedMode, selectedTddMode, setTddMode, updateReasonPickerVisibility } from "./18-pickers-and-send.js";
+  import { ruPlural } from "./lib/i18n-plural.js";
   /**
    * Host bridge: JetBrains JCEF injects `globalThis.__harborHost`.
    * VS Code webview falls back to acquireVsCodeApi() — zero behavior change.
    * @type {{ postMessage: (msg: unknown) => void, getState: () => any, setState: (s: any) => void }}
    */
-  const host =
+  export const host =
     (typeof globalThis !== "undefined" && globalThis.__harborHost) ||
     acquireVsCodeApi();
 
   /** Crypto-random base36 token — ids must not come from Math.random (CWE-338). */
-  function cryptoToken(len) {
+  export function cryptoToken(len) {
     const bytes = new Uint8Array(len);
     crypto.getRandomValues(bytes);
     let out = "";
@@ -20,7 +24,7 @@
     return out.slice(0, len);
   }
 
-  const state = host.getState() || {
+  export const state = host.getState() || {
     selectedModel: null,
     draftPrompt: "",
     draftPromptByChat: {},
@@ -30,31 +34,9 @@
     tddByChat: {},
     agentsRailOpen: false,
   };
-  if (typeof state.draftPrompt !== "string") {
-    state.draftPrompt = "";
-  }
-  if (!state.draftPromptByChat || typeof state.draftPromptByChat !== "object") {
-    state.draftPromptByChat = {};
-  }
-  if (!state.modelByChat || typeof state.modelByChat !== "object") {
-    state.modelByChat = {};
-  }
-  if (!state.modeByChat || typeof state.modeByChat !== "object") {
-    state.modeByChat = {};
-  }
-  if (!state.reasonByChat || typeof state.reasonByChat !== "object") {
-    state.reasonByChat = {};
-  }
-  if (!state.tddByChat || typeof state.tddByChat !== "object") {
-    state.tddByChat = {};
-  }
-  if (typeof state.agentsRailOpen !== "boolean") {
-    state.agentsRailOpen = false;
-  }
-  let UI_LANG = document.documentElement.lang.startsWith("ru") ? "ru" : "en";
+  export let UI_LANG = document.documentElement.lang.startsWith("ru") ? "ru" : "en";
   /** Host-resolved language for setting `auto` (IDE / VS Code display language). */
-  let hostResolvedUiLang = UI_LANG;
-  const UI_SURFACE =
+  export const UI_SURFACE =
     document.documentElement.getAttribute("data-surface") === "settings"
       ? "settings"
       : "panel";
@@ -1435,29 +1417,13 @@
     }
   };
   let STR = UI_STRINGS[UI_LANG];
-  /** Russian plural: 1 шаг, 2 шага, 5 шагов (11–14 → many). */
-  function ruPlural(n, one, few, many) {
-    const abs = Math.abs(Number(n) || 0);
-    const mod100 = abs % 100;
-    const mod10 = abs % 10;
-    if (mod100 >= 11 && mod100 <= 14) {
-      return many;
-    }
-    if (mod10 === 1) {
-      return one;
-    }
-    if (mod10 >= 2 && mod10 <= 4) {
-      return few;
-    }
-    return many;
-  }
 
-  const t = (key, ...args) => {
+  export const t = (key, ...args) => {
     const value = STR[key];
     return typeof value === "function" ? value(...args) : value;
   };
 
-  function effectiveUiLangFromSetting(setting) {
+  export function effectiveUiLangFromSetting(setting) {
     if (setting === "ru" || setting === "en") {
       return setting;
     }
@@ -1465,7 +1431,7 @@
   }
 
   /** Switch panel chrome language without reloading the IDE / webview. */
-  function applyUiLanguage(nextLang) {
+  export function applyUiLanguage(nextLang) {
     const lang = nextLang === "ru" ? "ru" : "en";
     const changed = UI_LANG !== lang;
     UI_LANG = lang;
@@ -1507,4 +1473,33 @@
       /* ignore */
     }
   }
+  /**
+   * Load-time side effects of 01-bootstrap-i18n.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init01BootstrapI18n() {
+
+  if (typeof state.draftPrompt !== "string") {
+    state.draftPrompt = "";
+  }
+  if (!state.draftPromptByChat || typeof state.draftPromptByChat !== "object") {
+    state.draftPromptByChat = {};
+  }
+  if (!state.modelByChat || typeof state.modelByChat !== "object") {
+    state.modelByChat = {};
+  }
+  if (!state.modeByChat || typeof state.modeByChat !== "object") {
+    state.modeByChat = {};
+  }
+  if (!state.reasonByChat || typeof state.reasonByChat !== "object") {
+    state.reasonByChat = {};
+  }
+  if (!state.tddByChat || typeof state.tddByChat !== "object") {
+    state.tddByChat = {};
+  }
+  if (typeof state.agentsRailOpen !== "boolean") {
+    state.agentsRailOpen = false;
+  }  }
+
 

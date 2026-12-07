@@ -1,4 +1,30 @@
   import { panelState } from "./lib/panel-state.js";
+  import { host, t, UI_SURFACE } from "./01-bootstrap-i18n.js";
+  import { applyUiFontSize, chatAgentNameEl, chatSearchInput, chatTitleEl, messagesEl, promptEl, settingsScreen } from "./02-dom-refs.js";
+  import { playRunFinishedSound } from "./03-notifications.js";
+  import { addPendingSelection, awaitingQueuedSendAck, clearMessageQueue, clearPendingAttachments, clearPendingMentions, mergePendingAttachments, promptSuggestionVisible, refreshPromptSuggestion, renderMessageQueue, requestPromptSuggestionIfMissing, setPromptSuggestion } from "./05-composer-core.js";
+  import { forceHarborUiRepaint, harborHostAvailable } from "./06-jetbrains-polyfills.js";
+  import { handleMentionResults } from "./07-composer-dom.js";
+  import { applyAgentStatusState, applyDraftPromptForChat, canRegenerate, contextMax, ensureRegenerateButton, mergeEditingAttachments, persistDraftPrompt, renderChatBranches, restoreDraftPrompt, scrollToBottom, setAgentStatus, setCanRegenerate, setContextUsage } from "./08-scroll-and-turns.js";
+  import { applyRunDurationToTimeline, cleanSealedThinkingPlaceholders, clearStoppedRunArtifacts, completeRunningTodoPlans, dedupeTurnTimelines, ensureActiveToolGroup, finishRunWithError, markFailedToolGroups, sealToolGroups, timelineLooksLikeTransportFailure, upsertAgentStep, upsertReasoning } from "./09-timeline-tools.js";
+  import { chatSearchOpen, chatSearchPendingRequestId, highlightMessageByIndex, openChatSearch, renderChatSearchResults, showScreen, showSettingsCategory } from "./10-navigation-search.js";
+  import { onProviderModelsListed, renderFigmaStatus, renderProviderConnStatus } from "./11-settings-providers-models.js";
+  import { renderMcpServersList, renderSkillsSettings } from "./12-settings-mcp-skills.js";
+  import { renderPluginsSettings } from "./12b-settings-plugins.js";
+  import { applyModes, fillSettings } from "./13-settings-persist-modes.js";
+  import { renamingAgentId, renderAgentsList, renderArchiveList, syncActiveAgentHighlight } from "./14-agents-archive.js";
+  import { appendReview, applyLivePlanStatus, applyScmButtons, insertComposerMentions, insertComposerText, presentProposedPlan, sendImplementPlanWithText, setComposerPlanBuild, stripPlanImplementWrapper, syncComposerPlanFromCache } from "./15-plan-build-scm.js";
+  import { appendMessage, renderChatWelcome, renderMessages, setMessageContent, showCopyToast } from "./17-message-render.js";
+  import { applySelectedMode, applySelectedReasoningEffort, applySelectedTddMode, armQueueDrainFallback, fillModels, handleAttachUrisEmpty, models, setBusy, setIdleAndDrain, syncIdleAfterComposerInsert, updateReasonPickerVisibility } from "./18-pickers-and-send.js";
+  import { copyWebviewSelection, handleHostClipboardImageResult, resolveClipboardTextFromHost } from "./19-clipboard-bindings.js";
+  import { paintAssistantMeta, paintLatestAssistantMeta } from "./21-feed-ux.js";
+  import { setContextBreakdown } from "./22-context-popover.js";
+  export let userSlashCommands = [];
+  export let agentsData = [];
+  export let archiveAgentsData = [];
+  export let activeAgentId = "";
+  export let pluginsCache = { plugins: [], stateFile: "" };
+  export let agentsArchivedCount = 0;
   /**
    * JetBrains: a late `ready` burst (init/showChat arriving right after the
    * page finished loading, or the host's 800 ms ready timer) must not yank the
@@ -20,6 +46,13 @@
     }
     return Date.now() - settingsShownAt < 4000;
   }
+  /**
+   * Load-time side effects of 20-message-router.js (docs/ui-ts-remaining-work.md, §4).
+   * Called from 23-panel-init.js in MODULES order — module bodies must stay
+   * free of side effects, esbuild runs them in import-graph order.
+   */
+  export function init20MessageRouter() {
+
 
   window.addEventListener("message", (event) => {
     /** @type {import("@panel/types/protocol").PanelHostMessage} */
@@ -27,7 +60,7 @@
     switch (msg.type) {
       case "init":
         if (msg.chatId) {
-          activeChatId = msg.chatId;
+          panelState.activeChatId = msg.chatId;
         }
         fillModels(msg.models, msg.selectedModel, true);
         if (msg.fontSize != null) {
@@ -212,7 +245,7 @@
         renderProviderConnStatus(msg.status || {});
         break;
       case "mcpServers":
-        mcpServersCache = Array.isArray(msg.servers) ? msg.servers : [];
+        panelState.mcpServersCache = Array.isArray(msg.servers) ? msg.servers : [];
         renderMcpServersList();
         break;
       case "mcpNotice":
@@ -250,22 +283,22 @@
         host.postMessage({
           type: "promptSuggestionDebug",
           text:
-            `received chat=${msg.chatId} active=${activeChatId} busy=${busy} ` +
-            `enabled=${promptSuggestionsEnabled} valueLen=${String(promptEl.value || "").length} ` +
-            `attachments=${pendingAttachments.length} visible=${promptSuggestionVisible()} ` +
+            `received chat=${msg.chatId} active=${panelState.activeChatId} busy=${panelState.busy} ` +
+            `enabled=${panelState.promptSuggestionsEnabled} valueLen=${String(promptEl.value || "").length} ` +
+            `attachments=${panelState.pendingAttachments.length} visible=${promptSuggestionVisible()} ` +
             `placeholder=${JSON.stringify(promptEl.placeholder)}`,
         });
         break;
       case "showChat": {
-        const chatChanged = Boolean(msg.chatId) && msg.chatId !== activeChatId;
-        const prevChatId = activeChatId;
+        const chatChanged = Boolean(msg.chatId) && msg.chatId !== panelState.activeChatId;
+        const prevChatId = panelState.activeChatId;
         if (chatChanged) {
           // Сохранить черновик покидаемого чата до смены activeChatId:
           // текст мог меняться программно (slash/mention) без persist.
           persistDraftPrompt();
         }
         if (msg.chatId) {
-          activeChatId = msg.chatId;
+          panelState.activeChatId = msg.chatId;
         }
         if (chatChanged) {
           // Show the opened chat's own suggestion (kept per chat).
@@ -450,7 +483,7 @@
         // The remount wiped the live «выполняю» line the submit click had
         // opened; the replacement run reports its first step only after
         // session bootstrap + model TTFB. Recreate the run line now.
-        if (busy) {
+        if (panelState.busy) {
           ensureActiveToolGroup();
           scrollToBottom();
         }
@@ -471,19 +504,19 @@
         playRunFinishedSound(msg.outcome === "error" ? "error" : "success");
         break;
       case "runFailed":
-        if (msg.chatId && !activeChatId) {
-          activeChatId = msg.chatId;
+        if (msg.chatId && !panelState.activeChatId) {
+          panelState.activeChatId = msg.chatId;
         }
-        if (msg.chatId && activeChatId && msg.chatId !== activeChatId) {
+        if (msg.chatId && panelState.activeChatId && msg.chatId !== panelState.activeChatId) {
           break;
         }
         finishRunWithError(msg.text || "", msg.detail || "");
         break;
       case "append":
-        if (msg.chatId && !activeChatId) {
-          activeChatId = msg.chatId;
+        if (msg.chatId && !panelState.activeChatId) {
+          panelState.activeChatId = msg.chatId;
         }
-        if (msg.chatId && activeChatId && msg.chatId !== activeChatId) {
+        if (msg.chatId && panelState.activeChatId && msg.chatId !== panelState.activeChatId) {
           break;
         }
         if (msg.role === "error") {
@@ -581,7 +614,7 @@
         }
         break;
       case "status":
-        if (!msg.chatId || msg.chatId === activeChatId) {
+        if (!msg.chatId || msg.chatId === panelState.activeChatId) {
           setAgentStatus(
             msg.text || "",
             Boolean(msg.hidden),
@@ -602,7 +635,7 @@
         break;
       case "turnDelta":
       case "assistantDelta":
-        if (msg.chatId && activeChatId && msg.chatId !== activeChatId) {
+        if (msg.chatId && panelState.activeChatId && msg.chatId !== panelState.activeChatId) {
           break;
         }
         // Remount can leave streamingEl pointing at a detached node.
@@ -630,7 +663,7 @@
         }
         break;
       case "assistantStreamClear":
-        if (msg.chatId && activeChatId && msg.chatId !== activeChatId) {
+        if (msg.chatId && panelState.activeChatId && msg.chatId !== panelState.activeChatId) {
           break;
         }
         if (panelState.streamingEl) {
@@ -641,7 +674,7 @@
         panelState.streamingRenderScheduled = false;
         break;
       case "assistantDone": {
-        if (msg.chatId && activeChatId && msg.chatId !== activeChatId) {
+        if (msg.chatId && panelState.activeChatId && msg.chatId !== panelState.activeChatId) {
           break;
         }
         // Finale catch-up of the previous run (posted right after its idle)
@@ -759,7 +792,7 @@
       }
       case "runDuration": {
         // Late host stamp of the full run duration — store for the status line.
-        if (msg.chatId && activeChatId && msg.chatId !== activeChatId) {
+        if (msg.chatId && panelState.activeChatId && msg.chatId !== panelState.activeChatId) {
           break;
         }
         if (awaitingQueuedSendAck()) {
@@ -767,7 +800,7 @@
         }
         if (typeof msg.runDurationMs === "number" && msg.runDurationMs > 0) {
           panelState.lastRunDurationMs = msg.runDurationMs;
-          panelState.lastRunDurationChatId = String(activeChatId || "");
+          panelState.lastRunDurationChatId = String(panelState.activeChatId || "");
           if (typeof msg.ttftMs === "number" && msg.ttftMs > 0) {
             panelState.lastTtftMs = msg.ttftMs;
           }
@@ -830,10 +863,10 @@
         // Only ignore when both sides know a chat id and they disagree.
         // If activeChatId was never hydrated (empty), still clear busy —
         // otherwise a 500 leaves the Stop button stuck forever.
-        if (msg.chatId && !activeChatId) {
-          activeChatId = msg.chatId;
+        if (msg.chatId && !panelState.activeChatId) {
+          panelState.activeChatId = msg.chatId;
         }
-        if (msg.chatId && activeChatId && msg.chatId !== activeChatId) {
+        if (msg.chatId && panelState.activeChatId && msg.chatId !== panelState.activeChatId) {
           break;
         }
         // Stale idle of the previous run — the queued send already started.
@@ -862,7 +895,7 @@
           // If retries show API 5xx but the host never delivered runFailed/append,
           // synthesize the error bubble so the user is not stuck on «Работаю…».
           if (
-            busy &&
+            panelState.busy &&
             !panelState.uiMessagesCache.some(
               (m, i) =>
                 i >= panelState.uiMessagesCache.length - 3 && m && m.role === "error"
@@ -886,10 +919,10 @@
         }
         break;
       case "stopped":
-        if (msg.chatId && !activeChatId) {
-          activeChatId = msg.chatId;
+        if (msg.chatId && !panelState.activeChatId) {
+          panelState.activeChatId = msg.chatId;
         }
-        if (msg.chatId && activeChatId && msg.chatId !== activeChatId) {
+        if (msg.chatId && panelState.activeChatId && msg.chatId !== panelState.activeChatId) {
           break;
         }
         try {
@@ -929,7 +962,7 @@
           lastCacheReadTokens: 0,
         });
         setContextBreakdown(null);
-        clearMessageQueue(activeChatId || msg.chatId);
+        clearMessageQueue(panelState.activeChatId || msg.chatId);
         setBusy(false);
         break;
       default: {
@@ -953,4 +986,5 @@
     if (UI_SURFACE === "panel" && !models.length) {
       host.postMessage({ type: "ready", surface: UI_SURFACE });
     }
-  }, 400);
+  }, 400);  }
+

@@ -3,9 +3,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const panelSource = fs.readFileSync(
-  path.resolve(__dirname, "../media/panel.js"),
-  "utf8"
+const { bundleText } = require("./helpers/bundle-text");
+const panelSource = bundleText(
+  fs.readFileSync(path.resolve(__dirname, "../media/panel.js"), "utf8")
 );
 
 /** Body of one top-level panel function, up to the next top-level function. */
@@ -49,7 +49,7 @@ test("stop press is never swallowed by the edit-save debounce", () => {
 
 test("stop names the chat and always reaches the host", () => {
   const activate = functionBody("activateSendButton");
-  assert.match(activate, /type: "stop", chatId: activeChatId/);
+  assert.match(activate, /type: "stop", chatId: (?:panelState\.)?activeChatId/);
   // Queueing the draft only counts when it really dispatched — otherwise the
   // press must fall through to stop instead of doing nothing at all.
   assert.match(activate, /composerHasContent\(\) && sendPrompt\(\)/);
@@ -61,7 +61,7 @@ test("stop names the chat and always reaches the host", () => {
 
 test("IDE composer inserts do not flip a running chat to idle", () => {
   const sync = functionBody("syncIdleAfterComposerInsert");
-  assert.match(sync, /if \(busy\) \{/);
+  assert.match(sync, /if \((?:panelState\.)?busy\) \{/);
   for (const marker of [
     'case "insertComposerText"',
     'case "insertComposerMentions"',

@@ -1,4 +1,13 @@
   import { panelState } from "./lib/panel-state.js";
+  import { host, t, UI_LANG } from "./01-bootstrap-i18n.js";
+  import { messagesEl } from "./02-dom-refs.js";
+  import { selectionFileType } from "./05-composer-core.js";
+  import { pathBasename, renderMentionChip } from "./07-composer-dom.js";
+  import { currentChatTurnEl } from "./08-scroll-and-turns.js";
+  import { stripPlanImplementWrapper } from "./15-plan-build-scm.js";
+  import { escapeHtml, extractCitationFences, FILE_EXT, isFilePath, parseCodeFenceMeta, restoreCitationFences, splitFilePathPunctuation, splitTrailingPunctuation } from "./lib/markdown-prep.js";
+  import { showCopyToast } from "./17-message-render.js";
+  import { PLAN_PATH_LINE_RE, PLAN_SECTION_DEFS, summarizePlanMarkdown } from "./lib/plan-summary.js";
 
   function fileLinkHtml(path) {
     const full = String(path || "");
@@ -7,7 +16,7 @@
     return `<a class="md-file" href="#" data-path="${safePath}" title="${safePath}">${label}</a>`;
   }
 
-  function linkifyPlainText(raw, alreadyEscaped) {
+  export function linkifyPlainText(raw, alreadyEscaped) {
     const tokens = [];
     let text = String(raw || "");
 
@@ -70,7 +79,7 @@
   }
 
   /** File chips (@path / citation fences) go above the user text, not inline. */
-  function extractUserFileChips(raw) {
+  export function extractUserFileChips(raw) {
     const chips = [];
     const cited = replaceCitationFences(String(raw || ""), true);
     for (const html of cited.blocks) {
@@ -182,102 +191,6 @@
   const PLAN_SECTION_NEXT_RE =
     /^(Цель|Goal|Контекст|Context|Шаги|Steps|Затрагиваемые(?:\s+файлы)?|Затронутые(?:\s+файлы)?|Affected(?:\s+files)?|Проверка|Verification|Риски|Risks|Вне\s+рамок|Out\s+of\s+scope|Acceptance)/i;
 
-  /**
-   * Plan template sections (Harbor Plan-mode rules, src/planImplement.ts).
-   * Required ones feed the «incomplete plan» chip on the card.
-   * No `\b`: JS word boundaries are ASCII-only and never match after «Цель».
-   */
-  const PLAN_SECTION_DEFS = [
-    { key: "goal", re: /^(?:Цель|Goal)(?![\p{L}\p{N}])/iu, required: true },
-    { key: "context", re: /^(?:Контекст|Context)(?![\p{L}\p{N}])/iu },
-    {
-      key: "steps",
-      re: /^(?:Шаги|Steps|План\s+работ|Implementation\s+steps)(?![\p{L}\p{N}])/iu,
-      required: true,
-    },
-    {
-      key: "files",
-      re: /^(?:Затронутые|Затрагиваемые|Affected|Изменяемые\s+файлы|Files)(?![\p{L}\p{N}])/iu,
-      required: true,
-    },
-    {
-      key: "verify",
-      re: /^(?:Проверка|Verification|Тестирование|Testing|Acceptance)(?![\p{L}\p{N}])/iu,
-      required: true,
-    },
-    { key: "risks", re: /^(?:Риски|Risks)(?![\p{L}\p{N}])/iu },
-    { key: "outOfScope", re: /^(?:Вне\s+рамок|Out\s+of\s+scope)(?![\p{L}\p{N}])/iu },
-  ];
-
-  /**
-   * Header facts for the plan card: goal line, step / file counts and missing
-   * required sections. Self-contained (no outer helpers) — tests eval it.
-   */
-  function summarizePlanMarkdown(markdown) {
-    const lines = String(markdown || "").split(/\r?\n/);
-    const sections = {};
-    let current = "";
-    let goalInline = "";
-    const plain = (value) =>
-      String(value || "")
-        .replace(/[*_`]+/g, "")
-        .replace(/\s+/g, " ")
-        .trim();
-    for (const line of lines) {
-      const heading =
-        /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line) ||
-        /^\s{0,3}\*\*([^*]+?)\*\*\s*:?\s*(.*)$/.exec(line);
-      if (heading) {
-        const label = plain(heading[1]).replace(/:\s*$/, "");
-        const def = PLAN_SECTION_DEFS.find((d) => d.re.test(label));
-        if (def) {
-          current = def.key;
-          sections[current] = sections[current] || [];
-          // «## Цель: текст» / «**Цель:** текст» — goal on the heading line.
-          const rest =
-            plain(heading[2] || "") ||
-            plain(label.replace(def.re, "").replace(/^\s*[:—–-]\s*/, ""));
-          if (current === "goal" && rest) {
-            goalInline = rest;
-          }
-          continue;
-        }
-        if (/^\s{0,3}#{1,6}\s/.test(line)) {
-          current = "";
-          continue;
-        }
-      }
-      if (current) {
-        sections[current].push(line);
-      }
-    }
-    const topNumbered = (list) =>
-      list.filter((l) => /^\s{0,3}\d+[.)]\s+\S/.test(l)).length;
-    // Nested items under «1.» are indented 3 spaces — top level is ≤ 1.
-    const topItems = (list) =>
-      list.filter((l) => /^\s?(?:\d+[.)]|[-*+•])\s+\S/.test(l)).length;
-    let goal = goalInline;
-    if (!goal && sections.goal) {
-      const first = sections.goal.find((l) => l.trim());
-      goal = plain(first ? first.replace(/^\s*(?:[-*+•]|\d+[.)])\s+/, "") : "");
-    }
-    let steps = sections.steps
-      ? topNumbered(sections.steps) || topItems(sections.steps)
-      : 0;
-    if (!sections.steps) {
-      steps = topNumbered(lines);
-    }
-    const files = sections.files ? topItems(sections.files) : 0;
-    const missing = PLAN_SECTION_DEFS.filter(
-      (d) =>
-        d.required &&
-        !(sections[d.key] && sections[d.key].some((l) => l.trim())) &&
-        !(d.key === "goal" && goal) &&
-        !(d.key === "steps" && steps > 0)
-    ).map((d) => d.key);
-    return { goal, steps, files, missing };
-  }
-  // end summarizePlanMarkdown
 
   /** Drop blank paragraphs / lone <br> that inflate vertical gaps. */
   function stripEmptyPlanBlocks(root) {
@@ -423,8 +336,6 @@
     return { icon: "edit", cls: "is-modify" };
   }
 
-  const PLAN_PATH_LINE_RE =
-    /^(.+?\.[A-Za-z0-9]+|(?:[\w.@-]+\/)+[\w.@-]+)(?::(\d+)(?:\s*[-–]\s*(\d+))?)?$/;
 
   /** `src/a/b.ts:53-71` → compact chip «b.ts:53–71» (full path in title). */
   function planFileChipHtml(path, line, lineEnd) {
@@ -712,7 +623,7 @@
       + `</div>`;
   }
 
-  function setProposedPlanCollapsed(card, collapsed) {
+  export function setProposedPlanCollapsed(card, collapsed) {
     if (!(card instanceof HTMLElement)) {
       return;
     }
@@ -730,7 +641,7 @@
     });
   }
 
-  function openProposedPlanInTab(card) {
+  export function openProposedPlanInTab(card) {
     if (!(card instanceof HTMLElement)) {
       return;
     }
@@ -1095,7 +1006,7 @@
   }
 
   /** Toolbar on code blocks: toggle soft wrap, copy the code. */
-  function handleCodeBlockAction(btn) {
+  export function handleCodeBlockAction(btn) {
     const wrap = btn?.closest(".md-pre-wrap");
     if (!wrap) {
       return;
@@ -1127,7 +1038,7 @@
     }
   }
 
-  function toggleCodeBlock(toggle) {
+  export function toggleCodeBlock(toggle) {
     const wrap = toggle?.closest(".md-pre-wrap.is-collapsible");
     if (!wrap) {
       return;
@@ -1304,7 +1215,7 @@
   }
 
   /** Markdown (GFM): таблицы, списки, заголовки, код, ссылки, жирный/курсив и т.д. */
-  function renderInlineMarkdown(text, opts) {
+  export function renderInlineMarkdown(text, opts) {
     const raw = String(text || "");
     if (!raw) {
       return "";
@@ -1411,7 +1322,7 @@
    * When the turn already has a visible update_todo plan card, strip the
    * duplicated text plan from the assistant bubble before render/copy.
    */
-  function maybeStripTodoPlanText(el, text) {
+  export function maybeStripTodoPlanText(el, text) {
     const value = String(text || "");
     if (!value.trim()) {
       return value;
@@ -1434,7 +1345,7 @@
   }
 
   /** Однострочный Markdown для короткого описания агента. */
-  function renderPreviewMarkdown(text) {
+  export function renderPreviewMarkdown(text) {
     const raw = String(text || "");
     if (!raw) {
       return "";

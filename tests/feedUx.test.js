@@ -4,7 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
-const panel = fs.readFileSync(path.join(root, "media/panel.js"), "utf8");
+const { bundleText } = require("./helpers/bundle-text");
+const panel = bundleText(fs.readFileSync(path.join(root, "media/panel.js"), "utf8"));
 const styles = fs.readFileSync(path.join(root, "media/panel.css"), "utf8");
 const build = fs.readFileSync(path.join(root, "scripts/build-panel.js"), "utf8");
 
@@ -17,7 +18,7 @@ test("feed UX module is part of the panel bundle", () => {
     "onFeedTurnKey",
     "updateFeed",
   ]) {
-    assert.match(panel, new RegExp(`function ${fn}\\(`));
+    assert.match(panel, new RegExp(`function ${fn}\\d*\\(`));
   }
 });
 
@@ -103,7 +104,7 @@ test("turn map ticks sit right next to the 10px chat scrollbar", () => {
   assert.match(styles, /\.feed-turn-map \{[^}]*right: 10px;[^}]*width: 10px;/);
   assert.match(styles, /\.feed-turn-tick \{[^}]*left: 1px;[^}]*width: 8px;/);
   // Compact stack at an even step, vertically centered — not by scroll offset.
-  assert.match(panel, /const FEED_TICK_STEP = 8;/);
+  assert.match(panel, /(?:const|var|let) FEED_TICK_STEP = 8;/);
   assert.match(panel, /const stackTop = Math\.max\(0, \(track - stackHeight\) \/ 2\);/);
   assert.match(panel, /stackTop \+ i \* step/);
 });
