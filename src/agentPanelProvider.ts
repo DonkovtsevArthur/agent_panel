@@ -143,6 +143,7 @@ import type { FigmaStatusPayload } from "./mcpBundle";
 import { installPlugin, uninstallPlugin } from "./plugins/install";
 import { setPluginEnabled } from "./plugins/loader";
 import { buildPluginsListPayload } from "./plugins/payload";
+import { writePluginSettings } from "./plugins/settingsStore";
 import type { McpServerRuntimeStatus } from "./mcp/types";
 import type {
   HostToWebview,
@@ -2763,6 +2764,14 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       case "pluginsOpenPath":
         await this.handleSkillsOpenPath(String(message.path || ""));
         break;
+      case "pluginsSaveSettings": {
+        const pluginName = String(message.name || "").trim();
+        if (pluginName) {
+          writePluginSettings(pluginName, message.values || {});
+          this.postPluginsList();
+        }
+        break;
+      }
       case "listProviderModels":
         await this.handleListProviderModels(message);
         break;

@@ -9,6 +9,49 @@
       : t("pluginsScopeGlobal");
   }
 
+  /** One field of a plugin settings page (contributes.settings.fields). */
+  function pluginSettingFieldHtml(field, savedValue) {
+    const name = String(field.id || "");
+    const label = String(field.label || name);
+    const value =
+      savedValue !== undefined
+        ? savedValue
+        : field.default !== undefined
+          ? field.default
+          : field.type === "toggle"
+            ? false
+            : "";
+    if (field.type === "toggle") {
+      return (
+        `<label class="plugin-setting-row">` +
+        `<input type="checkbox" class="plugin-setting-input" data-field="${escapeHtml(name)}" ${value ? "checked" : ""} /> ` +
+        `<span>${escapeHtml(label)}</span></label>`
+      );
+    }
+    if (field.type === "select") {
+      const options = (field.options || [])
+        .map((opt) => {
+          const o = typeof opt === "string" ? { value: opt, label: opt } : opt;
+          const optValue = String(o.value ?? "");
+          return `<option value="${escapeHtml(optValue)}" ${optValue === String(value) ? "selected" : ""}>${escapeHtml(String(o.label ?? optValue))}</option>`;
+        })
+        .join("");
+      return (
+        `<label class="plugin-setting-row"><span>${escapeHtml(label)}</span>` +
+        `<select class="plugin-setting-input" data-field="${escapeHtml(name)}">${options}</select></label>`
+      );
+    }
+    const type =
+      field.type === "number" ? "number" : field.secret ? "password" : "text";
+    // Secret values are masked in payloads — never echo the mask back; an
+    // empty secret field on Save means "keep the stored value".
+    const shown = type === "password" ? "" : String(value ?? "");
+    return (
+      `<label class="plugin-setting-row"><span>${escapeHtml(label)}</span>` +
+      `<input type="${type}" class="plugin-setting-input" data-field="${escapeHtml(name)}" value="${escapeHtml(shown)}" /></label>`
+    );
+  }
+
   export function renderPluginsSettings() {
     const list = document.getElementById("pluginsList");
     const empty = document.getElementById("pluginsEmpty");
@@ -31,6 +74,14 @@
 
       const contributes = [];
       const contrib = plugin.contributes || {};
+      const settingsPage =
+        plugin.settings && Array.isArray(plugin.settings.fields)
+          ? plugin.settings
+          : null;
+      const settingsFields = settingsPage ? settingsPage.fields : [];
+      const settingsBtnHtml = settingsFields.length
+        ? `<button type="button" class="icon-btn plugin-settings-btn" data-name="${escapeHtml(plugin.name)}" title="${escapeHtml(t("pluginsSettings"))}" aria-label="${escapeHtml(t("pluginsSettings"))}"><span class="material-symbols-outlined" aria-hidden="true">settings</span></button>`
+        : "";
       if (contrib.skills) {
         contributes.push(`${contrib.skills} ${t("pluginsLabelSkills")}`);
       }
@@ -56,6 +107,7 @@
         `</div>` +
         `<p class="mcp-server-meta"></p>` +
         `<p class="plugin-error" hidden></p>` +
+        `<div class="plugin-settings-block" hidden></div>` +
         `</div>` +
         `<div class="mcp-server-actions">` +
         `<label class="mcp-switch" title="${escapeHtml(t("pluginsSection"))}">` +
@@ -71,6 +123,7 @@
         )}" aria-label="${escapeHtml(t("pluginsOpen"))}">` +
         `<span class="material-symbols-outlined" aria-hidden="true">folder_open</span>` +
         `</button>` +
+        settingsBtnHtml +
         `<button type="button" class="icon-btn plugin-delete-btn" data-name="${escapeHtml(
           plugin.name
         )}" title="${escapeHtml(
@@ -87,20 +140,44 @@
       if (badges[1]) badges[1].textContent = `v${plugin.version || "0.0.0"}`;
       card.querySelector(".mcp-server-meta").textContent =
         contributes.join(" · ");
-      const errEl = card.querySelector(".plugin-error");
+      const errEl = /** @type {HTMLElement | null} */ (
+        card.querySelector(".plugin-error")
+      );
       const errors = Array.isArray(plugin.errors) ? plugin.errors : [];
       if (errors.length) {
         errEl.hidden = false;
         errEl.textContent = `${t("pluginsProblems")}: ${errors.join("; ")}`;
       }
+      if (settingsFields.length) {
+        const block = card.querySelector(".plugin-settings-block");
+        if (block) {
+          const saved = (settingsPage && settingsPage.values) || {};
+          block.innerHTML =
+            settingsFields
+              .map((field) =>
+                pluginSettingFieldHtml(field, saved[String(field.id || "")])
+              )
+              .join("") +
+            `<button type="button" class="text-btn plugin-save-btn" data-name="${escapeHtml(plugin.name)}">${escapeHtml(t("pluginsSave"))}</button>`;
+        }
+      }
       list.appendChild(card);
     }
   }
 
+  /** event.target → Element, so .closest() type-checks in handlers. */
+  function closestFrom(target, selector) {
+    return target instanceof Element ? target.closest(selector) : null;
+  }
+
   function initPluginsSettings() {
     const installBtn = document.getElementById("pluginsInstallBtn");
-    const installInput = document.getElementById("pluginsInstallInput");
-    const scopeSelect = document.getElementById("pluginsScopeSelect");
+    const installInput = /** @type {HTMLInputElement | null} */ (
+      document.getElementById("pluginsInstallInput")
+    );
+    const scopeSelect = /** @type {HTMLSelectElement | null} */ (
+      document.getElementById("pluginsScopeSelect")
+    );
     const refreshBtn = document.getElementById("pluginsRefreshBtn");
     const list = document.getElementById("pluginsList");
 
@@ -141,7 +218,7 @@
       return;
     }
     list.addEventListener("click", (event) => {
-      const openBtn = event.target.closest(".plugin-open-btn");
+      const openBtn = closestFrom(event.target, ".plugin-open-btn");
       if (openBtn) {
         const name = openBtn.getAttribute("data-name") || "";
         const plugin = (pluginsCache.plugins || []).find(
@@ -155,7 +232,40 @@
         }
         return;
       }
-      const deleteBtn = event.target.closest(".plugin-delete-btn");
+      const settingsBtn = closestFrom(event.target, ".plugin-settings-btn");
+      if (settingsBtn) {
+        const card = settingsBtn.closest(".plugin-card");
+        const block = card && card.querySelector(".plugin-settings-block");
+        if (block) {
+          block.hidden = !block.hidden;
+        }
+        return;
+      }
+      const saveBtn = closestFrom(event.target, ".plugin-save-btn");
+      if (saveBtn) {
+        const name = saveBtn.getAttribute("data-name") || "";
+        const card = saveBtn.closest(".plugin-card");
+        const block = card && card.querySelector(".plugin-settings-block");
+        if (name && block) {
+          const values = {};
+          for (const input of block.querySelectorAll(".plugin-setting-input")) {
+            const field = input.getAttribute("data-field") || "";
+            if (input.type === "checkbox") {
+              values[field] = input.checked;
+            } else if (input.type === "password" && !input.value) {
+              // unchanged secret — keep the stored value
+              continue;
+            } else if (input.type === "number") {
+              values[field] = input.value === "" ? null : Number(input.value);
+            } else {
+              values[field] = input.value;
+            }
+          }
+          host.postMessage({ type: "pluginsSaveSettings", name, values });
+        }
+        return;
+      }
+      const deleteBtn = closestFrom(event.target, ".plugin-delete-btn");
       if (deleteBtn) {
         const name = deleteBtn.getAttribute("data-name") || "";
         if (name) {
@@ -164,7 +274,7 @@
       }
     });
     list.addEventListener("change", (event) => {
-      const toggle = event.target.closest(".plugin-enable-toggle");
+      const toggle = closestFrom(event.target, ".plugin-enable-toggle");
       if (toggle) {
         host.postMessage({
           type: "pluginsSetEnabled",

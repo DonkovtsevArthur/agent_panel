@@ -181,13 +181,6 @@ media/src/panel/12-settings-mcp-skills.js(612,42): TS2339
 media/src/panel/12-settings-mcp-skills.js(613,42): TS2339
 media/src/panel/12-settings-mcp-skills.js(614,54): TS2339
 media/src/panel/12-settings-mcp-skills.js(615,70): TS2339
-media/src/panel/12b-settings-plugins.js(108,48): TS2339
-media/src/panel/12b-settings-plugins.js(116,38): TS2339
-media/src/panel/12b-settings-plugins.js(121,22): TS2339
-media/src/panel/12b-settings-plugins.js(144,36): TS2339
-media/src/panel/12b-settings-plugins.js(158,38): TS2339
-media/src/panel/12b-settings-plugins.js(167,35): TS2339
-media/src/panel/12b-settings-plugins.js(93,15): TS2339
 media/src/panel/13-settings-persist-modes.js(123,27): TS2339
 media/src/panel/13-settings-persist-modes.js(132,34): TS2339
 media/src/panel/13-settings-persist-modes.js(135,28): TS2339

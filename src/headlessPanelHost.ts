@@ -127,6 +127,7 @@ import { discardPaths } from "./discardPaths";
 import { installPlugin, uninstallPlugin } from "./plugins/install";
 import { setPluginEnabled } from "./plugins/loader";
 import { buildPluginsListPayload } from "./plugins/payload";
+import { writePluginSettings } from "./plugins/settingsStore";
 import {
   commitAndPushPaths,
   commitStepToUiMessage,
@@ -756,6 +757,16 @@ export class HeadlessPanelHost {
         return this.handlePluginsUninstall(String(msg.name || ""));
       case "pluginsOpenPath":
         return { ok: true, deferred: true, type: msg.type };
+      case "pluginsSaveSettings": {
+        const pluginName = String(msg.name || "").trim();
+        if (!pluginName) {
+          return { ok: false };
+        }
+        const values = (msg.values || {}) as Record<string, unknown>;
+        writePluginSettings(pluginName, values);
+        this.postPluginsList();
+        return { ok: true };
+      }
       default:
         return { ok: true, deferred: true, type: msg.type };
     }

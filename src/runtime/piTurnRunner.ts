@@ -118,6 +118,15 @@ import {
   listHarborDeferredSystemTools,
   setSessionToolLoadout,
 } from "../toolLoadoutExtension";
+import {
+  evaluatePluginToolHooks,
+  peekPluginAppendPrompts,
+  runPluginTurnEnd,
+  runPluginTurnStart,
+  type PluginHookNotify,
+} from "../plugins/hooksRuntime";
+import { pluginTools } from "../plugins/loader";
+import { createPluginTool } from "../plugins/toolsRuntime";
 import { parseQualifiedToolName, qualifyMcpToolName } from "../mcp/types";
 import {
   TOOL_ACTIVATE_TOOL,
@@ -1112,6 +1121,8 @@ function buildPiAppendPrompt(
       ? `# Mode: ${modeDef.label || modeDef.id}\n${String(modeDef.prompt).trim()}`
       : "",
     toolsLine,
+    // Plugin hooks `appendPrompt` text active for this turn (hooksRuntime).
+    ...peekPluginAppendPrompts(),
   ];
   const ruleParts = parts.map((part) => String(part || "").trim()).filter(Boolean);
   // PI-Desktop semantics: one instruction file (project `.pi/APPEND_SYSTEM.md`
@@ -1139,7 +1150,8 @@ function piSessionFingerprint(
   agentMode: string | undefined,
   loadoutEnabled: boolean,
   instructionsHash: string,
-  mcpFingerprint: string
+  mcpFingerprint: string,
+  pluginToolsHash: string
 ): string {
   return [
     providerId,
@@ -1148,12 +1160,39 @@ function piSessionFingerprint(
     `loadout:${loadoutFingerprint(loadoutEnabled)}`,
     `instructions:${instructionsHash}`,
     `mcp:${mcpFingerprint}`,
+    `pluginTools:${pluginToolsHash}`,
   ].join("|");
 }
 
 /** Same readonly derivation `createLiveSession` uses, for the fingerprint. */
 function piTurnReadonlyMode(options: AgentTurnOptions): boolean {
   return isReadonlyPolicy(getModeById(options.agentMode).tools);
+}
+
+/** Plugin hook `notify` → a visible text step in the panel feed. */
+let pluginNotifySeq = 0;
+function createPluginHookNotifier(callbacks: {
+  onStep?: (event: any) => void;
+}): PluginHookNotify {
+  return (pluginId, hookId, message) => {
+    callbacks.onStep?.({
+      stepId: `plugin-hook-${pluginNotifySeq++}`,
+      kind: "text",
+      text: `[${pluginId} · ${hookId}] ${message}`,
+    });
+  };
+}
+
+/** Plugin tool names — adding/removing one must recreate the session. */
+function pluginToolsFingerprint(cwd: string): string {
+  try {
+    return pluginTools(cwd)
+      .map((t) => t.name)
+      .sort()
+      .join(",");
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -1389,6 +1428,10 @@ async function createLiveSession(
     .map((tool) => String((tool as { name?: string })?.name || ""))
     .filter(Boolean)
     .filter((name) => !readonlyMode || !isWriteToolName(name));
+  // Plugin tools (contributes.tools): shell / HTTP tools declared as data.
+  // Never in read-only modes (Plan / Ask / custom readonly policy).
+  const pluginToolRows = readonlyMode ? [] : pluginTools(cwd);
+  const pluginToolNames = pluginToolRows.map((t) => t.name);
   const toolNames = [
     ...coreToolNames,
     ASK_QUESTION_TOOL,
@@ -1397,6 +1440,7 @@ async function createLiveSession(
     ...(loadoutEnabled
       ? [...loadoutOptionalNames, TOOL_ACTIVATE_TOOL]
       : [...extraToolNames, FETCH_WEB_CONTENT_TOOL]),
+    ...pluginToolNames,
     ...(spawnAgentEnabled && !loadoutOptionalNames.includes(TOOL_SPAWN_AGENT)
       ? [TOOL_SPAWN_AGENT]
       : []),
@@ -1441,6 +1485,20 @@ async function createLiveSession(
               if (gitReason) {
                 return { block: true, reason: gitReason };
               }
+              // Plugin hooks (contributes.hooks): declarative `block` actions,
+              // before approval — the model sees the reason and continues.
+              const pluginBlock = (
+                await evaluatePluginToolHooks(
+                  cwd,
+                  "beforeTool",
+                  toolName,
+                  event?.input,
+                  createPluginHookNotifier(options.callbacks)
+                )
+              ).block;
+              if (pluginBlock) {
+                return { block: true, reason: pluginBlock };
+              }
               // The pre-run workspace snapshot must land before anything that
               // can touch files. Reads / todo / MCP metadata never wait for it.
               if (isWriteToolName(toolName)) {
@@ -1472,6 +1530,18 @@ async function createLiveSession(
                 };
               }
               return undefined;
+            });
+            // Plugin hooks `afterTool` (contributes.hooks): actions after the
+            // call finished; `input` is not available at this event, so a
+            // hook with `when.inputMatches` never matches afterTool.
+            pi.on("tool_execution_end", (event: any) => {
+              void evaluatePluginToolHooks(
+                cwd,
+                "afterTool",
+                String(event?.toolName || ""),
+                undefined,
+                createPluginHookNotifier(options.callbacks)
+              );
             });
           },
         },
@@ -1528,6 +1598,9 @@ async function createLiveSession(
     createAskQuestionTool(createPiTool),
     createFetchWebContentTool(createPiTool),
   ];
+  for (const pluginTool of pluginToolRows) {
+    customTools.push(createPluginTool(createPiTool, pluginTool, cwd));
+  }
   if (loadoutState) {
     customTools.push(createPiActivateTool(loadoutState, loadoutSessionRef));
   }
@@ -1575,7 +1648,8 @@ async function createLiveSession(
       options.agentMode,
       loadoutEnabled,
       piInstructionsFingerprint(options),
-      mcpFingerprint
+      mcpFingerprint,
+      pluginToolsFingerprint(cwd)
     ),
   };
 }
@@ -1767,6 +1841,10 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
       .map((m) => String(m.text || ""))
   );
   setHarborGitGuardAllowShellGit(isToolGroupAutoApproved("commands"));
+  // Plugin hooks (contributes.hooks): turnStart actions run first — their
+  // appendPrompt text joins this turn's system prompt (fingerprint below).
+  const pluginNotify = createPluginHookNotifier(options.callbacks);
+  await runPluginTurnStart(workspaceCwd(options), pluginNotify);
   // A pasted Figma URL with Harbor Figma MCP disconnected → surface the
   // «connect in Settings» toast first, before anything else touches the turn
   // (same gate and priority the legacy runtime used: right after the guards).
@@ -1836,7 +1914,8 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
     options.agentMode,
     getConfig().tools.onDemand !== false,
     piInstructionsFingerprint(options),
-    mcpFingerprint
+    mcpFingerprint,
+    pluginToolsFingerprint(workspaceCwd(options))
   );
   let live = sessions.get(chatId);
   const reusedSession = Boolean(
@@ -2171,6 +2250,9 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
     unsubscribe();
     timing.end("send");
     logTurnTiming(options.chatId || "", timing);
+    // Plugin hooks `turnEnd` — fire-and-forget: a slow hook must not hold
+    // the feed (turnEnd hooks may run commands with their own timeout).
+    void runPluginTurnEnd(workspaceCwd(options), pluginNotify);
   }
 
   if (errorText) {

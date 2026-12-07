@@ -874,6 +874,26 @@
     return source === "workspace" ? t("pluginsScopeWorkspace") : t("pluginsScopeGlobal");
   }
   __name(pluginSourceLabel, "pluginSourceLabel");
+  function pluginSettingFieldHtml(field, savedValue) {
+    const name = String(field.id || "");
+    const label = String(field.label || name);
+    const value = savedValue !== void 0 ? savedValue : field.default !== void 0 ? field.default : field.type === "toggle" ? false : "";
+    if (field.type === "toggle") {
+      return `<label class="plugin-setting-row"><input type="checkbox" class="plugin-setting-input" data-field="${(0, import_markdown_prep.escapeHtml)(name)}" ${value ? "checked" : ""} /> <span>${(0, import_markdown_prep.escapeHtml)(label)}</span></label>`;
+    }
+    if (field.type === "select") {
+      const options = (field.options || []).map((opt) => {
+        const o = typeof opt === "string" ? { value: opt, label: opt } : opt;
+        const optValue = String(o.value ?? "");
+        return `<option value="${(0, import_markdown_prep.escapeHtml)(optValue)}" ${optValue === String(value) ? "selected" : ""}>${(0, import_markdown_prep.escapeHtml)(String(o.label ?? optValue))}</option>`;
+      }).join("");
+      return `<label class="plugin-setting-row"><span>${(0, import_markdown_prep.escapeHtml)(label)}</span><select class="plugin-setting-input" data-field="${(0, import_markdown_prep.escapeHtml)(name)}">${options}</select></label>`;
+    }
+    const type = field.type === "number" ? "number" : field.secret ? "password" : "text";
+    const shown = type === "password" ? "" : String(value ?? "");
+    return `<label class="plugin-setting-row"><span>${(0, import_markdown_prep.escapeHtml)(label)}</span><input type="${type}" class="plugin-setting-input" data-field="${(0, import_markdown_prep.escapeHtml)(name)}" value="${(0, import_markdown_prep.escapeHtml)(shown)}" /></label>`;
+  }
+  __name(pluginSettingFieldHtml, "pluginSettingFieldHtml");
   function renderPluginsSettings() {
     const list = document.getElementById("pluginsList");
     const empty = document.getElementById("pluginsEmpty");
@@ -891,6 +911,9 @@
       card.dataset.name = plugin.name;
       const contributes = [];
       const contrib = plugin.contributes || {};
+      const settingsPage = plugin.settings && Array.isArray(plugin.settings.fields) ? plugin.settings : null;
+      const settingsFields = settingsPage ? settingsPage.fields : [];
+      const settingsBtnHtml = settingsFields.length ? `<button type="button" class="icon-btn plugin-settings-btn" data-name="${(0, import_markdown_prep.escapeHtml)(plugin.name)}" title="${(0, import_markdown_prep.escapeHtml)(t("pluginsSettings"))}" aria-label="${(0, import_markdown_prep.escapeHtml)(t("pluginsSettings"))}"><span class="material-symbols-outlined" aria-hidden="true">settings</span></button>` : "";
       if (contrib.skills) {
         contributes.push(`${contrib.skills} ${t("pluginsLabelSkills")}`);
       }
@@ -905,13 +928,13 @@
           `${contrib.mcpServers.length} ${t("pluginsLabelMcp")}`
         );
       }
-      card.innerHTML = `<div class="mcp-server-icon"><span class="material-symbols-outlined" aria-hidden="true">extension</span></div><div class="mcp-server-main"><div class="mcp-server-title-row"><span class="mcp-server-name"></span><span class="mcp-badge"></span><span class="mcp-badge mcp-badge-tools"></span></div><p class="mcp-server-meta"></p><p class="plugin-error" hidden></p></div><div class="mcp-server-actions"><label class="mcp-switch" title="${(0, import_markdown_prep.escapeHtml)(t("pluginsSection"))}"><input type="checkbox" class="plugin-enable-toggle" data-name="${(0, import_markdown_prep.escapeHtml)(
+      card.innerHTML = `<div class="mcp-server-icon"><span class="material-symbols-outlined" aria-hidden="true">extension</span></div><div class="mcp-server-main"><div class="mcp-server-title-row"><span class="mcp-server-name"></span><span class="mcp-badge"></span><span class="mcp-badge mcp-badge-tools"></span></div><p class="mcp-server-meta"></p><p class="plugin-error" hidden></p><div class="plugin-settings-block" hidden></div></div><div class="mcp-server-actions"><label class="mcp-switch" title="${(0, import_markdown_prep.escapeHtml)(t("pluginsSection"))}"><input type="checkbox" class="plugin-enable-toggle" data-name="${(0, import_markdown_prep.escapeHtml)(
         plugin.name
       )}" ${plugin.enabled ? "checked" : ""} /><span class="mcp-switch-track"></span></label><button type="button" class="icon-btn plugin-open-btn" data-name="${(0, import_markdown_prep.escapeHtml)(
         plugin.name
       )}" title="${(0, import_markdown_prep.escapeHtml)(
         t("pluginsOpen")
-      )}" aria-label="${(0, import_markdown_prep.escapeHtml)(t("pluginsOpen"))}"><span class="material-symbols-outlined" aria-hidden="true">folder_open</span></button><button type="button" class="icon-btn plugin-delete-btn" data-name="${(0, import_markdown_prep.escapeHtml)(
+      )}" aria-label="${(0, import_markdown_prep.escapeHtml)(t("pluginsOpen"))}"><span class="material-symbols-outlined" aria-hidden="true">folder_open</span></button>` + settingsBtnHtml + `<button type="button" class="icon-btn plugin-delete-btn" data-name="${(0, import_markdown_prep.escapeHtml)(
         plugin.name
       )}" title="${(0, import_markdown_prep.escapeHtml)(
         t("pluginsUninstall")
@@ -921,20 +944,42 @@
       if (badges[0]) badges[0].textContent = pluginSourceLabel(plugin.source);
       if (badges[1]) badges[1].textContent = `v${plugin.version || "0.0.0"}`;
       card.querySelector(".mcp-server-meta").textContent = contributes.join(" \xB7 ");
-      const errEl = card.querySelector(".plugin-error");
+      const errEl = (
+        /** @type {HTMLElement | null} */
+        card.querySelector(".plugin-error")
+      );
       const errors = Array.isArray(plugin.errors) ? plugin.errors : [];
       if (errors.length) {
         errEl.hidden = false;
         errEl.textContent = `${t("pluginsProblems")}: ${errors.join("; ")}`;
       }
+      if (settingsFields.length) {
+        const block = card.querySelector(".plugin-settings-block");
+        if (block) {
+          const saved = settingsPage && settingsPage.values || {};
+          block.innerHTML = settingsFields.map(
+            (field) => pluginSettingFieldHtml(field, saved[String(field.id || "")])
+          ).join("") + `<button type="button" class="text-btn plugin-save-btn" data-name="${(0, import_markdown_prep.escapeHtml)(plugin.name)}">${(0, import_markdown_prep.escapeHtml)(t("pluginsSave"))}</button>`;
+        }
+      }
       list.appendChild(card);
     }
   }
   __name(renderPluginsSettings, "renderPluginsSettings");
+  function closestFrom(target, selector) {
+    return target instanceof Element ? target.closest(selector) : null;
+  }
+  __name(closestFrom, "closestFrom");
   function initPluginsSettings() {
     const installBtn = document.getElementById("pluginsInstallBtn");
-    const installInput = document.getElementById("pluginsInstallInput");
-    const scopeSelect = document.getElementById("pluginsScopeSelect");
+    const installInput = (
+      /** @type {HTMLInputElement | null} */
+      document.getElementById("pluginsInstallInput")
+    );
+    const scopeSelect = (
+      /** @type {HTMLSelectElement | null} */
+      document.getElementById("pluginsScopeSelect")
+    );
     const refreshBtn = document.getElementById("pluginsRefreshBtn");
     const list = document.getElementById("pluginsList");
     const sendInstall = /* @__PURE__ */ __name(() => {
@@ -971,7 +1016,7 @@
       return;
     }
     list.addEventListener("click", (event) => {
-      const openBtn = event.target.closest(".plugin-open-btn");
+      const openBtn = closestFrom(event.target, ".plugin-open-btn");
       if (openBtn) {
         const name = openBtn.getAttribute("data-name") || "";
         const plugin = (pluginsCache.plugins || []).find(
@@ -985,7 +1030,39 @@
         }
         return;
       }
-      const deleteBtn = event.target.closest(".plugin-delete-btn");
+      const settingsBtn = closestFrom(event.target, ".plugin-settings-btn");
+      if (settingsBtn) {
+        const card = settingsBtn.closest(".plugin-card");
+        const block = card && card.querySelector(".plugin-settings-block");
+        if (block) {
+          block.hidden = !block.hidden;
+        }
+        return;
+      }
+      const saveBtn = closestFrom(event.target, ".plugin-save-btn");
+      if (saveBtn) {
+        const name = saveBtn.getAttribute("data-name") || "";
+        const card = saveBtn.closest(".plugin-card");
+        const block = card && card.querySelector(".plugin-settings-block");
+        if (name && block) {
+          const values = {};
+          for (const input of block.querySelectorAll(".plugin-setting-input")) {
+            const field = input.getAttribute("data-field") || "";
+            if (input.type === "checkbox") {
+              values[field] = input.checked;
+            } else if (input.type === "password" && !input.value) {
+              continue;
+            } else if (input.type === "number") {
+              values[field] = input.value === "" ? null : Number(input.value);
+            } else {
+              values[field] = input.value;
+            }
+          }
+          host.postMessage({ type: "pluginsSaveSettings", name, values });
+        }
+        return;
+      }
+      const deleteBtn = closestFrom(event.target, ".plugin-delete-btn");
       if (deleteBtn) {
         const name = deleteBtn.getAttribute("data-name") || "";
         if (name) {
@@ -994,7 +1071,7 @@
       }
     });
     list.addEventListener("change", (event) => {
-      const toggle = event.target.closest(".plugin-enable-toggle");
+      const toggle = closestFrom(event.target, ".plugin-enable-toggle");
       if (toggle) {
         host.postMessage({
           type: "pluginsSetEnabled",
@@ -20174,6 +20251,8 @@ ${text}`;
       pluginsStateHint: "A disabled plugin contributes nothing. On/off state is shared between VS Code and WebStorm.",
       pluginsUninstall: "Remove",
       pluginsOpen: "Open folder",
+      pluginsSettings: "Plugin settings",
+      pluginsSave: "Save",
       pluginsProblems: "Problems",
       pluginsLabelSkills: "skills",
       pluginsLabelCommands: "commands",
@@ -20769,6 +20848,8 @@ ${text}`;
       pluginsStateHint: "\u0412\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044B\u0439 \u043F\u043B\u0430\u0433\u0438\u043D \u043D\u0438\u0447\u0435\u0433\u043E \u043D\u0435 \u0434\u043E\u0431\u0430\u0432\u043B\u044F\u0435\u0442. \u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0432\u043A\u043B/\u0432\u044B\u043A\u043B \u043E\u0431\u0449\u0435\u0435 \u0434\u043B\u044F VS Code \u0438 WebStorm.",
       pluginsUninstall: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C",
       pluginsOpen: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u043F\u0430\u043F\u043A\u0443",
+      pluginsSettings: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043F\u043B\u0430\u0433\u0438\u043D\u0430",
+      pluginsSave: "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C",
       pluginsProblems: "\u041F\u0440\u043E\u0431\u043B\u0435\u043C\u044B",
       pluginsLabelSkills: "\u0441\u043A\u0438\u043B\u043B\u043E\u0432",
       pluginsLabelCommands: "\u043A\u043E\u043C\u0430\u043D\u0434",

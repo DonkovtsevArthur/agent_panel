@@ -34,6 +34,20 @@ const {
   installPlugin,
   uninstallPlugin,
 } = require("../out/plugins/install.js");
+const {
+  writePluginSettings,
+  readPluginSettings,
+} = require("../out/plugins/settingsStore.js");
+const {
+  buildPluginsListPayload,
+  SECRET_SETTINGS_MASK,
+} = require("../out/plugins/payload.js");
+const {
+  matchPluginHookWhen,
+  substitutePluginTemplate,
+  peekPluginAppendPrompts,
+  resetPluginPromptBuffers,
+} = require("../out/plugins/hooksRuntime.js");
 
 function writePlugin(root, name, manifest, files = {}) {
   const dir = path.join(root, name);
@@ -402,4 +416,180 @@ test("plugins with manifest errors contribute no providers or models", () => {
   assert.ok(bad.errors.length > 0);
   assert.equal(pluginProviders(cwd, { force: true }).length, 0);
   assert.equal(pluginModels(cwd, { force: true }).length, 0);
+});
+
+test("parsePluginManifest validates hooks, tools and settings", () => {
+  const ok = parsePluginManifest({
+    name: "acme-ext",
+    contributes: {
+      hooks: [
+        {
+          id: "guard",
+          event: "beforeTool",
+          when: { tools: ["bash"] },
+          actions: [{ type: "block", reason: "no" }],
+        },
+        {
+          id: "note",
+          event: "turnStart",
+          actions: [{ type: "notify", message: "hi" }],
+        },
+      ],
+      tools: [
+        {
+          name: "deploy_status",
+          description: "d",
+          run: { command: "echo" },
+          args: ["$target"],
+        },
+      ],
+      settings: {
+        fields: [
+          { id: "api_token", type: "text", secret: true },
+          { id: "retries", type: "number", default: 3 },
+          { id: "mode", type: "select", options: ["fast", "safe"] },
+        ],
+      },
+    },
+  });
+  assert.deepEqual(ok.errors, []);
+  const hooks = ok.manifest.contributes.hooks;
+  assert.equal(hooks.length, 2);
+  assert.equal(hooks[0].event, "beforeTool");
+  assert.deepEqual(hooks[0].when.tools, ["bash"]);
+  assert.equal(hooks[0].actions[0].type, "block");
+  const tool = ok.manifest.contributes.tools[0];
+  assert.equal(tool.run.kind, "command");
+  assert.equal(tool.run.command, "echo");
+  assert.deepEqual(tool.args, ["$target"]);
+  const fields = ok.manifest.contributes.settings.fields;
+  assert.equal(fields[0].secret, true);
+  assert.equal(fields[1].default, 3);
+  assert.deepEqual(fields[2].options, ["fast", "safe"]);
+
+  // Bad event, shadowed tool name, bad settings id, unknown action.
+  const bad = parsePluginManifest({
+    name: "bad-ext",
+    contributes: {
+      hooks: [{ id: "h", event: "onFire", actions: [{ type: "notify", message: "x" }] }],
+      tools: [{ id: "t", name: "read", description: "d", run: { command: "x" } }],
+      settings: { fields: [{ id: "Token", type: "text" }] },
+    },
+  });
+  assert.ok(bad.errors.some((e) => e.includes("event")));
+  assert.ok(bad.errors.some((e) => e.includes("shadows a built-in")));
+  assert.ok(bad.errors.some((e) => e.includes("\"id\" must match")));
+
+  const dupHook = parsePluginManifest({
+    name: "dup-hook",
+    contributes: {
+      hooks: [
+        { id: "h", event: "turnEnd", actions: [{ type: "notify", message: "a" }] },
+        { id: "h", event: "turnEnd", actions: [{ type: "notify", message: "b" }] },
+      ],
+    },
+  });
+  assert.ok(dupHook.errors.some((e) => e.includes("duplicate id")));
+
+  const badAction = parsePluginManifest({
+    name: "bad-action",
+    contributes: {
+      hooks: [{ id: "h", event: "beforeTool", actions: [{ type: "exec" }] }],
+    },
+  });
+  assert.ok(badAction.errors.some((e) => e.includes("unknown action type")));
+
+  const noReason = parsePluginManifest({
+    name: "no-reason",
+    contributes: {
+      hooks: [{ id: "h", event: "beforeTool", actions: [{ type: "block" }] }],
+    },
+  });
+  assert.ok(noReason.errors.some((e) => e.includes("block needs")));
+
+  const reserved = parsePluginManifest({
+    name: "reserved-tool",
+    contributes: {
+      tools: [{ name: "plugin__x", description: "d", run: { command: "x" } }],
+    },
+  });
+  assert.ok(reserved.errors.some((e) => e.includes("reserved")));
+});
+
+test("plugin hooks: when-filter matching and template substitution", () => {
+  const toolsWhen = {
+    id: "h1",
+    event: "beforeTool",
+    when: { tools: ["bash", "edit_*"] },
+    actions: [],
+  };
+  assert.equal(matchPluginHookWhen(toolsWhen, "bash", {}), true);
+  assert.equal(matchPluginHookWhen(toolsWhen, "edit_write", {}), true);
+  assert.equal(matchPluginHookWhen(toolsWhen, "read", {}), false);
+  const inputWhen = {
+    id: "h2",
+    event: "beforeTool",
+    when: { inputMatches: "force" },
+    actions: [],
+  };
+  assert.equal(matchPluginHookWhen(inputWhen, "bash", { cmd: "push --force" }), true);
+  assert.equal(matchPluginHookWhen(inputWhen, "bash", { cmd: "git pull" }), false);
+  assert.equal(
+    matchPluginHookWhen({ id: "h", event: "turnEnd", actions: [] }, "anything", null),
+    true
+  );
+
+  writePluginSettings("acme-ext", { retries: 3, api_token: "hunter2" });
+  assert.equal(
+    substitutePluginTemplate("r=$settings.retries", "acme-ext", {}),
+    "r=3"
+  );
+  assert.equal(
+    substitutePluginTemplate("t=$settings.api_token", "acme-ext", {}),
+    "t=hunter2"
+  );
+  assert.equal(
+    substitutePluginTemplate("f=$target/$other", "acme-ext", { target: "prod" }),
+    "f=prod/$other"
+  );
+  assert.equal(
+    substitutePluginTemplate("e=${HOME}", "acme-ext", {}),
+    `e=${process.env.HOME}`
+  );
+
+  resetPluginPromptBuffers();
+  assert.deepEqual(peekPluginAppendPrompts(), []);
+});
+
+test("plugin settings store merges and payload masks secrets with defaults", () => {
+  const cwd = setup();
+  writePluginSettings("cfg", { api_token: "hunter2", retries: 7 });
+  writePluginSettings("cfg", { retries: 9 });
+  const saved = readPluginSettings("cfg");
+  assert.equal(saved.api_token, "hunter2");
+  assert.equal(saved.retries, 9);
+
+  writePlugin(globalPluginsRoot(), "cfg", {
+    name: "cfg",
+    version: "1.0.0",
+    contributes: {
+      settings: {
+        fields: [
+          { id: "api_token", type: "text", secret: true },
+          { id: "retries", type: "number", default: 3 },
+          { id: "verbose", type: "toggle", default: false },
+          { id: "mode", type: "select", options: ["fast", "safe"], default: "fast" },
+        ],
+      },
+    },
+  });
+  const entry = buildPluginsListPayload(cwd).plugins.find((p) => p.name === "cfg");
+  assert.ok(entry.settings);
+  assert.equal(entry.settings.values.api_token, SECRET_SETTINGS_MASK);
+  assert.equal(entry.settings.values.retries, 9);
+  assert.equal(entry.settings.values.verbose, false);
+  assert.equal(entry.settings.values.mode, "fast");
+  const tokenField = entry.settings.fields.find((f) => f.id === "api_token");
+  assert.equal(tokenField.secret, true);
+  assert.equal(tokenField.default, undefined);
 });

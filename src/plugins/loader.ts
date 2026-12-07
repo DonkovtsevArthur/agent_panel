@@ -15,11 +15,17 @@ import * as path from "path";
 
 import { McpServerConfig } from "../mcp/types";
 import {
+  normalizePluginHook,
   normalizePluginMcpServer,
+  normalizePluginSettings,
+  normalizePluginTool,
   parsePluginManifest,
   PLUGIN_MANIFEST_FILE,
+  type PluginHookContribution,
   type PluginModelContribution,
   type PluginProviderContribution,
+  type PluginSettingsContribution,
+  type PluginToolContribution,
 } from "./manifest";
 
 export type HarborPluginSource = "workspace" | "global";
@@ -37,6 +43,12 @@ export interface HarborPluginContributions {
   providers: PluginProviderContribution[];
   /** Models declared in `contributes.models` (providerId resolved). */
   models: PluginModelContribution[];
+  /** Hooks declared in `contributes.hooks` (normalized). */
+  hooks: PluginHookContribution[];
+  /** Tools declared in `contributes.tools` (normalized). */
+  tools: PluginToolContribution[];
+  /** Settings page declared in `contributes.settings` (if any). */
+  settings?: PluginSettingsContribution;
 }
 
 /** Provider row of an enabled plugin, tagged with its owner. */
@@ -199,7 +211,7 @@ function readPluginDir(
       rootDir: dir,
       source,
       enabled: false,
-      contributions: { skills: [], commands: [], rules: [], mcpServers: [], providers: [], models: [] },
+      contributions: { skills: [], commands: [], rules: [], mcpServers: [], providers: [], models: [], hooks: [], tools: [] },
       errors: [
         `${PLUGIN_MANIFEST_FILE} is not valid JSON: ${(err as Error).message}`,
       ],
@@ -216,7 +228,7 @@ function readPluginDir(
       rootDir: dir,
       source,
       enabled: false,
-      contributions: { skills: [], commands: [], rules: [], mcpServers: [], providers: [], models: [] },
+      contributions: { skills: [], commands: [], rules: [], mcpServers: [], providers: [], models: [], hooks: [], tools: [] },
       errors,
     };
   }
@@ -228,6 +240,11 @@ function readPluginDir(
     mcpServers: [],
     providers: [...manifest.contributes.providers],
     models: [...manifest.contributes.models],
+    hooks: [...manifest.contributes.hooks],
+    tools: [...manifest.contributes.tools],
+    ...(manifest.contributes.settings
+      ? { settings: manifest.contributes.settings }
+      : {}),
   };
   const loadErrors = [...errors];
 
@@ -456,4 +473,44 @@ export function pluginByMcpServerId(
   return enabledHarborPlugins(cwd).find((p) =>
     p.contributions.mcpServers.some((s) => s.id === serverId)
   );
+}
+
+/** Hook row of an enabled plugin, tagged with its owner name. */
+export interface PluginHookRow extends PluginHookContribution {
+  pluginId: string;
+}
+
+/** Tool row of an enabled plugin, tagged with its owner name. */
+export interface PluginToolRow extends PluginToolContribution {
+  pluginId: string;
+}
+
+/** Hooks contributed by enabled plugins (for the runtime hook extension). */
+export function pluginHooks(
+  cwd: string,
+  opts?: ListPluginsOptions
+): PluginHookRow[] {
+  return enabledHarborPlugins(cwd, opts).flatMap((p) =>
+    p.contributions.hooks.map((hook) => ({ ...hook, pluginId: p.name }))
+  );
+}
+
+/** Tools contributed by enabled plugins (registered as custom tools). */
+export function pluginTools(
+  cwd: string,
+  opts?: ListPluginsOptions
+): PluginToolRow[] {
+  return enabledHarborPlugins(cwd, opts).flatMap((p) =>
+    p.contributions.tools.map((tool) => ({ ...tool, pluginId: p.name }))
+  );
+}
+
+/** Settings page contributed by an enabled plugin (if any). */
+export function pluginSettingsPage(
+  cwd: string,
+  pluginName: string,
+  opts?: ListPluginsOptions
+): PluginSettingsContribution | undefined {
+  return enabledHarborPlugins(cwd, opts).find((p) => p.name === pluginName)
+    ?.contributions.settings;
 }

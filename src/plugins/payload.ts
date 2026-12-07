@@ -3,6 +3,19 @@
  * JetBrains sidecar so both shells render identical data.
  */
 import { HarborPluginInfo, listHarborPlugins, pluginsStateFilePath } from "./loader";
+import { readPluginSettings } from "./settingsStore";
+
+/** Mask for secret field values in UI payloads (never the real value). */
+export const SECRET_SETTINGS_MASK = "••••••••";
+
+export interface PluginSettingsFieldPayload {
+  id: string;
+  label: string;
+  type: "text" | "number" | "toggle" | "select";
+  secret?: boolean;
+  options?: string[];
+  default?: string | number | boolean;
+}
 
 export interface PluginsListEntry {
   name: string;
@@ -18,6 +31,14 @@ export interface PluginsListEntry {
     commands: number;
     rules: number;
     mcpServers: Array<{ id: string; name: string; transport: string }>;
+    hooks: number;
+    tools: number;
+  };
+  /** Settings page of the plugin (present when `contributes.settings` is set). */
+  settings?: {
+    fields: PluginSettingsFieldPayload[];
+    /** Saved values; secret fields are masked with `SECRET_SETTINGS_MASK`. */
+    values: Record<string, unknown>;
   };
 }
 
@@ -45,7 +66,38 @@ export function pluginToListEntry(p: HarborPluginInfo): PluginsListEntry {
         name: s.name,
         transport: s.transport,
       })),
+      hooks: p.contributions.hooks.length,
+      tools: p.contributions.tools.length,
     },
+    ...(p.contributions.settings
+      ? {
+          settings: {
+            fields: p.contributions.settings.fields.map((f) => ({
+              id: f.id,
+              label: f.label,
+              type: f.type,
+              ...(f.secret ? { secret: true } : {}),
+              ...(f.options ? { options: [...f.options] } : {}),
+              ...(f.secret ? {} : f.default !== undefined ? { default: f.default } : {}),
+            })),
+            values: (() => {
+              const saved = readPluginSettings(p.name);
+              const masked: Record<string, unknown> = {};
+              for (const f of p.contributions.settings.fields) {
+                const value = saved[f.id];
+                if (value === undefined) {
+                  if (f.default !== undefined) {
+                    masked[f.id] = f.default;
+                  }
+                  continue;
+                }
+                masked[f.id] = f.secret ? SECRET_SETTINGS_MASK : value;
+              }
+              return masked;
+            })(),
+          },
+        }
+      : {}),
   };
 }
 

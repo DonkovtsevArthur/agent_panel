@@ -236,6 +236,7 @@ export type WebviewToHost =
   | { type: "pluginsSetEnabled"; name: string; enabled: boolean }
   | { type: "pluginsUninstall"; name: string }
   | { type: "pluginsOpenPath"; path: string }
+  | { type: "pluginsSaveSettings"; name: string; values: Record<string, unknown> }
   | {
       type: "listProviderModels";
       requestId: string;
