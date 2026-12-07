@@ -131,10 +131,23 @@ function build(outFile = OUT_FILE) {
   console.log(`Wrote ${outFile} from ${MODULES.length} modules in ${SRC_DIR}`);
 }
 
+/**
+ * Side build for the scanners and the type gate: the *concatenation*, not the
+ * shipping bundle (that is the esbuild one). Scanners map bundle offsets back
+ * to module sources, which needs the verbatim concatenation this produces.
+ * Returns the path of the built file.
+ */
+function buildScanBundle() {
+  const out = path.join(__dirname, "..", "media", ".typecheck", "panel.js");
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  build(out);
+  return out;
+}
+
 // Exported for scripts/typecheck-panel.js, which rebuilds the bundle and maps
 // type-check diagnostics back to the module they came from. The build output
 // itself is unchanged by this.
-module.exports = { MODULES, SRC_DIR, OUT_FILE, WRAP_PREFIX, build, stripModuleSyntax };
+module.exports = { MODULES, SRC_DIR, OUT_FILE, WRAP_PREFIX, build, buildScanBundle, stripModuleSyntax };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

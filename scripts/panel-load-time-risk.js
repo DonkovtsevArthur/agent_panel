@@ -23,13 +23,17 @@
 const fs = require("fs");
 const path = require("path");
 const ts = require("typescript");
-const { MODULES, SRC_DIR, WRAP_PREFIX, stripModuleSyntax } = require(path.join(
-  process.cwd(),
-  "scripts",
-  "build-panel"
-));
+const {
+  MODULES,
+  SRC_DIR,
+  WRAP_PREFIX,
+  buildScanBundle,
+  stripModuleSyntax,
+} = require(path.join(process.cwd(), "scripts", "build-panel"));
 
-const BUNDLE = path.join(process.cwd(), "media", "panel.js");
+// The scanners read the concatenating build (see buildScanBundle) — the
+// shipping bundle is the esbuild one and keeps no source layout.
+const BUNDLE = buildScanBundle();
 
 // ---------------------------------------------------------- offset mapping
 function moduleRanges() {

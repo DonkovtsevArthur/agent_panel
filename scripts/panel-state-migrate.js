@@ -44,10 +44,12 @@
 const fs = require("fs");
 const path = require("path");
 const ts = require("typescript");
-const { MODULES, SRC_DIR, WRAP_PREFIX, stripModuleSyntax } = require("./build-panel");
+const { MODULES, SRC_DIR, WRAP_PREFIX, buildScanBundle, stripModuleSyntax } = require("./build-panel");
 
 const ROOT = path.join(__dirname, "..");
-const BUNDLE = path.join(ROOT, "media", "panel.js");
+// The scanners read the concatenating build (see buildScanBundle) — the
+// shipping bundle is the esbuild one and keeps no source layout.
+const BUNDLE = buildScanBundle();
 const STORE_MODULE = "lib/panel-state.js";
 const STORE_NAME = "panelState";
 const IMPORT_LINE = `  import { ${STORE_NAME} } from "./${STORE_MODULE}";`;
