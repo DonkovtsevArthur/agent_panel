@@ -11,7 +11,7 @@ export const SECRET_SETTINGS_MASK = "••••••••";
 export interface PluginSettingsFieldPayload {
   id: string;
   label: string;
-  type: "text" | "number" | "toggle" | "select";
+  type: "text" | "number" | "toggle" | "select" | "file" | "multi";
   secret?: boolean;
   options?: string[];
   default?: string | number | boolean;

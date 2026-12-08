@@ -695,6 +695,9 @@
       proposedPlanImplementBubble: "Build plan",
       proposedPlanImplementPrefix:
         "Implement the following plan exactly (components, paths, and steps as written — do not substitute your own):",
+      suggestStepsTitle: "Next steps",
+      openGeneratedFile: "Open file",
+      pluginsSettingFilePath: "path to a file",
     },
     ru: {
       agents: "Агенты",
@@ -1418,6 +1421,9 @@
       proposedPlanImplementBubble: "Собрать план",
       proposedPlanImplementPrefix:
         "Реализуй следующий план точно (компоненты, пути и шаги — как написано, без подмены своими):",
+      pluginsSettingFilePath: "путь к файлу",
+      openGeneratedFile: "Открыть файл",
+      suggestStepsTitle: "Следующие шаги",
     }
   };
   let STR = UI_STRINGS[UI_LANG];

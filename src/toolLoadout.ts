@@ -24,6 +24,18 @@
 /** The meta tool the model uses to turn optional tools on. */
 export const TOOL_ACTIVATE_TOOL = "tools_activate";
 
+/** Pi's built-in search-and-load meta tool (`agentPanel.tools.toolSearch`). */
+export const TOOL_SEARCH_TOOL = "tool_search";
+
+/**
+ * Which meta tool turns hidden optional tools on: Harbor's `tools_activate`
+ * (default) or Pi's `tool_search` extension. Mutually exclusive — both drive
+ * the same active-tool slot, so only one is ever declared to the model.
+ */
+export function metaActivationToolName(toolSearchEnabled: boolean): string {
+  return toolSearchEnabled ? TOOL_SEARCH_TOOL : TOOL_ACTIVATE_TOOL;
+}
+
 /** Which optional-tools table a loadout state uses: `harbor` (legacy host tool set) or `pi`. */
 export type LoadoutRuntime = "harbor" | "pi";
 

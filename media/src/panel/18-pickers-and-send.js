@@ -5,7 +5,7 @@
   import { attachmentPayload, buildMessageWithMentions, buildMessageWithSelections, clearPendingAttachments, clearPendingMentions, clearPendingSelections, clearPromptSuggestion, composerHasContent, enqueueComposerMessage, parseSlashCommand, removePendingAttachment, removePendingMention, removePendingSelection, removeQueuedMessage, restoreQueuedMessage, setPromptBasePlaceholder, tryDrainQueue, updateSendButton } from "./05-composer-core.js";
   import { closeImgLightbox, closeMentionMenu, closeSlashMenu, extractDropUris, imgLightboxEl, ingestDroppedFiles, isFileDrag, mentionOpen, mentionTarget } from "./07-composer-dom.js";
   import { autoResizePrompt, cancelEditingUserMessage, clearDraftPrompt, closeEditModelMenu, closeEditModeMenu, closeEditPlusMenu, closeEditReasonMenu, dropStaleEditComposer, editingModelIdFromOption, editModelMenuOpen, editModeMenuOpen, editPlusMenuOpen, editReasonMenuOpen, findEditModelMenu, findEditModeMenu, findEditPlusMenu, findEditReasonMenu, getEditModelPicker, getEditModePicker, getEditPlusPicker, getEditReasonPicker, pinChatToBottom, placeModelMenu, resetModelMenuPlacement, selectEditingMode, selectEditingModeFromEvent, selectEditingModel, selectEditingModelFromEvent, selectEditingReasonFromEvent, selectEditingReasoningEffort, selectEditPlusItemFromEvent } from "./08-scroll-and-turns.js";
-  import { ensureActiveToolGroup, finalizeRunningTimelines, updateLiveStopwatch } from "./09-timeline-tools.js";
+  import { clearSuggestStepsRows, ensureActiveToolGroup, finalizeRunningTimelines, updateLiveStopwatch } from "./09-timeline-tools.js";
   import { applyModeAccentToElement, DEFAULT_CHAT_MODES, openModeEditModal, syncModeAccentStyles } from "./13-settings-persist-modes.js";
   import { shortModelChip } from "./14-agents-archive.js";
   import { focusPrompt } from "./15-plan-build-scm.js";
@@ -1153,6 +1153,8 @@
     if (!text && !attachments.length) {
       return false;
     }
+    // Buttons of an earlier suggest_next_steps row die with this message.
+    clearSuggestStepsRows();
     if (!composerInputPassesSafetyCheck(text)) {
       return false;
     }
@@ -1211,6 +1213,31 @@
       reasoningEffort: selectedReasoningEffort || undefined,
       tddMode: selectedTddMode,
       attachments: attachments.map(attachmentPayload),
+    });
+    return true;
+  }
+
+  /**
+   * suggest_next_steps button: send its prompt as the next user turn
+   * (PI-Desktop parity). Same dispatch shape as sendPrompt's happy path.
+   */
+  export function sendNextStepPrompt(prompt) {
+    const text = String(prompt || "").trim();
+    if (!text || panelState.busy) {
+      return false;
+    }
+    panelState.stickToBottom = true;
+    panelState.uiMessagesCache.push({ role: "user", text, attachments: [] });
+    appendMessage("user", text, panelState.uiMessagesCache.length - 1, -1, []);
+    setBusy(true, { restartRun: true });
+    pinChatToBottom();
+    host.postMessage({
+      type: "send",
+      text,
+      model: getSelectedModel(),
+      agentMode: panelState.agentMode,
+      reasoningEffort: selectedReasoningEffort || undefined,
+      attachments: [],
     });
     return true;
   }

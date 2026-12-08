@@ -23,6 +23,8 @@ export interface AgentTurnOptions {
   chatId?: string;
   resetSession?: boolean;
   priorUiMessages?: UiMessage[];
+  /** Sub-agent delegation role (`spawn_agent` `role`) — narrows the tool policy. */
+  subagentRole?: string;
 }
 
 export type AgentTurnRunner = (options: AgentTurnOptions) => Promise<ChatMessage[]>;

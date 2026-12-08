@@ -41,6 +41,19 @@
         `<select class="plugin-setting-input" data-field="${escapeHtml(name)}">${options}</select></label>`
       );
     }
+    if (field.type === "multi") {
+      return (
+        `<label class="plugin-setting-row plugin-setting-row-stack"><span>${escapeHtml(label)}</span>` +
+        `<textarea class="plugin-setting-input" rows="4" data-field="${escapeHtml(name)}">${escapeHtml(String(value ?? ""))}</textarea></label>`
+      );
+    }
+    if (field.type === "file") {
+      // A workspace path — plain text entry (the host resolves it on use).
+      return (
+        `<label class="plugin-setting-row"><span>${escapeHtml(label)}</span>` +
+        `<input type="text" class="plugin-setting-input plugin-setting-file" placeholder="${escapeHtml(t("pluginsSettingFilePath"))}" data-field="${escapeHtml(name)}" value="${escapeHtml(String(value ?? ""))}" /></label>`
+      );
+    }
     const type =
       field.type === "number" ? "number" : field.secret ? "password" : "text";
     // Secret values are masked in payloads — never echo the mask back; an

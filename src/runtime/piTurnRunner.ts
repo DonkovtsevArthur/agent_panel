@@ -92,6 +92,9 @@ import {
 } from "../fetchWebTool";
 import { createPiTool } from "../piTools";
 import { TODO_TOOL } from "../todoTool";
+import { SUGGEST_NEXT_STEPS_TOOL } from "../suggestNextStepsTool";
+import { GEN_IMAGES_TOOL } from "../generateImagesTool";
+import { RENDER_ARTIFACT_TOOL } from "../renderArtifactTool";
 import { VERIFY_EDITS_TOOL, withTurnEditedPaths } from "../verifyEditsTool";
 import { withInspectableImages } from "../inspectImagesContext";
 import { withTodoStepEmitter } from "../todoStepContext";
@@ -137,10 +140,12 @@ import {
   describeLoadoutCatalog,
   isWriteToolName,
   loadoutFingerprint,
+  metaActivationToolName,
   notePresentTools,
   toolsActivateInputSchema,
   type ToolLoadoutState,
 } from "../toolLoadout";
+import { subagentRolePolicy, subagentRoleSchemaEnum } from "../subagentRoles";
 import { TurnTiming } from "../turnTiming";
 import { logTimingLine, logTurnRequestParams, logTurnTiming } from "../turnTimingLog";
 import { createTurnScopedValue } from "../turnScopedValue";
@@ -1278,6 +1283,14 @@ export function createPiSpawnAgentTool(
           type: "string",
           description: "Self-contained sub-task for the sub-agent.",
         },
+        role: {
+          type: "string",
+          enum: subagentRoleSchemaEnum(),
+          description:
+            "Optional delegation role: pins the sub-agent's tool policy and brief " +
+            "(explorer / code-reviewer = read-only, test-runner = read-only + shell, " +
+            "fixer / ui-designer = edits + shell). Omit for the plain sub-agent.",
+        },
       },
       required: ["task"],
     },
@@ -1298,11 +1311,14 @@ export function createPiSpawnAgentTool(
           details: message,
         };
       }
+      const roleInput = String((params as { role?: unknown })?.role || "").trim();
+      const rolePolicy = subagentRolePolicy(roleInput);
       const childOptions: AgentTurnOptions = {
         ...options,
         history: [],
-        userText: task,
+        userText: rolePolicy ? `${rolePolicy.brief}\n\n${task}` : task,
         attachments: undefined,
+        subagentRole: rolePolicy ? roleInput : undefined,
       };
       const child = await createLiveSession(
         ctx,
@@ -1378,11 +1394,19 @@ async function createLiveSession(
   const mcpServers = harborMcpServers();
   const config = getConfig();
   const modeDef = getModeById(options.agentMode);
-  const readonlyMode = isReadonlyPolicy(modeDef.tools);
+  // Sub-agent role (spawn_agent `role`) narrows the child's tool policy on top
+  // of the inherited mode: read-only roles never edit.
+  const rolePolicy = subagentRolePolicy(options.subagentRole);
+  const readonlyMode =
+    isReadonlyPolicy(modeDef.tools) || Boolean(rolePolicy?.readonly);
   // Tool loadout (agentPanel.tools.onDemand): optional registry tools (find /
   // powershell) are registered but stay undeclared until `tools_activate` turns
   // them on — the catalog rides in the meta tool's description.
   const loadoutEnabled = config.tools.onDemand !== false;
+  // Pi's `tool_search` extension replaces Harbor's `tools_activate`
+  // (`agentPanel.tools.toolSearch`, default off) — see metaActivationToolName.
+  const toolSearchEnabled = loadoutEnabled && config.tools.toolSearch === true;
+  const metaToolName = metaActivationToolName(toolSearchEnabled);
   // Sub-agents (`spawn_agent`): one level deep — a child
   // session never spawns grandchildren.
   const spawnAgentEnabled =
@@ -1408,7 +1432,11 @@ async function createLiveSession(
   const loadoutOptionalNames = loadoutState
     ? loadoutState.optional.map((tool) => tool.name)
     : [];
-  const coreToolNames = readonlyMode ? READ_ONLY_TOOLS : AGENT_TOOLS;
+  const coreToolNames = !readonlyMode
+    ? AGENT_TOOLS
+    : rolePolicy?.allowShell
+      ? [...READ_ONLY_TOOLS, "bash"]
+      : READ_ONLY_TOOLS;
   // Harbor extra tools: plan card, verify
   // edits, http_request, project memory, code intelligence, vision inspect.
   // Implementations are registered below — here only the names join the list.
@@ -1416,12 +1444,21 @@ async function createLiveSession(
   const enableTodoTool = harborModeId !== "ask";
   const enableVerifyEdits =
     harborModeId !== "ask" && harborModeId !== "plan" && !readonlyMode;
+  // suggest_next_steps buttons (PI-Desktop parity): Agent only — never in
+  // Plan / Ask or any read-only policy.
+  const enableSuggestSteps = enableTodoTool && !readonlyMode;
+  // generate_images: declared only when an images endpoint is configured
+  // (agentPanel.images.*); render_artifact follows the Agent-only gate.
+  const enableImages = Boolean(config.images && config.images.endpoint);
   const extraTools = harborPiExtraTools({
     cwd,
     memoryRoot: () => cwd,
     allowedHosts: config.http?.allowedHosts,
     allowRenameSymbol: !readonlyMode,
     enableTodo: enableTodoTool,
+    enableSuggestSteps,
+    enableArtifacts: enableSuggestSteps,
+    images: config.images,
     plannerModelId: options.model,
   });
   const extraToolNames = extraTools
@@ -1437,8 +1474,11 @@ async function createLiveSession(
     ASK_QUESTION_TOOL,
     ...(enableTodoTool ? [TODO_TOOL] : []),
     ...(enableVerifyEdits ? [VERIFY_EDITS_TOOL] : []),
+    ...(enableSuggestSteps ? [SUGGEST_NEXT_STEPS_TOOL] : []),
+    ...(enableSuggestSteps ? [RENDER_ARTIFACT_TOOL] : []),
+    ...(enableImages ? [GEN_IMAGES_TOOL] : []),
     ...(loadoutEnabled
-      ? [...loadoutOptionalNames, TOOL_ACTIVATE_TOOL]
+      ? [...loadoutOptionalNames, metaToolName]
       : [...extraToolNames, FETCH_WEB_CONTENT_TOOL]),
     ...pluginToolNames,
     ...(spawnAgentEnabled && !loadoutOptionalNames.includes(TOOL_SPAWN_AGENT)
@@ -1453,9 +1493,12 @@ async function createLiveSession(
       ...extraToolNames,
       ...(enableTodoTool ? [TODO_TOOL] : []),
       ...(enableVerifyEdits ? [VERIFY_EDITS_TOOL] : []),
+      ...(enableSuggestSteps ? [SUGGEST_NEXT_STEPS_TOOL] : []),
+      ...(enableSuggestSteps ? [RENDER_ARTIFACT_TOOL] : []),
+      ...(enableImages ? [GEN_IMAGES_TOOL] : []),
       ASK_QUESTION_TOOL,
       FETCH_WEB_CONTENT_TOOL,
-      TOOL_ACTIVATE_TOOL,
+      metaToolName,
       ...(spawnAgentEnabled ? [TOOL_SPAWN_AGENT] : []),
     ]);
   }
@@ -1465,6 +1508,16 @@ async function createLiveSession(
       cwd,
       agentDir: ctx.agentDir,
       extensionFactories: [
+        ...(toolSearchEnabled
+          ? [
+              {
+                name: "tool-search",
+                hidden: true,
+                replaceable: true,
+                factory: ctx.pi.createToolSearchExtension(),
+              },
+            ]
+          : []),
         {
           name: "harbor-approvals",
           hidden: true,
@@ -1473,9 +1526,16 @@ async function createLiveSession(
             pi.on("tool_call", async (event: any) => {
               const toolName = String(event?.toolName || "tool");
               // Plan / Ask (read-only policy): write and shell tools never run.
-              const roReason = readonlyMode
-                ? piReadonlyBlockReason(toolName, resolveUiLanguage(getConfig().language))
-                : undefined;
+              // A read-only sub-agent role may still shell out (test-runner).
+              const shellAllowed =
+                Boolean(rolePolicy?.allowShell) && toolName === "bash";
+              const roReason =
+                readonlyMode && !shellAllowed
+                  ? piReadonlyBlockReason(
+                      toolName,
+                      resolveUiLanguage(getConfig().language)
+                    )
+                  : undefined;
               if (roReason) {
                 return { block: true, reason: roReason };
               }
@@ -1601,7 +1661,9 @@ async function createLiveSession(
   for (const pluginTool of pluginToolRows) {
     customTools.push(createPluginTool(createPiTool, pluginTool, cwd));
   }
-  if (loadoutState) {
+  // Pi's `tool_search` replaces our activation meta tool when enabled (only
+  // one of them may drive the active-tool slot).
+  if (loadoutState && !toolSearchEnabled) {
     customTools.push(createPiActivateTool(loadoutState, loadoutSessionRef));
   }
   if (spawnAgentEnabled) {

@@ -5,7 +5,7 @@
   import { escapeHtml } from "./lib/markdown-prep.js";
   import { renderInlineMarkdown } from "./16-render-utils.js";
   import { appendMessage, restoringChatScroll } from "./17-message-render.js";
-  import { runStartedAt, setIdleAndDrain } from "./18-pickers-and-send.js";
+  import { runStartedAt, sendNextStepPrompt, setIdleAndDrain } from "./18-pickers-and-send.js";
   import { narrationTodoStepNumber, stripNarrationStepPrefix } from "./lib/narration-steps.js";
   /**
    * Map legacy tool names to current tool names so labels stay correct even
@@ -1959,6 +1959,24 @@
     if (step.kind === "text") {
       return upsertTextBlockStep(step);
     }
+    // suggest_next_steps: the raw tool card stays hidden — its payload is
+    // rendered as a button row under the assistant answer instead.
+    if (
+      step.kind === "tool" &&
+      (step.name === SUGGEST_STEPS_TOOL ||
+        step.stepId === SUGGEST_STEPS_STEP_ID)
+    ) {
+      return upsertSuggestSteps(step);
+    }
+    // generate_images / render_artifact raw twin: hidden — the payload step
+    // (stable id) renders the rich card with the thumbnail / open button.
+    if (
+      step.kind === "tool" &&
+      GENERATED_ARTIFACT_TOOLS.includes(step.name) &&
+      !GENERATED_STEP_IDS.includes(step.stepId)
+    ) {
+      return null;
+    }
 
     // Plan card (update_todo) lives OUTSIDE the collapsed tool group — it must
     // stay visible while the steps timeline is folded. Upsert into the turn.
@@ -2254,6 +2272,7 @@
       }
     }
 
+    renderGeneratedExtras(el, step);
     if (step.kind === "checkpoint") {
       el.classList.add("agent-step-checkpoint");
       el.style.cursor = "pointer";
@@ -2325,6 +2344,179 @@
       const turnScope = todoEl.closest(".chat-turn") || messagesEl;
       positionTodoPlanAfterUser(turnScope, todoEl);
     }
+    for (const suggestEl of messagesEl.querySelectorAll(".agent-step-suggest")) {
+      const turnScope = suggestEl.closest(".chat-turn") || messagesEl;
+      positionSuggestStepsAfterAssistant(turnScope, suggestEl);
+    }
+  }
+
+  /* ------------------------------------------------------------------
+   * suggest_next_steps (PI-Desktop parity): the tool call itself is not
+   * rendered — its payload becomes a row of 1-3 buttons under the last
+   * assistant answer; a click sends the step prompt as the next user turn.
+   * ------------------------------------------------------------------ */
+  const SUGGEST_STEPS_TOOL = "suggest_next_steps";
+  /** Stable stepId of the payload step (src/suggestNextStepsTool.ts). */
+  const SUGGEST_STEPS_STEP_ID = "suggest-next-steps";
+
+  function suggestStepsSelector(stepId) {
+    return `.agent-step[data-step-id="${String(stepId)
+      .replace(/\\/g, "\\\\")
+      .replace(/"/g, '\\"')}"]`;
+  }
+
+  /** Sanitized copy of the payload for rendering (1-3 valid items). */
+  function suggestStepsFrom(step) {
+    const raw = Array.isArray(step && step.nextSteps) ? step.nextSteps : [];
+    const out = [];
+    for (const item of raw) {
+      const label = String((item && item.label) || "").trim().slice(0, 60);
+      const prompt = String((item && item.prompt) || "").trim().slice(0, 2000);
+      if (label && prompt) {
+        out.push({ label, prompt });
+      }
+      if (out.length >= 3) {
+        break;
+      }
+    }
+    return out;
+  }
+
+  /** Keep the row right under the turn's last assistant answer. */
+  function positionSuggestStepsAfterAssistant(turnScope, el) {
+    const answers = turnScope.querySelectorAll(".msg-wrap-assistant");
+    const answer = answers.length ? answers[answers.length - 1] : null;
+    if (answer) {
+      const after = answer.nextSibling;
+      if (el !== after) {
+        turnScope.insertBefore(el, after);
+      }
+    } else if (turnScope.lastChild !== el) {
+      turnScope.appendChild(el);
+    }
+  }
+
+  /** Hide / (re)draw the buttons row of one `suggest_next_steps` payload. */
+  function upsertSuggestSteps(step) {
+    const turnScope =
+      currentChatTurnEl && messagesEl.contains(currentChatTurnEl)
+        ? currentChatTurnEl
+        : messagesEl;
+    const existing =
+      turnScope.querySelector(suggestStepsSelector(step.stepId)) ||
+      messagesEl.querySelector(suggestStepsSelector(step.stepId));
+    const steps = suggestStepsFrom(step);
+    if (!steps.length) {
+      // The raw tool-call twin (no payload) stays hidden; only our own step
+      // with an empty payload removes a row that is already on screen.
+      if (step.stepId === SUGGEST_STEPS_STEP_ID && existing) {
+        existing.remove();
+      }
+      return null;
+    }
+    const row = existing || document.createElement("div");
+    row.className = "msg agent-step agent-step-suggest";
+    row.dataset.stepId = step.stepId;
+    row.dataset.stepKind = "tool";
+    row.textContent = "";
+    const title = document.createElement("div");
+    title.className = "suggest-steps-title";
+    title.textContent = t("suggestStepsTitle");
+    row.appendChild(title);
+    const buttons = document.createElement("div");
+    buttons.className = "suggest-steps-buttons";
+    for (const item of steps) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "suggest-step-btn";
+      btn.textContent = item.label;
+      btn.title = item.prompt;
+      btn.dataset.prompt = item.prompt;
+      buttons.appendChild(btn);
+    }
+    row.appendChild(buttons);
+    if (!existing) {
+      turnScope.appendChild(row);
+    }
+    positionSuggestStepsAfterAssistant(turnScope, row);
+    keepStatusAtEnd();
+    scrollToBottom();
+    return row;
+  }
+
+  /** Buttons live until the next user message (click or typed send). */
+  export function clearSuggestStepsRows() {
+    for (const el of messagesEl.querySelectorAll(".agent-step-suggest")) {
+      el.remove();
+    }
+  }
+
+  /** Button click → send the step prompt as the next user turn. */
+  function onSuggestStepsClick(event) {
+    const target = event && event.target;
+    const btn =
+      target && typeof target.closest === "function"
+        ? target.closest(".suggest-step-btn")
+        : null;
+    if (!btn || !messagesEl.contains(btn)) {
+      return;
+    }
+    const prompt = String(btn.dataset.prompt || "").trim();
+    if (!prompt) {
+      return;
+    }
+    clearSuggestStepsRows();
+    sendNextStepPrompt(prompt);
+  }
+
+  /* ------------------------------------------------------------------
+   * generate_images / render_artifact: the card shows the generated
+   * thumbnail (when the payload carries one) and an «open file» button.
+   * The raw runtime twin of the call is hidden — only our payload step
+   * renders. (src/generateImagesTool.ts / src/renderArtifactTool.ts)
+   * ------------------------------------------------------------------ */
+  const GENERATED_ARTIFACT_TOOLS = ["generate_images", "render_artifact"];
+  const GENERATED_STEP_IDS = ["generate-images", "render-artifact"];
+
+  /** Thumbnail + «open file» button inside the tool card. */
+  function renderGeneratedExtras(el, step) {
+    if (!step || !GENERATED_ARTIFACT_TOOLS.includes(step.name)) {
+      return;
+    }
+    const dataUrl = String(step.text || "").trim();
+    const filePath = String(step.resultPreview || "").trim();
+    if (step.name === "generate_images" && dataUrl.startsWith("data:image")) {
+      const img = document.createElement("img");
+      img.className = "generated-image";
+      img.alt = String(step.argsPreview || "").slice(0, 120);
+      img.src = dataUrl;
+      el.appendChild(img);
+    }
+    if (filePath) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "generated-open-btn";
+      btn.textContent = t("openGeneratedFile");
+      btn.dataset.path = filePath;
+      el.appendChild(btn);
+    }
+  }
+
+  /** Open the generated file / artifact in the editor (host `openFile`). */
+  function onGeneratedOpenClick(event) {
+    const target = event && event.target;
+    const btn =
+      target && typeof target.closest === "function"
+        ? target.closest(".generated-open-btn")
+        : null;
+    if (!btn || !messagesEl.contains(btn)) {
+      return;
+    }
+    const filePath = String(btn.dataset.path || "").trim();
+    if (!filePath) {
+      return;
+    }
+    host.postMessage({ type: "openFile", path: filePath });
   }
 
   /** update_todo plan card: «План · 1/4» header + collapsible step list. */
@@ -2607,6 +2799,14 @@
       }
       dropRawToolRows(el?.closest(".tool-group"));
       return el;
+    }
+    // suggest_next_steps raw text twin — hidden; the buttons row is rendered
+    // from the structured payload step instead.
+    if (
+      parseToolName(text) === SUGGEST_STEPS_TOOL ||
+      GENERATED_ARTIFACT_TOOLS.includes(parseToolName(text))
+    ) {
+      return null;
     }
     const toolName = parseToolName(text);
     const argsPreview = argsPreviewFromToolText(text);
@@ -2956,5 +3156,10 @@
       attributes: true,
       attributeFilter: ["data-status", "data-cancelled"],
     });
-  }  }
+  }
+  if (messagesEl) {
+    messagesEl.addEventListener("click", onSuggestStepsClick);
+    messagesEl.addEventListener("click", onGeneratedOpenClick);
+  }
+  }
 

@@ -786,8 +786,14 @@
   __name(init02DomRefs, "init02DomRefs");
 
   // media/src/panel/corporate-config.js
-  var CORPORATE_BUILD = false;
-  var CORPORATE_PROVIDER_PRESETS = [];
+  var CORPORATE_BUILD = true;
+  var CORPORATE_PROVIDER_PRESETS = [
+    {
+      id: "gennadiy",
+      name: "Gennadiy",
+      baseUrl: "https://gennadiy-test.kube.severstal.severstalgroup.com/gennadiy/v1"
+    }
+  ];
 
   // media/src/panel/03-notifications.js
   var notificationAudioContext = null;
@@ -882,6 +888,12 @@
         return `<option value="${(0, import_markdown_prep.escapeHtml)(optValue)}" ${optValue === String(value) ? "selected" : ""}>${(0, import_markdown_prep.escapeHtml)(String(o.label ?? optValue))}</option>`;
       }).join("");
       return `<label class="plugin-setting-row"><span>${(0, import_markdown_prep.escapeHtml)(label)}</span><select class="plugin-setting-input" data-field="${(0, import_markdown_prep.escapeHtml)(name)}">${options}</select></label>`;
+    }
+    if (field.type === "multi") {
+      return `<label class="plugin-setting-row plugin-setting-row-stack"><span>${(0, import_markdown_prep.escapeHtml)(label)}</span><textarea class="plugin-setting-input" rows="4" data-field="${(0, import_markdown_prep.escapeHtml)(name)}">${(0, import_markdown_prep.escapeHtml)(String(value ?? ""))}</textarea></label>`;
+    }
+    if (field.type === "file") {
+      return `<label class="plugin-setting-row"><span>${(0, import_markdown_prep.escapeHtml)(label)}</span><input type="text" class="plugin-setting-input plugin-setting-file" placeholder="${(0, import_markdown_prep.escapeHtml)(t("pluginsSettingFilePath"))}" data-field="${(0, import_markdown_prep.escapeHtml)(name)}" value="${(0, import_markdown_prep.escapeHtml)(String(value ?? ""))}" /></label>`;
     }
     const type = field.type === "number" ? "number" : field.secret ? "password" : "text";
     const shown = type === "password" ? "" : String(value ?? "");
@@ -6449,6 +6461,7 @@ ${a.preview || ""}`.toLowerCase();
     if (!text && !attachments.length) {
       return false;
     }
+    clearSuggestStepsRows();
     if (!composerInputPassesSafetyCheck(text)) {
       return false;
     }
@@ -6511,6 +6524,27 @@ ${a.preview || ""}`.toLowerCase();
     return true;
   }
   __name(sendPrompt, "sendPrompt");
+  function sendNextStepPrompt(prompt) {
+    const text = String(prompt || "").trim();
+    if (!text || import_panel_state5.panelState.busy) {
+      return false;
+    }
+    import_panel_state5.panelState.stickToBottom = true;
+    import_panel_state5.panelState.uiMessagesCache.push({ role: "user", text, attachments: [] });
+    appendMessage("user", text, import_panel_state5.panelState.uiMessagesCache.length - 1, -1, []);
+    setBusy(true, { restartRun: true });
+    pinChatToBottom();
+    host.postMessage({
+      type: "send",
+      text,
+      model: getSelectedModel(),
+      agentMode: import_panel_state5.panelState.agentMode,
+      reasoningEffort: selectedReasoningEffort || void 0,
+      attachments: []
+    });
+    return true;
+  }
+  __name(sendNextStepPrompt, "sendNextStepPrompt");
   var lastSendActivateAt = 0;
   function activateSendButton(event) {
     if (event && typeof event.button === "number" && event.button !== 0) {
@@ -14408,6 +14442,12 @@ ${text}`;
     if (step.kind === "text") {
       return upsertTextBlockStep(step);
     }
+    if (step.kind === "tool" && (step.name === SUGGEST_STEPS_TOOL || step.stepId === SUGGEST_STEPS_STEP_ID)) {
+      return upsertSuggestSteps(step);
+    }
+    if (step.kind === "tool" && GENERATED_ARTIFACT_TOOLS.includes(step.name) && !GENERATED_STEP_IDS.includes(step.stepId)) {
+      return null;
+    }
     if (step.kind === "todo") {
       const turnScope = currentChatTurnEl && messagesEl.contains(currentChatTurnEl) ? currentChatTurnEl : messagesEl;
       const todoSel = `.agent-step[data-step-id="${String(step.stepId).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"]`;
@@ -14634,6 +14674,7 @@ ${text}`;
         labelEl.textContent = label;
       }
     }
+    renderGeneratedExtras(el, step);
     if (step.kind === "checkpoint") {
       el.classList.add("agent-step-checkpoint");
       el.style.cursor = "pointer";
@@ -14690,8 +14731,145 @@ ${text}`;
       const turnScope = todoEl.closest(".chat-turn") || messagesEl;
       positionTodoPlanAfterUser(turnScope, todoEl);
     }
+    for (const suggestEl of messagesEl.querySelectorAll(".agent-step-suggest")) {
+      const turnScope = suggestEl.closest(".chat-turn") || messagesEl;
+      positionSuggestStepsAfterAssistant(turnScope, suggestEl);
+    }
   }
   __name(relpinAllTodoTops, "relpinAllTodoTops");
+  var SUGGEST_STEPS_TOOL = "suggest_next_steps";
+  var SUGGEST_STEPS_STEP_ID = "suggest-next-steps";
+  function suggestStepsSelector(stepId) {
+    return `.agent-step[data-step-id="${String(stepId).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"]`;
+  }
+  __name(suggestStepsSelector, "suggestStepsSelector");
+  function suggestStepsFrom(step) {
+    const raw = Array.isArray(step && step.nextSteps) ? step.nextSteps : [];
+    const out = [];
+    for (const item of raw) {
+      const label = String(item && item.label || "").trim().slice(0, 60);
+      const prompt = String(item && item.prompt || "").trim().slice(0, 2e3);
+      if (label && prompt) {
+        out.push({ label, prompt });
+      }
+      if (out.length >= 3) {
+        break;
+      }
+    }
+    return out;
+  }
+  __name(suggestStepsFrom, "suggestStepsFrom");
+  function positionSuggestStepsAfterAssistant(turnScope, el) {
+    const answers = turnScope.querySelectorAll(".msg-wrap-assistant");
+    const answer = answers.length ? answers[answers.length - 1] : null;
+    if (answer) {
+      const after = answer.nextSibling;
+      if (el !== after) {
+        turnScope.insertBefore(el, after);
+      }
+    } else if (turnScope.lastChild !== el) {
+      turnScope.appendChild(el);
+    }
+  }
+  __name(positionSuggestStepsAfterAssistant, "positionSuggestStepsAfterAssistant");
+  function upsertSuggestSteps(step) {
+    const turnScope = currentChatTurnEl && messagesEl.contains(currentChatTurnEl) ? currentChatTurnEl : messagesEl;
+    const existing = turnScope.querySelector(suggestStepsSelector(step.stepId)) || messagesEl.querySelector(suggestStepsSelector(step.stepId));
+    const steps = suggestStepsFrom(step);
+    if (!steps.length) {
+      if (step.stepId === SUGGEST_STEPS_STEP_ID && existing) {
+        existing.remove();
+      }
+      return null;
+    }
+    const row = existing || document.createElement("div");
+    row.className = "msg agent-step agent-step-suggest";
+    row.dataset.stepId = step.stepId;
+    row.dataset.stepKind = "tool";
+    row.textContent = "";
+    const title = document.createElement("div");
+    title.className = "suggest-steps-title";
+    title.textContent = t("suggestStepsTitle");
+    row.appendChild(title);
+    const buttons = document.createElement("div");
+    buttons.className = "suggest-steps-buttons";
+    for (const item of steps) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "suggest-step-btn";
+      btn.textContent = item.label;
+      btn.title = item.prompt;
+      btn.dataset.prompt = item.prompt;
+      buttons.appendChild(btn);
+    }
+    row.appendChild(buttons);
+    if (!existing) {
+      turnScope.appendChild(row);
+    }
+    positionSuggestStepsAfterAssistant(turnScope, row);
+    keepStatusAtEnd();
+    scrollToBottom();
+    return row;
+  }
+  __name(upsertSuggestSteps, "upsertSuggestSteps");
+  function clearSuggestStepsRows() {
+    for (const el of messagesEl.querySelectorAll(".agent-step-suggest")) {
+      el.remove();
+    }
+  }
+  __name(clearSuggestStepsRows, "clearSuggestStepsRows");
+  function onSuggestStepsClick(event) {
+    const target = event && event.target;
+    const btn = target && typeof target.closest === "function" ? target.closest(".suggest-step-btn") : null;
+    if (!btn || !messagesEl.contains(btn)) {
+      return;
+    }
+    const prompt = String(btn.dataset.prompt || "").trim();
+    if (!prompt) {
+      return;
+    }
+    clearSuggestStepsRows();
+    sendNextStepPrompt(prompt);
+  }
+  __name(onSuggestStepsClick, "onSuggestStepsClick");
+  var GENERATED_ARTIFACT_TOOLS = ["generate_images", "render_artifact"];
+  var GENERATED_STEP_IDS = ["generate-images", "render-artifact"];
+  function renderGeneratedExtras(el, step) {
+    if (!step || !GENERATED_ARTIFACT_TOOLS.includes(step.name)) {
+      return;
+    }
+    const dataUrl = String(step.text || "").trim();
+    const filePath = String(step.resultPreview || "").trim();
+    if (step.name === "generate_images" && dataUrl.startsWith("data:image")) {
+      const img = document.createElement("img");
+      img.className = "generated-image";
+      img.alt = String(step.argsPreview || "").slice(0, 120);
+      img.src = dataUrl;
+      el.appendChild(img);
+    }
+    if (filePath) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "generated-open-btn";
+      btn.textContent = t("openGeneratedFile");
+      btn.dataset.path = filePath;
+      el.appendChild(btn);
+    }
+  }
+  __name(renderGeneratedExtras, "renderGeneratedExtras");
+  function onGeneratedOpenClick(event) {
+    const target = event && event.target;
+    const btn = target && typeof target.closest === "function" ? target.closest(".generated-open-btn") : null;
+    if (!btn || !messagesEl.contains(btn)) {
+      return;
+    }
+    const filePath = String(btn.dataset.path || "").trim();
+    if (!filePath) {
+      return;
+    }
+    host.postMessage({ type: "openFile", path: filePath });
+  }
+  __name(onGeneratedOpenClick, "onGeneratedOpenClick");
   function renderTodoStep(el, step) {
     const steps = Array.isArray(step.steps) ? step.steps : [];
     el.__harborTodoSteps = steps;
@@ -14899,6 +15077,9 @@ ${text}`;
       }
       dropRawToolRows(el2?.closest(".tool-group"));
       return el2;
+    }
+    if (parseToolName(text) === SUGGEST_STEPS_TOOL || GENERATED_ARTIFACT_TOOLS.includes(parseToolName(text))) {
+      return null;
     }
     const toolName = parseToolName(text);
     const argsPreview = argsPreviewFromToolText(text);
@@ -15180,6 +15361,10 @@ ${text}`;
         attributes: true,
         attributeFilter: ["data-status", "data-cancelled"]
       });
+    }
+    if (messagesEl) {
+      messagesEl.addEventListener("click", onSuggestStepsClick);
+      messagesEl.addEventListener("click", onGeneratedOpenClick);
     }
   }
   __name(init09TimelineTools, "init09TimelineTools");
@@ -20736,7 +20921,10 @@ ${text}`;
       proposedPlanEditHint: "Open Plan.md in the editor",
       proposedPlanStatusSuperseded: "Superseded",
       proposedPlanImplementBubble: "Build plan",
-      proposedPlanImplementPrefix: "Implement the following plan exactly (components, paths, and steps as written \u2014 do not substitute your own):"
+      proposedPlanImplementPrefix: "Implement the following plan exactly (components, paths, and steps as written \u2014 do not substitute your own):",
+      suggestStepsTitle: "Next steps",
+      openGeneratedFile: "Open file",
+      pluginsSettingFilePath: "path to a file"
     },
     ru: {
       agents: "\u0410\u0433\u0435\u043D\u0442\u044B",
@@ -21383,7 +21571,10 @@ ${text}`;
       proposedPlanEditHint: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u041F\u043B\u0430\u043D.md \u0432 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0435",
       proposedPlanStatusSuperseded: "\u0417\u0430\u043C\u0435\u043D\u0451\u043D",
       proposedPlanImplementBubble: "\u0421\u043E\u0431\u0440\u0430\u0442\u044C \u043F\u043B\u0430\u043D",
-      proposedPlanImplementPrefix: "\u0420\u0435\u0430\u043B\u0438\u0437\u0443\u0439 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u043F\u043B\u0430\u043D \u0442\u043E\u0447\u043D\u043E (\u043A\u043E\u043C\u043F\u043E\u043D\u0435\u043D\u0442\u044B, \u043F\u0443\u0442\u0438 \u0438 \u0448\u0430\u0433\u0438 \u2014 \u043A\u0430\u043A \u043D\u0430\u043F\u0438\u0441\u0430\u043D\u043E, \u0431\u0435\u0437 \u043F\u043E\u0434\u043C\u0435\u043D\u044B \u0441\u0432\u043E\u0438\u043C\u0438):"
+      proposedPlanImplementPrefix: "\u0420\u0435\u0430\u043B\u0438\u0437\u0443\u0439 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u043F\u043B\u0430\u043D \u0442\u043E\u0447\u043D\u043E (\u043A\u043E\u043C\u043F\u043E\u043D\u0435\u043D\u0442\u044B, \u043F\u0443\u0442\u0438 \u0438 \u0448\u0430\u0433\u0438 \u2014 \u043A\u0430\u043A \u043D\u0430\u043F\u0438\u0441\u0430\u043D\u043E, \u0431\u0435\u0437 \u043F\u043E\u0434\u043C\u0435\u043D\u044B \u0441\u0432\u043E\u0438\u043C\u0438):",
+      pluginsSettingFilePath: "\u043F\u0443\u0442\u044C \u043A \u0444\u0430\u0439\u043B\u0443",
+      openGeneratedFile: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0444\u0430\u0439\u043B",
+      suggestStepsTitle: "\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0435 \u0448\u0430\u0433\u0438"
     }
   };
   var STR = UI_STRINGS[UI_LANG];

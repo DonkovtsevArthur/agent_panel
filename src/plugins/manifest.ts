@@ -79,7 +79,7 @@ export interface PluginHookContribution {
   actions: PluginHookAction[];
 }
 
-/** How a plugin tool runs: a shell command or an HTTP request. */
+/** How a plugin tool runs: a shell command, an HTTP request or an OpenAPI spec. */
 export type PluginToolRun =
   | { kind: "command"; command: string }
   | {
@@ -88,6 +88,12 @@ export type PluginToolRun =
       url: string;
       headers?: Record<string, string>;
       body?: string;
+    }
+  | {
+      /** One tool per OpenAPI operation; the spec is a local JSON file. */
+      kind: "openapi";
+      spec: string;
+      operations?: string[];
     };
 
 /** Tool contributed by a plugin (`contributes.tools` row). */
@@ -108,7 +114,7 @@ export interface PluginToolContribution {
 export interface PluginSettingsField {
   id: string;
   label: string;
-  type: "text" | "number" | "toggle" | "select";
+  type: "text" | "number" | "toggle" | "select" | "file" | "multi";
   /** Secrets are masked in the UI and never echoed in payloads. */
   secret?: boolean;
   options?: string[];
@@ -519,8 +525,27 @@ export function normalizePluginTool(
       httpRun.body = http.body;
     }
     run = httpRun;
+  } else if (
+    runRow.openapi &&
+    typeof runRow.openapi === "object" &&
+    !Array.isArray(runRow.openapi)
+  ) {
+    const openapi = runRow.openapi as Record<string, unknown>;
+    const spec = asNonEmptyString(openapi.spec);
+    if (!spec) {
+      return { error: `tools.${name}: run.openapi.spec is required` };
+    }
+    run = {
+      kind: "openapi",
+      spec,
+      ...(Array.isArray(openapi.operations)
+        ? { operations: asStringArray(openapi.operations) }
+        : {}),
+    };
   } else {
-    return { error: `tools.${name}: "run" needs "command" or "http.url"` };
+    return {
+      error: `tools.${name}: "run" needs "command", "http.url" or "openapi.spec"`,
+    };
   }
   const inputSchema =
     row.inputSchema &&
@@ -556,6 +581,8 @@ const SETTINGS_FIELD_TYPES: readonly PluginSettingsField["type"][] = [
   "number",
   "toggle",
   "select",
+  "file",
+  "multi",
 ];
 
 /** Normalize `contributes.settings` (a plugin's Settings page). */

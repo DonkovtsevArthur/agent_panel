@@ -324,6 +324,21 @@ export interface AgentPanelConfig {
      * `tools_activate` (src/toolLoadout.ts).
      */
     onDemand: boolean;
+    /**
+     * Pi's `tool_search` extension instead of Harbor's `tools_activate`
+     * (`agentPanel.tools.toolSearch`, default off).
+     */
+    toolSearch: boolean;
+  };
+  /**
+   * `generate_images` (agentPanel.images.*): OpenAI-compatible image endpoint.
+   * The tool is declared only when `endpoint` is set.
+   */
+  images: {
+    endpoint: string;
+    apiKey: string;
+    model: string;
+    size: string;
   };
   /**
    * `@db` mention: workspace globs for DB schema files (Prisma schema, SQL
@@ -911,8 +926,15 @@ export function getConfig(): AgentPanelConfig {
         autoApprove: cfg.get<boolean>("tools.autoApprove") !== false,
         approvals,
         onDemand: cfg.get<boolean>("tools.onDemand") !== false,
+        toolSearch: cfg.get<boolean>("tools.toolSearch") === true,
       };
     })(),
+    images: {
+      endpoint: String(cfg.get<string>("images.endpoint") || "").trim(),
+      apiKey: String(cfg.get<string>("images.apiKey") || "").trim(),
+      model: String(cfg.get<string>("images.model") || "").trim(),
+      size: String(cfg.get<string>("images.size") || "").trim(),
+    },
     db: {
       schemaGlobs: (() => {
         const raw = cfg.get<unknown>("db.schemaGlobs");

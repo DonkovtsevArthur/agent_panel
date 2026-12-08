@@ -9084,3 +9084,92 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   align-self: flex-start;
   margin-top: 2px;
 }
+
+/* suggest_next_steps buttons (under the last assistant answer) */
+.agent-step.agent-step-suggest {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 6px 0 2px;
+  padding: 0;
+}
+
+.suggest-steps-title {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.suggest-steps-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.suggest-step-btn {
+  padding: 3px 10px;
+  border-radius: var(--radius-pill, 999px);
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
+  background: var(--vscode-editorWidget-background, var(--harbor-chat-bg));
+  color: var(--vscode-foreground);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+/* generate_images / render_artifact tool cards */
+.agent-step .generated-image {
+  display: block;
+  max-width: 260px;
+  max-height: 200px;
+  margin: 6px 0 2px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+  cursor: zoom-in;
+}
+
+.agent-step .generated-open-btn {
+  align-self: flex-start;
+  margin: 4px 0 2px;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill, 999px);
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
+  background: transparent;
+  color: var(--vscode-foreground);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.agent-step .generated-open-btn:hover {
+  border-color: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 60%, transparent);
+}
+}
+
+.suggest-step-btn:hover {
+  border-color: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 60%, transparent);
+  background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 12%, transparent);
+}
+
+/* Plugin settings page: multi-line (textarea) and file-path fields */
+.plugin-setting-row-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.plugin-setting-row-stack textarea.plugin-setting-input {
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  font: inherit;
+  font-size: 12px;
+}
+
+.plugin-setting-input.plugin-setting-file {
+  font-family: var(--vscode-editor-font-family, monospace);
+}

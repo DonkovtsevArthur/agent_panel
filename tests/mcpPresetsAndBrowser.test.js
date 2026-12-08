@@ -7,10 +7,10 @@ const {
   mcpPresetToModalPrefill,
 } = require("../out/mcp/presets.js");
 
-test("MCP_PRESETS includes Playwright, Chrome DevTools (stdio), GitHub (http), Jira and Confluence", () => {
+test("MCP_PRESETS includes Playwright, Chrome DevTools (stdio), GitHub / GitLab (http), Jira and Confluence", () => {
   assert.deepEqual(
     MCP_PRESETS.map((p) => p.id),
-    ["playwright", "chrome-devtools", "github", "jira", "confluence"]
+    ["playwright", "chrome-devtools", "github", "jira", "confluence", "gitlab"]
   );
   const cd = getMcpPreset("chrome-devtools");
   assert.equal(cd.transport, "stdio");
@@ -29,6 +29,12 @@ test("MCP_PRESETS includes Playwright, Chrome DevTools (stdio), GitHub (http), J
   assert.equal(gh.transport, "http");
   assert.match(gh.url, /api\.githubcopilot\.com/);
   assert.equal(gh.needsBearerToken, true);
+
+  const gl = getMcpPreset("gitlab");
+  assert.ok(gl);
+  assert.equal(gl.transport, "http");
+  assert.match(gl.url, /\/api\/mcp$/);
+  assert.equal(gl.needsBearerToken, true);
 });
 
 test("mcpPresetToModalPrefill maps fields for the edit modal", () => {

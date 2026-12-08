@@ -18,6 +18,9 @@ import {
 } from "./codeNav";
 import { createVscodeCodeNavBackend } from "./codeNavVscode";
 import { createInspectImagesTool } from "./inspectImagesTool";
+import { createSuggestNextStepsTool } from "./suggestNextStepsTool";
+import { createGenerateImagesTool, type GenerateImagesConfig } from "./generateImagesTool";
+import { createRenderArtifactTool } from "./renderArtifactTool";
 
 /** Shared `createTool` contract used by every Harbor tool factory. */
 export type CreateTool = (config: {
@@ -90,6 +93,10 @@ export type HarborPiExtraToolsInput = {
   allowedHosts?: string[];
   allowRenameSymbol: boolean;
   enableTodo: boolean;
+  enableArtifacts: boolean;
+  /** `generate_images` config — the tool registers only with an endpoint. */
+  images?: GenerateImagesConfig;
+  enableSuggestSteps: boolean;
   plannerModelId: string;
 };
 
@@ -112,9 +119,18 @@ export function harborPiExtraTools(input: HarborPiExtraToolsInput): unknown[] {
   const tools: unknown[] = [
     ...(input.enableTodo ? [createTodoTool(createPiTool)] : []),
     createVerifyEditsTool(createPiTool),
+    ...(input.enableSuggestSteps
+      ? [createSuggestNextStepsTool(createPiTool)]
+      : []),
     createHttpTool(createPiTool, { allowedHosts: input.allowedHosts }),
     createRememberTool(createPiTool, input.memoryRoot),
     createCodeNavTool(createPiTool, options),
+    ...(input.enableArtifacts
+      ? [createRenderArtifactTool(createPiTool, input.cwd)]
+      : []),
+    ...(input.images && input.images.endpoint
+      ? [createGenerateImagesTool(createPiTool, input.images, input.cwd)]
+      : []),
     ...(input.allowRenameSymbol
       ? [createRenameSymbolTool(createPiTool, options)]
       : []),

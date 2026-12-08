@@ -27,6 +27,7 @@ import {
   type PluginSettingsContribution,
   type PluginToolContribution,
 } from "./manifest";
+import { expandOpenApiTool, type PluginToolWithOwner } from "./openapiTools";
 
 export type HarborPluginSource = "workspace" | "global";
 
@@ -501,7 +502,19 @@ export function pluginTools(
   opts?: ListPluginsOptions
 ): PluginToolRow[] {
   return enabledHarborPlugins(cwd, opts).flatMap((p) =>
-    p.contributions.tools.map((tool) => ({ ...tool, pluginId: p.name }))
+    p.contributions.tools.flatMap((tool) => {
+      const row: PluginToolRow = { ...tool, pluginId: p.name };
+      if (tool.run.kind !== "openapi") {
+        return [row];
+      }
+      try {
+        return expandOpenApiTool(row, p.rootDir);
+      } catch {
+        // Unreadable / broken spec: skip the row instead of breaking the turn
+        // (the manifest error surfaces in Settings → Plugins).
+        return [];
+      }
+    })
   );
 }
 

@@ -34,6 +34,8 @@ export interface AgentStepEvent {
   checkpointRunCount?: number;
   /** Пункты плана `update_todo`, отображаемые как карточка прогресса. */
   steps?: TodoStepItem[];
+  /** Подсказки `suggest_next_steps`, отображаемые как кнопки под ответом. */
+  nextSteps?: NextStepItem[];
   /**
    * Полное время хода (мс): хост проставляет его на последний шаг с
    * инструментом при успешном завершении, сводка ленты показывает
@@ -61,6 +63,14 @@ export interface AgentStepEvent {
 export interface TodoStepItem {
   title: string;
   status: "pending" | "in_progress" | "done";
+}
+
+/** Один шаг «следующего действия» — кнопка под ответом ассистента. */
+export interface NextStepItem {
+  /** Подпись кнопки (обычный текст, без markdown). */
+  label: string;
+  /** Сообщение, которое уйдёт от пользователя при клике. */
+  prompt: string;
 }
 
 /**

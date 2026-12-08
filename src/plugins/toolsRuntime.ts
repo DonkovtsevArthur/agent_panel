@@ -86,6 +86,13 @@ export function createPluginTool(
       if (tool.run.kind === "http") {
         return await runHttp(tool, input);
       }
+      if (tool.run.kind !== "command") {
+        // `run.openapi` is expanded into http tools in the loader — an
+        // unexpanded row must never reach the runtime.
+        throw new Error(
+          `plugin tool "${tool.name}": run.${tool.run.kind} is not executable here`
+        );
+      }
       const command = substitutePluginTemplate(
         tool.run.command,
         tool.pluginId,

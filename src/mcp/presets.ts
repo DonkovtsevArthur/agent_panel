@@ -3,7 +3,13 @@
  * vscode-free so unit tests can import without the VS Code module.
  */
 
-export type McpPresetId = "playwright" | "chrome-devtools" | "github" | "jira" | "confluence";
+export type McpPresetId =
+  | "playwright"
+  | "chrome-devtools"
+  | "github"
+  | "jira"
+  | "confluence"
+  | "gitlab";
 
 export interface McpPresetDef {
   id: McpPresetId;
@@ -83,6 +89,17 @@ export const MCP_PRESETS: readonly McpPresetDef[] = [
       "Confluence Server / Data Center, built-in tools (no Python / uv). Enter the Confluence URL and a Personal Access Token. After a verified connection Harbor writes a Confluence section to AGENTS.md and token-free MCP configs for other agent tools.",
     noteRu:
       "Confluence Server / Data Center, встроенные инструменты (без Python / uv). Укажите адрес Confluence и Personal Access Token. После проверки подключения Harbor запишет раздел Confluence в AGENTS.md и MCP-конфиги без токена для других агентских инструментов.",
+  },
+  {
+    id: "gitlab",
+    name: "GitLab",
+    transport: "http",
+    url: "https://gitlab.com/api/mcp",
+    needsBearerToken: true,
+    noteEn:
+      "GitLab remote MCP (API endpoint /api/mcp). Paste a Personal Access Token (api / read_api scopes) into Bearer token, then Save & Connect. For a self-hosted instance replace the URL with https://<your-gitlab-host>/api/mcp.",
+    noteRu:
+      "Удалённый GitLab MCP (эндпоинт API /api/mcp). Вставьте Personal Access Token (scopes: api / read_api) в Bearer token, затем Save & Connect. Для собственного GitLab замените URL на https://<ваш-хост>/api/mcp.",
   },
 ];
 

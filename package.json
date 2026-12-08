@@ -2,7 +2,7 @@
   "name": "vscode-agent-panel",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "2.9.166",
+  "version": "2.9.167",
   "publisher": "DonkovtsevArthur",
   "license": "MIT",
   "repository": {
@@ -591,6 +591,31 @@
           "type": "boolean",
           "default": true,
           "description": "%config.tools.onDemand.description%"
+        },
+        "agentPanel.tools.toolSearch": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.tools.toolSearch.description%"
+        },
+        "agentPanel.images.endpoint": {
+          "type": "string",
+          "default": "",
+          "description": "%config.images.endpoint.description%"
+        },
+        "agentPanel.images.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "%config.images.apiKey.description%"
+        },
+        "agentPanel.images.model": {
+          "type": "string",
+          "default": "gpt-image-1",
+          "description": "%config.images.model.description%"
+        },
+        "agentPanel.images.size": {
+          "type": "string",
+          "default": "1024x1024",
+          "description": "%config.images.size.description%"
         },
         "agentPanel.db.schemaGlobs": {
           "type": "array",

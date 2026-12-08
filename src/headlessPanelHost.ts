@@ -2968,6 +2968,8 @@ export class HeadlessPanelHost {
                   // Vision-helper inventory (and similar) — the visible card.
                   text: event.text,
                   metrics: event.metrics,
+                  // suggest_next_steps buttons — the payload survives reload.
+                  nextSteps: event.nextSteps,
                   ...(typeof event.durationMs === "number" &&
                   event.durationMs >= 0
                     ? { durationMs: event.durationMs }

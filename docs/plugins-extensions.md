@@ -87,6 +87,47 @@
   осознанно и должны быть видны модели; при выключении плагина исчезают
   (новая сессия, fingerprint учитывает вклад).
 
+### `run.openapi` — инструменты из OpenAPI-спеки
+
+Один ряд `contributes.tools` с `run.openapi` разворачивается в инструмент на
+каждую операцию спеки (path × method):
+
+```json
+"tools": [
+  {
+    "name": "petstore",
+    "description": "Petstore API",
+    "run": { "openapi": { "spec": "openapi.json", "operations": ["getPet"] } }
+  }
+]
+```
+
+- `spec` — путь к JSON-файлу спеки внутри плагина (YAML и удалённые URL не
+  поддерживаются: разворот синхронный, при построении списка инструментов).
+- `operations` — необязательный фильтр: `operationId` либо `"GET /path"`; без
+  фильтра разворачиваются все операции.
+- Имя инструмента: `<имя-ряда>_<operationId>` (slug, ≤64 символов);
+  description — `summary` + описание операции.
+- URL: `servers[0].url` + path, `{param}` → `$param` (подстановка из входа).
+- Параметры (path/query/header) и top-level поля JSON `requestBody` становятся
+  полями `inputSchema`, из них собирается шаблон `run.http.body`.
+- Битая/нечитаемая спека: ряд пропускается (ход не ломается), ошибка видна в
+  Settings → Plugins.
+
+### `run.mcp` — свой MCP-сервер плагина
+
+Отдельного вклада не нужно: MCP-серверы объявляются существующим
+`contributes.mcpServers` (stdio / http), инструменты сервера появляются как
+`mcp__<plugin>__<tool>` и живут по правилам `agentPanel.mcp.*` (tools on demand
+и lazy tools). Готовые пресеты серверов — `src/mcp/presets.ts`.
+
+### Хостовые инструменты PI-Desktop
+
+Не всё из PI-Desktop выразимо декларативно: `generate_images`
+(`agentPanel.images.*`), `render_artifact`, `suggest_next_steps`, роли
+`spawn_agent` — это инструменты ядра (`src/*Tool.ts`), а не манифеста; плагин
+может пользоваться ими как любыми builtin-инструментами.
+
 ## 3. `contributes.settings` — страница настроек в Settings → Plugins
 
 ```json
@@ -100,8 +141,9 @@
 }
 ```
 
-- `type`: `text` | `number` | `toggle` | `select` (+ `secret: true` для паролей,
-  значение не показывается в UI и не попадает в payload-логи).
+- `type`: `text` | `number` | `toggle` | `select` | `file` | `multi` (`file` —
+  путь к файлу, `multi` — многострочный текст), + `secret: true` для паролей,
+  значение не показывается в UI и не попадает в payload-логи.
 - Хранение: `~/.harbor/plugins-settings.json`
   `{ "<plugin-name>": { "<field-id>": value } }` — общее для VS Code и
   WebStorm (как `plugins-state.json`), читается host'ом, значения доступны

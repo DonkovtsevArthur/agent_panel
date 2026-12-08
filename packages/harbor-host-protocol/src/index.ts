@@ -705,6 +705,14 @@ export interface TodoStepItem {
   status: "pending" | "in_progress" | "done";
 }
 
+/** One `suggest_next_steps` item — a button under the assistant message. */
+export interface NextStepItem {
+  /** Button caption (plain text, no markdown). */
+  label: string;
+  /** The message sent as the user turn when the button is clicked. */
+  prompt: string;
+}
+
 /**
  * Структурированные метрики, извлечённые из результата инструмента,
  * чтобы webview мог выводить точные однострочные подписи (пути, число
@@ -754,6 +762,8 @@ export interface UiMessageStep {
   checkpointRunCount?: number;
   /** `update_todo` plan items rendered as a progress card. */
   steps?: TodoStepItem[];
+  /** `suggest_next_steps` buttons rendered under the assistant message. */
+  nextSteps?: NextStepItem[];
   /** Full turn duration (ms), stamped by the host on the last tool step. */
   runDurationMs?: number;
   /** Output tokens of the turn (sum of per-call completion tokens). */
