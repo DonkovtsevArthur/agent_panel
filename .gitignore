@@ -20,3 +20,14 @@ jetbrains-opencode/.intellijPlatform/
 .tmp-harbor-qa/
 .harbor-figma-dev/
 media/.typecheck/
+
+# Плагины и AI-конфиги агентов — локальные, в репозиторий не входят
+dsh-plugins/
+harbor-plugins/
+.claude/
+.cursor/
+.mcp.json
+.pi/
+.idea/harbor/
+AGENTS.md
+.zcodeignore
