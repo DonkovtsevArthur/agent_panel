@@ -7,7 +7,7 @@
   import { autoResizePrompt, canRegenerate, closeEditModelMenu, closeEditModeMenu, copyAssistantFromButton, editModelMenuOpen, editModeMenuOpen, eventTargetElement, isNearBottom, persistDraftPrompt, pinChatToBottom, removeEditingAttachment, scrollToBottom, startEditingUserMessage, submitEditedUserMessage, syncChatScroll, toggleEditModelMenu, toggleEditModeMenu, toggleEditPlusMenu, toggleEditReasonMenu, trySubmitEditedUserMessageFromPointer } from "./08-scroll-and-turns.js";
   import { relpinAllTodoTops, toolGroupHasContent, updateReasoningGroupSummary, updateToolGroupSummary } from "./09-timeline-tools.js";
   import { applyAgentsRailVisibility, chatSearchActiveIndex, chatSearchHits, chatSearchMatchEls, chatSearchMatchIndex, chatSearchOpen, closeChatSearch, focusChatSearchMatch, openChatSearch, openSearchHit, scheduleChatSearch, setAgentsRailOpen, setChatSearchActiveIndex, showScreen, showSettingsCategory, updateComposerCompact, updateWorkspaceNarrow, workspaceNarrow } from "./10-navigation-search.js";
-  import { applyFetchedModels, applyModelEditModal, applyProviderEditModal, closeFetchModelsModal, closeModelEditModal, closeProviderEditModal, exportModelsToJson, fillModelProviderSelect, hideSettingsModelTip, importModelsFromJson, modelEditIndex, modelEditMode, openFetchModelsModal, openModelEditModal, openProviderEditModal, primaryProviderId, readCommitMessageModelIdsFromDom, readVisionModelIdsFromDom, renderFetchModelsPicker, renderSettingsModels, renderSettingsProviders, requestProviderModels, scheduleHideSettingsModelTip, selectNewFetchModels, selectSettingsProvider, setFetchModelsHint, setModelEditMode, setModelsHint, setProvidersHint, showSettingsModelTip, syncModelNewProviderFields } from "./11-settings-providers-models.js";
+  import { applyFetchedModels, applyModelEditModal, applyProviderEditModal, closeFetchModelsModal, closeModelEditModal, closeProviderEditModal, commitPluginModelParamsPublic, closePluginModelParamsPopoverPublic, exportModelsToJson, fillModelProviderSelect, hideSettingsModelTip, importModelsFromJson, modelEditIndex, modelEditMode, openFetchModelsModal, openModelEditModal, openProviderEditModal, openPluginModelParamsPublic, primaryProviderId, readCommitMessageModelIdsFromDom, readVisionModelIdsFromDom, renderFetchModelsPicker, renderSettingsModels, renderSettingsProviders, requestProviderModels, scheduleHideSettingsModelTip, selectNewFetchModels, selectSettingsProvider, setFetchModelsHint, setModelEditMode, setModelsHint, setProvidersHint, showSettingsModelTip, syncModelNewProviderFields } from "./11-settings-providers-models.js";
   import { closeMcpCustomEditModal, closeMcpEditModal, getMcpServers, openMcpCustomEditModal, openMcpEditModal, openMcpPreset, renderMcpServersList, saveMcpCustomServer, syncMcpCustomTransportFields } from "./12-settings-mcp-skills.js";
   import { closeModeEditModal, commitModeEdit, normalizeModeColorUi, openModeEditModal, persistModesNow, persistSettingsNow, renderSettingsModes, schedulePersistSettings, setModeEditColor, settingsModes, settingsProviders, syncModeAccentStyles } from "./13-settings-persist-modes.js";
   import { onAgentsListKeyNav, openAgentMenu, renamingAgentId, startAgentRename } from "./14-agents-archive.js";
@@ -1143,7 +1143,17 @@
       }
       const loginBtn = event.target.closest(".settings-provider-login");
       if (loginBtn) {
-        host.postMessage({ type: "gennadiyLogin" });
+        const providerId = String(loginBtn.dataset.providerId || "").trim();
+        const index = Number(loginBtn.dataset.index);
+        const provider = Number.isFinite(index)
+          ? settingsProviders[index]
+          : null;
+        const id = providerId || String(provider?.id || "").trim();
+        host.postMessage(
+          id
+            ? { type: "gennadiyLogin", providerId: id }
+            : { type: "gennadiyLogin" }
+        );
         return;
       }
       const fetchBtn = event.target.closest(".settings-provider-fetch");
@@ -1295,6 +1305,19 @@
         }
         return;
       }
+      const pluginParamsBtn = event.target.closest(".settings-plugin-params");
+      if (pluginParamsBtn) {
+        hideSettingsModelTip();
+        const index = Number(pluginParamsBtn.dataset.index);
+        if (Number.isFinite(index) && panelState.settingsModels[index]) {
+          openPluginModelParamsPublic(
+            pluginParamsBtn,
+            panelState.settingsModels[index],
+            index
+          );
+        }
+        return;
+      }
       const editBtn = event.target.closest(".settings-model-edit");
       if (editBtn) {
         hideSettingsModelTip();
@@ -1328,6 +1351,41 @@
       }
     });
   }
+  // Parameters popover lives on <body>, not inside the models list: commit
+  // on Enter / blur and close on Escape from anywhere it is attached.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (!(event.target instanceof HTMLElement)) {
+        return;
+      }
+      if (!event.target.closest(".settings-model-params")) {
+        return;
+      }
+      if (event.key === "Escape") {
+        closePluginModelParamsPopoverPublic();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        commitPluginModelParamsPublic();
+      }
+    },
+    true
+  );
+  document.addEventListener(
+    "mousedown",
+    (event) => {
+      if (!(event.target instanceof HTMLElement)) {
+        return;
+      }
+      if (event.target.closest(".settings-model-params")) {
+        return;
+      }
+      // FR-MOD-05: commit without re-rendering — replacing the rows here
+      // swallows the click that follows this mousedown.
+      commitPluginModelParamsPublic({ render: false });
+    },
+    true
+  );
 
   window.addEventListener("resize", hideSettingsModelTip);
 

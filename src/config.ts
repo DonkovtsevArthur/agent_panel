@@ -27,14 +27,23 @@ import {
 import { DEFAULT_DB_SCHEMA_GLOBS } from "./dbSchemaContext";
 import {
   isGennadiyProvider,
+  type ProviderKeycloakAuth,
   resolveGennadiyApiKey,
 } from "./gennadiyAuth";
 import {
+  keycloakConfigFor,
+  setGennadiyKeycloakConfig,
+} from "./gennadiyTokenRefresh";
+import {
   listHarborPlugins,
   mergePluginContributions,
+  mergePluginModelContributions,
   pluginModels,
   pluginProviders,
 } from "./plugins/loader";
+import { inheritPluginAuth } from "./plugins/manifest";
+import type { PluginProviderRow } from "./plugins/loader";
+import { setPluginAuthCaBundlePath } from "./plugins/authRuntime";
 
 export type { AgentModeDef } from "./modes";
 export { mergeModes, resolveMode } from "./modes";
@@ -97,6 +106,13 @@ export interface AgentProvider {
   protocol?: "openai-compatible" | "anthropic";
   /** Set for providers contributed by an enabled Harbor plugin (read-only in Settings; managed in Settings -> Plugins). */
   pluginId?: string;
+  /**
+   * Non-static auth declaration (`contributes.providers[].auth` of a plugin).
+   * `keycloak-cli` turns on the shared Keycloak key/refresh path for the row —
+   * this is how a Marketplace build reaches a corporate gateway without any
+   * Gennadiy hostnames inside the package.
+   */
+  auth?: ProviderKeycloakAuth;
 }
 
 /**
@@ -169,6 +185,8 @@ export interface ModelEndpoint {
   statusUrl?: string;
   /** Wire protocol: `"openai-compatible"` (default) or `"anthropic"`. */
   protocol?: "openai-compatible" | "anthropic";
+  /** Auth declaration of the provider row (Keycloak CLI-store), when present. */
+  auth?: ProviderKeycloakAuth;
 }
 
 /** URL для проверки доступности провайдера. */
@@ -439,9 +457,30 @@ function pluginsCwd(): string {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd();
 }
 
+/**
+ * Point the Gennadiy refresh path at the Keycloak endpoint a configured
+ * provider declares (`providers[].auth.keycloak`). Marketplace builds ship no
+ * endpoint of their own, so the plugin manifest is the only source there;
+ * without a declared row the build default (corporate builds) is restored.
+ */
+function syncPluginAuthCaBundle(cfg: vscode.WorkspaceConfiguration): void {
+  setPluginAuthCaBundlePath(cfg.get<string>("caBundlePath") || "");
+}
+
+function syncKeycloakEndpoint(providers: readonly AgentProvider[]): void {
+  // FR-AUT-05: this global is only the fallback for rows without their own
+  // `auth.keycloak` — per-row endpoints win everywhere (refresh, device login).
+  const declared = providers.find(
+    (p) => p.auth?.kind === "keycloak-cli" && p.auth?.keycloak?.url
+  );
+  setGennadiyKeycloakConfig(
+    declared ? keycloakConfigFor(declared.auth) : undefined
+  );
+}
+
 /** Providers contributed by enabled plugins, as `AgentProvider` rows. */
-function pluginProviderRows(cwd: string): AgentProvider[] {
-  return pluginProviders(cwd).map((row) => {
+function pluginProviderRows(rows: readonly PluginProviderRow[]): AgentProvider[] {
+  return rows.map((row) => {
     const provider: AgentProvider = {
       id: row.id,
       baseUrl: row.baseUrl,
@@ -453,6 +492,7 @@ function pluginProviderRows(cwd: string): AgentProvider[] {
       provider.promptCache = row.promptCache;
     }
     if (row.protocol) provider.protocol = row.protocol;
+    if (row.auth) provider.auth = row.auth;
     // Secrets stay out of the manifest: apiKeyEnv wins over an inline apiKey.
     const apiKey =
       (row.apiKeyEnv ? process.env[row.apiKeyEnv] : undefined) || row.apiKey;
@@ -828,12 +868,18 @@ export function getConfig(): AgentPanelConfig {
   );
   // Plugin providers merge after the legacy fallback: user rows (and the
   // legacy baseUrl/apiKey provider) always shadow plugin defaults by id.
-  const providers = mergePluginContributions(
-    userProviders,
-    pluginProviderRows(pluginsCwd())
+  const declaredPluginProviders = pluginProviders(pluginsCwd());
+  const providers = inheritPluginAuth(
+    mergePluginContributions(
+      userProviders,
+      pluginProviderRows(declaredPluginProviders)
+    ),
+    declaredPluginProviders
   );
+  syncKeycloakEndpoint(providers);
+  syncPluginAuthCaBundle(cfg);
   const models = assignMissingProviderIds(
-    mergePluginContributions(readModels(cfg), pluginModelRows(pluginsCwd())),
+    mergePluginModelContributions(readModels(cfg), pluginModelRows(pluginsCwd())),
     providers
   );
   const modes = parseCustomModes(cfg.get<unknown>("modes"));
@@ -1284,6 +1330,23 @@ export function isGennadiyEndpointBaseUrl(baseUrl: string): boolean {
   );
 }
 
+/**
+ * Provider row by base URL (utility LLM calls know only the endpoint).
+ * The returned row carries the plugin `auth` declaration, so the caller can
+ * resolve a live token for `keycloak-cli` / `command` providers.
+ */
+export function findProviderByBaseUrl(
+  baseUrl: string
+): AgentProvider | undefined {
+  const wanted = normalizeBaseUrl(baseUrl);
+  if (!wanted) {
+    return undefined;
+  }
+  return getConfig().providers.find(
+    (p) => normalizeBaseUrl(p.baseUrl) === wanted
+  );
+}
+
 /** Endpoint для модели через её провайдера (или primary). */
 export function resolveModelEndpoint(modelId: string): ModelEndpoint {
   const config = getConfig();
@@ -1314,6 +1377,7 @@ export function resolveModelEndpoint(modelId: string): ModelEndpoint {
     providerName: provider.name || provider.id,
     statusUrl: statusUrl && statusUrl !== baseUrl ? statusUrl : undefined,
     protocol: provider.protocol,
+    ...(provider.auth ? { auth: provider.auth } : {}),
   };
 }
 

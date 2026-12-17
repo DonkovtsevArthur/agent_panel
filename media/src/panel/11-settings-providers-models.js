@@ -25,6 +25,13 @@
   let settingsModelTipRows = null;
   let settingsModelTipIndex = null;
   let settingsModelTipHideTimer = null;
+  // Parameters popover for plugin-contributed models: those rows are
+  // read-only by id / provider / label (Settings persists only its own rows),
+  // but their per-instance overrides — context, output and vision — live in
+  // settings and must stay editable, otherwise a plugin model can never be
+  // tuned without editing the manifest.
+  let pluginModelParamsPopover = null;
+  let pluginModelParamsIndex = null;
   export function setModelsHint(text, isError) {
     if (!settingsModelsHint) {
       return;
@@ -97,6 +104,7 @@
         ? { promptCache: provider.promptCache }
         : {}),
       ...(provider.protocol ? { protocol: provider.protocol } : {}),
+      ...(provider.pluginId ? { pluginId: provider.pluginId } : {}),
     };
   }
 
@@ -393,7 +401,113 @@
     return providerLabel(panelState.selectedSettingsProviderKey);
   }
 
+  function escapeProviderText(value) {
+    return String(value || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  /** Auth declaration of a provider row (keycloak-cli or plugin command login). */
+  function providerAuthInfo(provider) {
+    const auth =
+      provider && provider.auth && typeof provider.auth === "object"
+        ? provider.auth
+        : null;
+    if (!auth) {
+      return null;
+    }
+    const kind = String(auth.kind || "");
+    if (kind === "keycloak-cli") {
+      return { kind, command: {}, label: "", hint: t("gennadiyLoginHint") };
+    }
+    if (kind !== "command") {
+      return null;
+    }
+    const command =
+      auth.command && typeof auth.command === "object" ? auth.command : {};
+    if (!command.loginCommand) {
+      return null;
+    }
+    const lang = document.documentElement.lang.startsWith("ru") ? "ru" : "en";
+    const custom =
+      command.loginLabel && typeof command.loginLabel === "object"
+        ? String(command.loginLabel[lang] || "").trim()
+        : "";
+    const label = custom || t("providerSignIn");
+    const hint = custom || t("providerSignInHint");
+    return { kind, command, label, hint };
+  }
+
+  function providerAuthStatus(providerId) {
+    if (!panelState.providerAuthById) {
+      panelState.providerAuthById = {};
+    }
+    return panelState.providerAuthById[String(providerId || "")] || null;
+  }
+
+  function applyProviderAuthState(row, provider) {
+    const el = row?.querySelector?.(".settings-provider-auth");
+    if (!el) {
+      return;
+    }
+    const info = providerAuthInfo(provider);
+    if (!info) {
+      el.hidden = true;
+      el.textContent = "";
+      el.dataset.authState = "none";
+      return;
+    }
+    const status = providerAuthStatus(String(provider.id || ""));
+    let state = "unknown";
+    let text = "";
+    if (status && status.signedIn === true) {
+      state = "signed-in";
+      text = t("providerSignedInAs", status.email || "");
+    } else if (status && status.signedIn === false) {
+      state = status.error ? "error" : "signed-out";
+      text = status.error
+        ? t("providerSignInFailed", String(status.error))
+        : t("providerAuthRequired");
+    }
+    el.dataset.authState = state;
+    el.hidden = !text;
+    el.textContent = text;
+    el.title = text;
+  }
+
+  export function onProviderAuthStatus(message) {
+    const id = String(message?.providerId || "").trim();
+    if (!id) {
+      return;
+    }
+    if (!panelState.providerAuthById) {
+      panelState.providerAuthById = {};
+    }
+    panelState.providerAuthById[id] = message;
+    const provider = settingsProviders.find(
+      (p) => String(p.id || "").trim() === id
+    );
+    if (!provider) {
+      return;
+    }
+    document
+      .querySelectorAll(".settings-provider-head[data-provider-id]")
+      .forEach((row) => {
+        if (String(row.getAttribute("data-provider-id") || "") === id) {
+          applyProviderAuthState(row, provider);
+        }
+      });
+  }
+
   function looksLikeGennadiyProvider(provider) {
+    // A provider that declares the Keycloak CLI-store auth is Gennadiy by
+    // definition — that is how a Marketplace build (which ships no corporate
+    // hostnames at all) reaches the gateway through a plugin (docs/plugins.md).
+    if (String(provider?.auth?.kind || "") === "keycloak-cli") {
+      return true;
+    }
     if (!CORPORATE_BUILD) {
       return false;
     }
@@ -412,7 +526,7 @@
     const providerId = String(provider.id || "").trim();
     const selectionKey = providerId || ORPHANS_PROVIDER_KEY;
     const selected = panelState.selectedSettingsProviderKey === selectionKey;
-    const gennadiy = looksLikeGennadiyProvider(provider);
+    const authInfo = providerAuthInfo(provider);
     row.className =
       "settings-provider-head settings-provider-select" +
       (selected ? " is-selected" : "");
@@ -429,15 +543,27 @@
     // Plugin-contributed providers are read-only — no fetch/edit/delete;
     // the badge points at Settings -> Plugins where they are managed.
     const pluginId = String(provider.pluginId || "").trim();
-    const tail = pluginId
+    if (pluginId) {
+      row.classList.add("settings-provider-plugin");
+    }
+    const loginLabel = authInfo
+      ? authInfo.label ||
+        (authInfo.kind === "keycloak-cli" ? t("providerSignInSso") : t("providerSignIn"))
+      : "";
+    const loginHint = authInfo ? authInfo.hint || loginLabel : "";
+    const loginBtn = authInfo
+      ? `<button type="button" class="text-btn settings-provider-login" data-index="${index}" data-provider-id="${escapeProviderText(
+          providerId
+        )}" title="${escapeProviderText(loginHint)}" aria-label="${escapeProviderText(
+          loginLabel
+        )}">${escapeProviderText(loginLabel)}</button>`
+      : "";
+    const controls = pluginId
       ? `<span class="settings-plugin-badge" title="${t(
           "pluginManagedNote",
           pluginId
         )}">${t("pluginBadge")}</span>`
-      : (gennadiy
-          ? `<button type="button" class="text-btn settings-provider-login" data-index="${index}" title="${t("gennadiyLogin")}" aria-label="${t("gennadiyLogin")}">${t("gennadiyLogin")}</button>`
-          : "") +
-        `<button type="button" class="icon-btn settings-provider-fetch" data-index="${index}" title="${t("fetchModels")}" aria-label="${t("fetchModels")}">` +
+      : `<button type="button" class="icon-btn settings-provider-fetch" data-index="${index}" title="${t("fetchModels")}" aria-label="${t("fetchModels")}">` +
         CLOUD_DOWNLOAD_ICON +
         `</button>` +
         `<button type="button" class="icon-btn settings-provider-edit" data-index="${index}" title="${t("settings")}" aria-label="${t("settings")}">` +
@@ -454,9 +580,15 @@
       `<span class="provider-status-text" data-state="unknown"></span>` +
       `</div>` +
       `<div class="settings-model-id"></div>` +
+      `<div class="settings-provider-auth" data-auth-state="none" hidden></div>` +
       `</div>` +
+      `<div class="settings-provider-actions">` +
+      `<div class="settings-provider-actions-row">` +
       `<span class="settings-provider-count" aria-hidden="true"></span>` +
-      tail;
+      controls +
+      `</div>` +
+      loginBtn +
+      `</div>`;
     row.querySelector(".provider-status-title").textContent = title;
     row.querySelector(".settings-model-id").textContent =
       provider.baseUrl || provider.id || "";
@@ -466,6 +598,7 @@
     }
     listEl.appendChild(row);
     applyProviderHeadStatus(row, providerConnById[providerId]);
+    applyProviderAuthState(row, provider);
   }
 
   function providerConnShortLabel(state, message) {
@@ -521,6 +654,176 @@
       providerConnById[id] = status;
     }
     applyProviderStatusDots();
+  }
+
+  /** Fields a plugin-contributed model row may override in Settings. */
+  function pluginModelParamsPopoverHtml() {
+    const field = (label, input) =>
+      `<label class="settings-field"><span class="settings-label">${label}</span>${input}</label>`;
+    const number = (id, placeholder) =>
+      `<input id="${id}" class="settings-input" type="number" placeholder="${placeholder}" />`;
+    return (
+      field(
+        t("contextInput"),
+        number("pluginModelParamsContext", "max_input")
+      ) +
+      field(
+        t("responseOutput"),
+        number("pluginModelParamsOutput", "max_output")
+      ) +
+      `<label class="settings-field settings-check">` +
+      `<span class="settings-label">${t("supportsVision")}</span>` +
+      `<span class="mcp-switch">` +
+      `<input id="pluginModelParamsVision" type="checkbox" />` +
+      `<span class="mcp-switch-track"></span>` +
+      `</span></label>`
+    );
+  }
+
+  function closePluginModelParamsPopover() {
+    if (pluginModelParamsPopover) {
+      pluginModelParamsPopover.hidden = true;
+    }
+    pluginModelParamsPopover = null;
+    pluginModelParamsIndex = null;
+  }
+
+  function ensurePluginModelParamsPopover() {
+    if (pluginModelParamsPopover) {
+      return pluginModelParamsPopover;
+    }
+    const el = document.createElement("div");
+    el.className = "settings-model-tip settings-model-params";
+    el.hidden = true;
+    el.setAttribute("role", "group");
+    el.innerHTML = pluginModelParamsPopoverHtml();
+    document.body.appendChild(el);
+    pluginModelParamsPopover = el;
+    return el;
+  }
+
+  function openPluginModelParams(anchor, model, index) {
+    if (!anchor || !model) {
+      return;
+    }
+    const el = ensurePluginModelParamsPopover();
+    const context = el.querySelector("#pluginModelParamsContext");
+    const output = el.querySelector("#pluginModelParamsOutput");
+    const vision = el.querySelector("#pluginModelParamsVision");
+    if (context) {
+      context.value =
+        model.contextWindow && Number(model.contextWindow) > 0
+          ? String(model.contextWindow)
+          : "";
+    }
+    if (output) {
+      output.value =
+        model.maxOutputTokens && Number(model.maxOutputTokens) > 0
+          ? String(model.maxOutputTokens)
+          : "";
+    }
+    if (vision) {
+      vision.checked =
+        typeof model.supportsVision === "boolean"
+          ? model.supportsVision
+          : guessModelSupportsVision(model.id);
+    }
+    el.hidden = false;
+    pluginModelParamsIndex = index;
+    const rect = anchor.getBoundingClientRect();
+    const margin = 8;
+    const width = el.offsetWidth || 220;
+    const height = el.offsetHeight || 120;
+    const left = Math.min(
+      Math.max(margin, rect.left),
+      Math.max(margin, window.innerWidth - width - margin)
+    );
+    let top = rect.bottom + 6;
+    if (top + height > window.innerHeight - margin) {
+      top = Math.max(margin, rect.top - height - 6);
+    }
+    el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+  }
+
+  function commitPluginModelParams(options) {
+    if (pluginModelParamsIndex === null) {
+      return;
+    }
+    const model = panelState.settingsModels[pluginModelParamsIndex];
+    if (!model) {
+      return;
+    }
+    const el = pluginModelParamsPopover;
+    const contextEl = el ? el.querySelector("#pluginModelParamsContext") : null;
+    const outputEl = el ? el.querySelector("#pluginModelParamsOutput") : null;
+    const visionEl = el ? el.querySelector("#pluginModelParamsVision") : null;
+    const context = Number(contextEl ? contextEl.value : NaN);
+    const output = Number(outputEl ? outputEl.value : NaN);
+    if (Number.isFinite(context) && context > 0) {
+      model.contextWindow = Math.floor(context);
+    } else {
+      delete model.contextWindow;
+    }
+    if (Number.isFinite(output) && output > 0) {
+      model.maxOutputTokens = Math.floor(output);
+    } else {
+      delete model.maxOutputTokens;
+    }
+    model.supportsVision = Boolean(visionEl && visionEl.checked);
+    closePluginModelParamsPopover();
+    // FR-MOD-05: an outside `mousedown` commit skips the re-render.
+    if (!options || options.render !== false) {
+      renderSettingsModels();
+    }
+    schedulePersistSettings(0);
+  }
+
+  // A plugin-contributed model row: context / output / vision are editable
+  // overrides; id, provider, name and limits stay managed by the manifest.
+  function appendPluginModelRow(listEl, model, index) {
+    const row = document.createElement("div");
+    row.className = "settings-model-row is-plugin";
+    row.dataset.index = String(index);
+    const pluginId = String(model.pluginId || "").trim();
+    const badge = `<span class="settings-plugin-badge" title="${t(
+      "pluginManagedNote",
+      pluginId
+    )}">${t("pluginBadge")}</span>`;
+    const infoBtn = `<button type="button" class="icon-btn settings-plugin-params" data-index="${index}" title="${t(
+      "modelParameters"
+    )}" aria-label="${t(
+      "modelParameters"
+    )}">${INFO_ICON}</button>`;
+    row.innerHTML =
+      `<div class="settings-model-info">` +
+      `<div class="settings-model-title">` +
+      `<div class="settings-model-name"></div>` +
+      badge +
+      `</div>` +
+      `<div class="settings-model-id"></div>` +
+      `</div>` +
+      `<div class="settings-model-row-actions">${infoBtn}</div>`;
+    row.querySelector(".settings-model-name").textContent =
+      model.label || model.id;
+    row.querySelector(".settings-model-id").textContent = model.id;
+    listEl.appendChild(row);
+  }
+
+  export function closePluginModelParamsPopoverPublic() {
+    closePluginModelParamsPopover();
+  }
+
+  export function openPluginModelParamsPublic(anchor, model, index) {
+    openPluginModelParams(anchor, model, index);
+  }
+
+  /**
+   * Commit an open popover. `options.render === false` skips the model-list
+   * re-render — an outside `mousedown` commit must not replace the rows under
+   * the cursor, or the click that follows is swallowed (FR-MOD-05).
+   */
+  export function commitPluginModelParamsPublic(options) {
+    commitPluginModelParams(options);
   }
 
   function appendModelRow(listEl, model, index, nested) {
@@ -748,7 +1051,11 @@
       settingsModelsList.appendChild(empty);
     } else {
       for (const { model, index } of entries) {
-        appendModelRow(settingsModelsList, model, index, true);
+        if (String(model.pluginId || "").trim()) {
+          appendPluginModelRow(settingsModelsList, model, index);
+        } else {
+          appendModelRow(settingsModelsList, model, index, true);
+        }
       }
     }
 
@@ -1265,6 +1572,7 @@
           ? model.supportsVision
           : guessModelSupportsVision(model.id),
       requestOptions: cloneRequestOptions(model.requestOptions),
+      ...(model.pluginId ? { pluginId: model.pluginId } : {}),
     };
   }
 
@@ -2413,17 +2721,27 @@
       .filter((m) => String(m.id || "").trim());
   }
 
-  export function showSettingsSaved() {
+  /**
+   * The host answered a `saveSettings` (FR-MOD-02): «Saved» on success, the
+   * failure reason on error — never an optimistic «Saved» for a save the host
+   * rejected or could not write.
+   */
+  export function showSettingsSaveResult(result) {
     if (!settingsSaveStatus) {
       return;
     }
+    const ok = !result || result.ok !== false;
+    settingsSaveStatus.textContent = ok
+      ? t("saved")
+      : String(result && result.error ? result.error : t("saveFailed"));
+    settingsSaveStatus.dataset.state = ok ? "saved" : "error";
     settingsSaveStatus.hidden = false;
     if (settingsSaveStatusTimer) {
       clearTimeout(settingsSaveStatusTimer);
     }
     settingsSaveStatusTimer = setTimeout(() => {
       settingsSaveStatus.hidden = true;
-    }, 1200);
+    }, ok ? 1200 : 4000);
   }
 
   export function renderProviderConnStatus(status) {

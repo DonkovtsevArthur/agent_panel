@@ -8,6 +8,7 @@ import {
 } from "./openaiTypes";
 import {
   PiRuntimeUnavailableError,
+  PI_REPAIR_HINT,
   piRuntimeStatus,
   runPiAgentTurn,
 } from "./runtime/piTurnRunner";
@@ -123,8 +124,7 @@ export async function runAgentTurn(options: {
   const status = piRuntimeStatus();
   if (!status.available) {
     throw new PiUnavailableError(
-      `Ядро Pi недоступно: ${status.reason || "чанк не найден"}. ` +
-        "Выполните `npm run compile` (шаг bundle-pi) и перезагрузите окно."
+      `Ядро Pi недоступно: ${status.reason || "чанк не найден"}. ${PI_REPAIR_HINT}`
     );
   }
   try {
@@ -133,9 +133,10 @@ export async function runAgentTurn(options: {
     if (!(error instanceof PiRuntimeUnavailableError)) {
       throw error;
     }
-    const hint = "Выполните `npm run compile` (шаг bundle-pi) и перезагрузите окно.";
     throw new PiUnavailableError(
-      error.message.includes("npm run compile") ? error.message : `${error.message} ${hint}`,
+      error.message.includes("npm run compile")
+        ? error.message
+        : `${error.message} ${PI_REPAIR_HINT}`,
       { cause: error }
     );
   }

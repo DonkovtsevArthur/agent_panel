@@ -52,6 +52,8 @@ import {
   waitForToolApprovalResult,
 } from "./toolApproval";
 import { seedDefaultHarborSkills } from "./harborSkills";
+import { seedDefaultHarborPlugins } from "./plugins/seed";
+import { provisionPluginSettingsFile } from "./plugins/provision";
 import {
   createHostRpcCodeNavBackend,
   resolveIdeResponse,
@@ -186,13 +188,25 @@ function main(): void {
   const paths = defaultHarborPaths(workspaceRoot);
   const settingsPath =
     process.env.HARBOR_SETTINGS_PATH || paths.settingsPath;
-  const settings = readSettingsFile(settingsPath);
+  let settings = readSettingsFile(settingsPath);
 
   // Same defaults as VS Code activate — package lives next to harborSidecar.js.
   try {
     seedDefaultHarborSkills(path.dirname(__filename));
   } catch {
     /* ignore */
+  }
+  try {
+    seedDefaultHarborPlugins(path.dirname(__filename));
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (provisionPluginSettingsFile(settingsPath, workspaceRoot)) {
+      settings = readSettingsFile(settingsPath);
+    }
+  } catch {
+    /* ignore provisioning errors — host still runs with existing settings */
   }
 
   HarborHeadless.install({

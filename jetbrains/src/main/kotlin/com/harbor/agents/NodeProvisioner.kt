@@ -11,11 +11,12 @@ import java.net.URI
 import java.util.zip.ZipFile
 
 /**
- * Auto-downloads a portable Node.js to ~/.harbor/node/ when the system
- * does not have one installed. Cached for subsequent launches.
+ * Auto-downloads a portable Node.js to ~/.harbor/node/ when the system does
+ * not have a usable one (>= 22.19, the bundled Pi runtime requirement — see
+ * MIN_NODE in HarborSidecarProcess). Cached for subsequent launches.
  */
 object NodeProvisioner {
-    private const val NODE_VERSION = "22.16.0"
+    private const val NODE_VERSION = "22.24.0"
     private val log = Logger.getInstance(NodeProvisioner::class.java)
 
     fun ensureNode(project: Project): String? {

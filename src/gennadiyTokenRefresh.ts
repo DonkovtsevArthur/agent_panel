@@ -12,17 +12,23 @@
 import {
   gennadiyTokenNeedsRefresh,
   readGennadiyAccessToken,
+  readGennadiyAccessTokenAllowExpired,
   readGennadiyRefreshToken,
   writeGennadiyKeycloakEntry,
+  type ProviderAuthDeclaration,
 } from "./gennadiyAuth";
 import {
   GENNADIY_KEYCLOAK_DEFAULT,
+  type KeycloakDeviceConfig,
+  type KeycloakTokenSuccess,
   KeycloakRefreshError,
   refreshKeycloakToken,
 } from "./keycloakDeviceAuth";
 
 /** A hung token endpoint must not block every later run (shared in-flight). */
 export const GENNADIY_REFRESH_TIMEOUT_MS = 15_000;
+/** In-flight refresh per Keycloak endpoint (FR-AUT-05: never shared across SSOs). */
+const refreshInFlightByKey = new Map<string, Promise<string>>();
 
 export interface GennadiyRefreshHooks {
   /** New access token written to the auth store (copy it into settings). */
@@ -36,10 +42,57 @@ export interface GennadiyRefreshOptions {
   force?: boolean;
   fetchFn?: typeof fetch;
   timeoutMs?: number;
+  /** Keycloak endpoint to refresh against (a plugin-declared provider). */
+  keycloak?: KeycloakDeviceConfig;
 }
 
 let hooks: GennadiyRefreshHooks = {};
 let refreshInFlight: Promise<string> | undefined;
+
+/**
+ * Keycloak endpoint used for refresh_token grants.
+ *
+ * A provider that declares `auth.keycloak` (plugin manifest) supplies its own
+ * SSO endpoint — that is the Marketplace story: those builds ship no
+ * Gennadiy/Keycloak hostnames at all. Corporate builds keep the baked default
+ * (build flags), so nothing changes for them.
+ */
+let keycloakOverride: KeycloakDeviceConfig | undefined;
+
+/** Remember the endpoint a configured provider declared (undefined = default). */
+export function setGennadiyKeycloakConfig(
+  config: KeycloakDeviceConfig | undefined
+): void {
+  keycloakOverride = config?.url ? config : undefined;
+}
+
+/** Endpoint for refresh grants: provider-declared, else the build default. */
+export function gennadiyKeycloakConfig(): KeycloakDeviceConfig {
+  return keycloakOverride ?? GENNADIY_KEYCLOAK_DEFAULT;
+}
+
+/**
+ * FR-AUT-05: the SSO endpoint a row declares in `providers[].auth.keycloak` —
+ * refresh and device login use the row's own endpoint; the synced global is
+ * only the fallback for rows without one.
+ */
+export function keycloakConfigFor(
+  auth: ProviderAuthDeclaration | undefined
+): KeycloakDeviceConfig | undefined {
+  const keycloak = auth?.keycloak;
+  if (!keycloak?.url) {
+    return undefined;
+  }
+  const clientSecretEnv = String(keycloak.clientSecretEnv || "").trim();
+  return {
+    url: String(keycloak.url || "").trim(),
+    realm: String(keycloak.realm || "common").trim(),
+    clientId: String(keycloak.clientId || "").trim(),
+    ...(clientSecretEnv
+      ? { clientSecret: process.env[clientSecretEnv] || "" }
+      : {}),
+  };
+}
 
 export function setGennadiyRefreshHooks(next: GennadiyRefreshHooks): void {
   hooks = next || {};
@@ -53,11 +106,73 @@ function logRefresh(message: string): void {
   }
 }
 
+/** `azp`/`client_id` of an issued JWT — the client it was minted for. */
+function tokenClientId(token: string): string {
+  try {
+    const payload = String(token || "").split(".")[1];
+    if (!payload) {
+      return "";
+    }
+    const json = JSON.parse(
+      Buffer.from(payload.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString(
+        "utf8"
+      )
+    ) as Record<string, unknown>;
+    return String(json.azp || json.client_id || "");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * One refresh_token grant. A store filled by `gennadiy auth login` may hold a
+ * token minted for a different Keycloak client than the one the provider /
+ * plugin declares — Keycloak rejects that grant (`invalid_grant` /
+ * `invalid_client`), and without a retry the plugin's refresh would never run
+ * for such sessions. Retry once as the token's own client (public client, so
+ * the configured client secret is dropped).
+ */
+async function refreshTokens(
+  refreshToken: string,
+  keycloak: KeycloakDeviceConfig,
+  fetchFn: typeof fetch,
+  signal: AbortSignal
+): Promise<KeycloakTokenSuccess> {
+  try {
+    return await refreshKeycloakToken(refreshToken, keycloak, fetchFn, {
+      signal,
+    });
+  } catch (error) {
+    const mintedFor = tokenClientId(readGennadiyAccessTokenAllowExpired());
+    const clientRejected =
+      error instanceof KeycloakRefreshError &&
+      (error.grantRejected || error.oauthError === "invalid_client");
+    if (
+      !clientRejected ||
+      !mintedFor ||
+      mintedFor === keycloak.clientId ||
+      !keycloak.url
+    ) {
+      throw error;
+    }
+    logRefresh(
+      `refresh rejected for client "${keycloak.clientId}" — retrying as "${mintedFor}"`
+    );
+    return refreshKeycloakToken(
+      refreshToken,
+      { url: keycloak.url, realm: keycloak.realm, clientId: mintedFor },
+      fetchFn,
+      { signal }
+    );
+  }
+}
+
 /**
  * Live access token, refreshed via the offline refresh token when it is
- * missing / about to expire (or `force`). Concurrent callers share one network
- * refresh. Never throws: on failure returns whatever live token the store has
- * ("" when login is required).
+ * missing / about to expire (or `force`). Concurrent callers for the same
+ * Keycloak endpoint share one network refresh (FR-AUT-05: different endpoints
+ * never share a run). Never throws: on failure returns whatever live token the
+ * store has ("" when login is required).
  */
 export function refreshGennadiyAccessToken(
   options?: GennadiyRefreshOptions
@@ -66,24 +181,33 @@ export function refreshGennadiyAccessToken(
   if (!options?.force && live && !gennadiyTokenNeedsRefresh()) {
     return Promise.resolve(live);
   }
-  if (refreshInFlight) {
-    return refreshInFlight;
+  const keycloak = options?.keycloak ?? gennadiyKeycloakConfig();
+  // FR-AUT-05: the in-flight dedup is keyed by endpoint — a caller for another
+  // SSO must never receive this run's token.
+  const inflightKey = `${keycloak.url}|${keycloak.realm}|${keycloak.clientId}`;
+  const pending = refreshInFlightByKey.get(inflightKey);
+  if (pending) {
+    return pending;
   }
   const refresh = readGennadiyRefreshToken();
   if (!refresh) {
     return Promise.resolve(live);
   }
-  refreshInFlight = (async () => {
+  if (!keycloak.url) {
+    logRefresh(
+      "no Keycloak endpoint configured — the provider must declare `auth.keycloak` (docs/plugins.md); sign in from Settings or run `gennadiy auth login`"
+    );
+    return Promise.resolve(live);
+  }
+  const run = (async () => {
     try {
-      const tokens = await refreshKeycloakToken(
+      const tokens = await refreshTokens(
         refresh,
-        GENNADIY_KEYCLOAK_DEFAULT,
+        keycloak,
         options?.fetchFn || fetch,
-        {
-          signal: AbortSignal.timeout(
-            options?.timeoutMs ?? GENNADIY_REFRESH_TIMEOUT_MS
-          ),
-        }
+        AbortSignal.timeout(
+          options?.timeoutMs ?? GENNADIY_REFRESH_TIMEOUT_MS
+        )
       );
       writeGennadiyKeycloakEntry({
         access: tokens.access,
@@ -114,10 +238,11 @@ export function refreshGennadiyAccessToken(
       }
       return stored;
     } finally {
-      refreshInFlight = undefined;
+      refreshInFlightByKey.delete(inflightKey);
     }
   })();
-  return refreshInFlight;
+  refreshInFlightByKey.set(inflightKey, run);
+  return run;
 }
 
 type FetchInput = Parameters<typeof fetch>[0];

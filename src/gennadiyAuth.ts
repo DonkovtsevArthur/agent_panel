@@ -24,21 +24,83 @@ export interface GennadiyAuthStore {
   [key: string]: unknown;
 }
 
-const GATEWAY_HINT = /gennadiy/i;
+/**
+ * Non-static auth declared by a provider row (`contributes.providers[].auth`
+ * in a plugin manifest, see docs/plugins.md). Structural on purpose: this
+ * module stays vscode-free and must not depend on the plugin loader.
+ *
+ * - `keycloak-cli` — the host reads/refreshes the CLI-store token;
+ * - `command` — a plugin script prints the token (see `plugins/authRuntime`).
+ */
+export interface ProviderCommandAuth {
+  /** Resolved absolute script path (the loader resolves it inside the plugin). */
+  exec?: string;
+  /** Optional sign-in script run by «Войти». */
+  loginCommand?: string;
+  /** Optional read-only status script. */
+  statusCommand?: string;
+  /** Optional localized sign-in button label. */
+  loginLabel?: { ru?: string; en?: string };
+  timeoutMs?: number;
+  loginTimeoutMs?: number;
+  /** Env var names passed through to the script. */
+  env?: string[];
+}
 
-/** Provider id / name / baseUrl looks like the corporate Gennadiy gateway. */
-export function isGennadiyProvider(provider: {
+export interface ProviderAuthDeclaration {
+  kind?: string;
+  keycloak?: {
+    url?: string;
+    realm?: string;
+    clientId?: string;
+    clientSecretEnv?: string;
+  };
+  command?: ProviderCommandAuth;
+}
+
+/** Kept for existing imports; the declaration now covers every auth kind. */
+export type ProviderKeycloakAuth = ProviderAuthDeclaration;
+
+/** Provider rows that may carry an explicit auth declaration. */
+export interface GennadiyProviderProbe {
   id?: string;
   name?: string;
   baseUrl?: string;
-}): boolean {
+  auth?: ProviderAuthDeclaration;
+}
+
+const GATEWAY_HINT = /gennadiy/i;
+
+/** Declared non-static auth kind of a provider row ("" = plain static key). */
+export function providerAuthKind(provider: GennadiyProviderProbe): string {
+  return String(provider?.auth?.kind || "").trim();
+}
+
+/**
+ * Provider id / name / baseUrl looks like the corporate Gennadiy gateway, or
+ * the row explicitly declares the Gennadiy (Keycloak CLI-store) auth.
+ *
+ * The explicit `auth` block is what makes a **Marketplace** build usable: those
+ * packages ship no Gennadiy/Keycloak hostnames at all (`HARBOR_CORPORATE=0`),
+ * so the hostname-based probe can never match there — a plugin manifest
+ * declares the provider *and* its auth, and the host runs the same key/refresh
+ * path for it. See docs/plugins.md → `providers[].auth`.
+ */
+export function isGennadiyProvider(provider: GennadiyProviderProbe): boolean {
+  if (provider?.auth?.kind === "keycloak-cli") {
+    return true;
+  }
   if (!CORPORATE_BUILD) {
     return false;
   }
   const id = String(provider?.id || "").trim();
   const name = String(provider?.name || "").trim();
   const baseUrl = String(provider?.baseUrl || "").trim();
-  return GATEWAY_HINT.test(id) || GATEWAY_HINT.test(name) || GATEWAY_HINT.test(baseUrl);
+  return (
+    GATEWAY_HINT.test(id) ||
+    GATEWAY_HINT.test(name) ||
+    GATEWAY_HINT.test(baseUrl)
+  );
 }
 
 /** CLI auth store path (XDG data dir, same as gennadiy). */

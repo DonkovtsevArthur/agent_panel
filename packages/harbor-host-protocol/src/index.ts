@@ -82,6 +82,12 @@ export interface IncomingAttachment {
 /** Webview → host (IDE bridge / sidecar / Figma main). */
 export type WebviewToHost =
   | { type: "ready"; surface?: "panel" | "settings" | "figma" }
+  /**
+   * Ack from the panel: the initial `init`/`settings` payload arrived and
+   * rendered. Lets a host that retries `ready`/state after a dropped delivery
+   * (JCEF OSR can lose `executeJavaScript`) stop retrying.
+   */
+  | { type: "initApplied"; surface?: "panel" | "settings" | "figma" }
   | { type: "figmaGetSelection"; requestId?: string }
   | { type: "figmaFocusNode"; nodeId: string }
   | {
@@ -275,8 +281,13 @@ export type WebviewToHost =
   | { type: "jcefChrome"; cursor: string }
   /** Webview layout changed in a way JCEF must repaint around. */
   | { type: "uiRepaint" }
-  /** Corporate gateway (Gennadiy) sign-in requested from Settings. */
-  | { type: "gennadiyLogin" }
+  /** Ask the host to send current auth status for one provider / all of them. */
+  | { type: "providerAuthStatusRequest"; providerId?: string }
+  /**
+   * Sign-in requested from a provider card: plugin `command` (`providerId`
+   * selects the plugin script) or the built-in Keycloak flow (no id).
+   */
+  | { type: "gennadiyLogin"; providerId?: string }
   // --- VS Code host surface ---
   /** Re-read the user slash-command directory (.harbor/commands). */
   | { type: "slashCommandsRefresh" }
@@ -528,6 +539,14 @@ export type HostToWebview =
     }
   | { type: "providerConnStatus"; status: unknown }
   | {
+      type: "providerAuthStatus";
+      providerId: string;
+      signedIn: boolean | null;
+      email?: string;
+      expiresAt?: number;
+      error?: string;
+    }
+  | {
       type: "providerModelsListed";
       requestId: string;
       providerId: string;
@@ -586,6 +605,12 @@ export type HostToWebview =
   | { type: "clipboardImageResult"; requestId?: string; found?: boolean }
   // --- settings / commands ---
   | { type: "settings"; settings: Record<string, unknown> }
+  /**
+   * Result of `saveSettings` (FR-MOD-02): `ok: false` (validation abort or a
+   * failed write) carries a human-readable reason — the panel shows it
+   * instead of an optimistic «Saved».
+   */
+  | { type: "settingsSaveResult"; ok: boolean; error?: string }
   | {
       type: "slashCommandsList";
       commands: Array<{

@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ru" data-lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230ea5e9'/%3E%3Cpath d='M12 5.5a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Zm-4.6 5.2h9.2v1.4h-3.9v6.4h-1.4v-6.4H7.4Z' fill='%23fff'/%3E%3C/svg%3E" />
+  <title data-i18n="meta.title">Harbor Agents — локальная панель агентов для VS Code</title>
+  <meta name="description" data-i18n="meta.description" content="Локальная панель агентов для VS Code. Свой OpenAI-compatible API — чаты остаются у вас, без бэкенда, аналитики и телеметрии." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400,0,0&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- ================= Header ================= -->
+  <header class="header" id="top">
+    <div class="container header__inner">
+      <a class="logo" href="#top">
+        <span class="logo__mark" aria-hidden="true">
+          <span class="material-symbols-outlined">anchor</span>
+        </span>
+        <span class="logo__text">Harbor&nbsp;Agents</span>
+      </a>
+
+      <nav class="nav" aria-label="Main">
+        <a href="#features" data-i18n="nav.features">Возможности</a>
+        <a href="#modes" data-i18n="nav.modes">Режимы</a>
+        <a href="#privacy" data-i18n="nav.privacy">Приватность</a>
+        <a href="#quickstart" data-i18n="nav.quickstart">Быстрый старт</a>
+        <a href="#plugins" data-i18n="nav.plugins">Плагины</a>
+      </nav>
+
+      <div class="header__actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-switch__btn is-active" data-set-lang="ru">RU</button>
+          <button type="button" class="lang-switch__btn" data-set-lang="en">EN</button>
+        </div>
+        <a class="btn btn--primary btn--sm" href="https://marketplace.visualstudio.com/items?itemName=DonkovtsevArthur.vscode-agent-panel" target="_blank" rel="noopener">
+          <span class="material-symbols-outlined">download</span>
+          <span data-i18n="nav.install">Установить</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ================= Hero ================= -->
+    <section class="hero">
+      <div class="container hero__inner">
+        <div class="hero__copy">
+          <p class="badge">
+            <span class="material-symbols-outlined">verified_user</span>
+            <span data-i18n="hero.badge">VS Code · MIT · работает локально</span>
+          </p>
+          <h1 class="hero__title" data-i18n="hero.title">AI-агент в вашем VS&nbsp;Code. <em>Только ваш API.</em></h1>
+          <p class="hero__subtitle" data-i18n="hero.subtitle">Harbor Agents — локальная панель агентов в sidebar: чаты, ключи и история остаются на вашей машине. У Harbor нет своего бэкенда, аналитики и телеметрии.</p>
+
+          <div class="hero__cta">
+            <a class="btn btn--primary" href="https://marketplace.visualstudio.com/items?itemName=DonkovtsevArthur.vscode-agent-panel" target="_blank" rel="noopener">
+              <span class="material-symbols-outlined">download</span>
+              <span data-i18n="hero.ctaInstall">Установить из Marketplace</span>
+            </a>
+            <a class="btn btn--ghost" href="https://github.com/DonkovtsevArthur/agent_panel" target="_blank" rel="noopener">
+              <span class="material-symbols-outlined">code</span>
+              <span data-i18n="hero.ctaGithub">Исходники на GitHub</span>
+            </a>
+          </div>
+
+          <ul class="hero__facts">
+            <li><strong>0</strong><span data-i18n="hero.fact1">серверов Harbor</span></li>
+            <li><strong>OpenAI-compatible</strong><span data-i18n="hero.fact2">любой endpoint и модель</span></li>
+            <li><strong>1.101+</strong><span data-i18n="hero.fact3">версия VS Code</span></li>
+          </ul>
+        </div>
+
+        <!-- Stylized panel mock (no screenshot assets) -->
+        <div class="hero__mock" aria-hidden="true">
+          <div class="mock-window">
+            <div class="mock-window__titlebar">
+              <span class="dot dot--r"></span><span class="dot dot--y"></span><span class="dot dot--g"></span>
+              <span class="mock-window__title">Harbor Agents</span>
+            </div>
+            <div class="mock-window__body">
+              <div class="mock-sidebar">
+                <div class="mock-sidebar__item is-active"><span class="material-symbols-outlined">chat</span></div>
+                <div class="mock-sidebar__item"><span class="material-symbols-outlined">history</span></div>
+                <div class="mock-sidebar__item"><span class="material-symbols-outlined">search</span></div>
+                <div class="mock-sidebar__item"><span class="material-symbols-outlined">settings</span></div>
+              </div>
+              <div class="mock-chat">
+                <div class="mock-bubble mock-bubble--user">Найди, где формируется ответ API, и добавь пагинацию</div>
+                <div class="mock-bubble mock-bubble--agent">
+                  <span class="material-symbols-outlined mock-bubble__icon">psychology</span>
+                  <span data-i18n="hero.mockAgent">Изучаю кодовую базу… <code>grep</code> → <code>read</code> → правка 2 файлов</span>
+                </div>
+                <div class="mock-diff">
+                  <div class="mock-diff__line mock-diff__line--add">+ const limit = Number(params.limit ?? 20)</div>
+                  <div class="mock-diff__line mock-diff__line--del">- return items</div>
+                  <div class="mock-diff__line mock-diff__line--add">+ return items.slice(0, limit)</div>
+                </div>
+                <div class="mock-status">
+                  <span class="mock-status__mode">Agent</span>
+                  <span class="mock-status__tools"><span class="material-symbols-outlined">terminal</span> 3 tools</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="mock-window mock-window--back"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Why ================= -->
+    <section class="section" id="why">
+      <div class="container">
+        <h2 class="section__title" data-i18n="why.title">Зачем Harbor Agents</h2>
+        <p class="section__lead" data-i18n="why.lead">Агент, который живёт в редакторе и не живёт на чужих серверах.</p>
+
+        <div class="grid grid--3">
+          <article class="card">
+            <span class="card__icon material-symbols-outlined">api</span>
+            <h3 data-i18n="why.1.title">Только ваш API</h3>
+            <p data-i18n="why.1.text">OpenAI, Azure, корпоративные gateway, локальные модели — любой OpenAI-compatible endpoint: <code>baseUrl</code> + <code>apiKey</code> и список моделей.</p>
+          </article>
+          <article class="card">
+            <span class="card__icon material-symbols-outlined">lock</span>
+            <h3 data-i18n="why.2.title">Приватность по умолчанию</h3>
+            <p data-i18n="why.2.text">Никаких серверов Harbor, аналитики или телеметрии. Сетевые запросы идут только в endpoint, которые вы сами настроили.</p>
+          </article>
+          <article class="card">
+            <span class="card__icon material-symbols-outlined">view_sidebar</span>
+            <h3 data-i18n="why.3.title">Панель в sidebar</h3>
+            <p data-i18n="why.3.text">Несколько агентов (чатов), архив, поиск по сообщениям и ветки ответов без потери основной нити диалога.</p>
+          </article>
+          <article class="card">
+            <span class="card__icon material-symbols-outlined">terminal</span>
+            <h3 data-i18n="why.4.title">Агент по проекту</h3>
+            <p data-i18n="why.4.text">Поиск по кодовой базе, чтение и правка файлов, команды в терминале, <code>@file</code>, выделение из редактора и вложения.</p>
+          </article>
+          <article class="card">
+            <span class="card__icon material-symbols-outlined">extension</span>
+            <h3 data-i18n="why.5.title">MCP и браузер</h3>
+            <p data-i18n="why.5.text">Figma и свои MCP-серверы (stdio / HTTP), пресеты Playwright и Chrome DevTools — headless или ваш Chrome.</p>
+          </article>
+          <article class="card">
+            <span class="card__icon material-symbols-outlined">widgets</span>
+            <h3 data-i18n="why.6.title">Плагины</h3>
+            <p data-i18n="why.6.text">Хуки, свои инструменты и страницы настроек поверх агента; расширение описывается данными в <code>harbor-plugin.json</code>.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Modes ================= -->
+    <section class="section section--alt" id="modes">
+      <div class="container">
+        <h2 class="section__title" data-i18n="modes.title">Режимы под задачу</h2>
+        <p class="section__lead" data-i18n="modes.lead">От полного цикла до вопросов без правок — плюс собственные режимы в Settings.</p>
+
+        <div class="grid grid--3">
+          <article class="card card--mode">
+            <div class="card__tag card__tag--agent">Agent</div>
+            <h3 data-i18n="modes.agent.title">Полный цикл</h3>
+            <p data-i18n="modes.agent.text">Исследовать, править файлы, запускать команды. Read / grep / ls + edit / write / bash, делегирование подзадач.</p>
+          </article>
+          <article class="card card--mode">
+            <div class="card__tag card__tag--plan">Plan</div>
+            <h3 data-i18n="modes.plan.title">План без правок</h3>
+            <p data-i18n="modes.plan.text">Исследовать и составить implementation plan, не меняя код. Дальше — переключение в реализацию (Build).</p>
+          </article>
+          <article class="card card--mode">
+            <div class="card__tag card__tag--ask">Ask</div>
+            <h3 data-i18n="modes.ask.title">Вопросы по коду</h3>
+            <p data-i18n="modes.ask.text">Ответы и объяснения без единой правки: только read-only инструменты.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Features ================= -->
+    <section class="section" id="features">
+      <div class="container">
+        <h2 class="section__title" data-i18n="features.title">Возможности</h2>
+        <p class="section__lead" data-i18n="features.lead">Всё, что нужно агенту в ежедневной работе — и ничего лишнего.</p>
+
+        <ul class="feature-list">
+          <li><span class="material-symbols-outlined">difference</span><div><strong data-i18n="features.1.title">Diff review</strong><span data-i18n="features.1.text">Карточка правок с переходом в Source Control</span></div></li>
+          <li><span class="material-symbols-outlined">commit</span><div><strong data-i18n="features.2.title">Коммит-сообщения</strong><span data-i18n="features.2.text">Генерация вашей моделью: промпт и язык для всех workspace или текущего</span></div></li>
+          <li><span class="material-symbols-outlined">image</span><div><strong data-i18n="features.3.title">@file и картинки</strong><span data-i18n="features.3.text">Multimodal-вложения: vision, если модель поддерживает</span></div></li>
+          <li><span class="material-symbols-outlined">edit_note</span><div><strong data-i18n="features.4.title">Контекст редактора</strong><span data-i18n="features.4.text">CodeLens «Добавить в чат» над выделением, индикатор context window</span></div></li>
+          <li><span class="material-symbols-outlined">account_tree</span><div><strong data-i18n="features.5.title">Ветки ответов</strong><span data-i18n="features.5.text">Разветвляйте диалог, не теряя основную нить</span></div></li>
+          <li><span class="material-symbols-outlined">stop_circle</span><div><strong data-i18n="features.6.title">Контроль хода</strong><span data-i18n="features.6.text">Остановка, edit &amp; resend, regenerate, поиск по чату</span></div></li>
+          <li><span class="material-symbols-outlined">design_services</span><div><strong data-i18n="features.7.title">Figma</strong><span data-i18n="features.7.text">OAuth или PAT — агент читает дизайн по ссылке figma.com</span></div></li>
+          <li><span class="material-symbols-outlined">folder_open</span><div><strong data-i18n="features.8.title">Сессии по workspace</strong><span data-i18n="features.8.text">История хранится локально и разделена по проектам</span></div></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ================= Privacy ================= -->
+    <section class="section section--dark" id="privacy">
+      <div class="container privacy">
+        <div class="privacy__copy">
+          <h2 class="section__title" data-i18n="privacy.title">Приватность — не обещание, а архитектура</h2>
+          <p class="section__lead" data-i18n="privacy.lead">У Harbor Agents физически нет сервера, куда мог бы утечь ваш код.</p>
+          <ul class="check-list">
+            <li><span class="material-symbols-outlined">check_circle</span><span data-i18n="privacy.1">История чатов, агенты и ключи живут в вашем VS Code storage / settings</span></li>
+            <li><span class="material-symbols-outlined">check_circle</span><span data-i18n="privacy.2">Код и чаты не отправляются ни в какой Harbor service — его не существует</span></li>
+            <li><span class="material-symbols-outlined">check_circle</span><span data-i18n="privacy.3">Сетевые запросы идут только в endpoint, которые вы настроили (LLM API и MCP)</span></li>
+            <li><span class="material-symbols-outlined">check_circle</span><span data-i18n="privacy.4">Что хранит ваш API / MCP, зависит от него — используйте доверенные сервисы</span></li>
+          </ul>
+        </div>
+        <div class="privacy__code" aria-hidden="true">
+          <div class="code-window">
+            <div class="code-window__bar"><span class="dot dot--r"></span><span class="dot dot--y"></span><span class="dot dot--g"></span><span>settings.json</span></div>
+<pre><code><span class="tok-p">{</span>
+  <span class="tok-k">"agentPanel.providers"</span><span class="tok-p">:</span> <span class="tok-p">[</span>
+    <span class="tok-p">{</span>
+      <span class="tok-k">"id"</span><span class="tok-p">:</span> <span class="tok-s">"openai"</span><span class="tok-p">,</span>
+      <span class="tok-k">"baseUrl"</span><span class="tok-p">:</span> <span class="tok-s">"https://api.openai.com/v1"</span><span class="tok-p">,</span>
+      <span class="tok-k">"apiKey"</span><span class="tok-p">:</span> <span class="tok-s">"sk-..."</span>
+    <span class="tok-p">}</span>
+  <span class="tok-p">]</span><span class="tok-p">,</span>
+  <span class="tok-k">"agentPanel.models"</span><span class="tok-p">:</span> <span class="tok-p">[</span>
+    <span class="tok-p">{</span> <span class="tok-k">"id"</span><span class="tok-p">:</span> <span class="tok-s">"gpt-4o-mini"</span> <span class="tok-p">}</span>
+  <span class="tok-p">]</span>
+<span class="tok-p">}</span></code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Quick start ================= -->
+    <section class="section" id="quickstart">
+      <div class="container">
+        <h2 class="section__title" data-i18n="quickstart.title">Быстрый старт</h2>
+        <p class="section__lead" data-i18n="quickstart.lead">Четыре шага от установки до первого хода агента.</p>
+
+        <ol class="steps">
+          <li class="step">
+            <span class="step__num">1</span>
+            <div>
+              <h3 data-i18n="quickstart.1.title">Установите Harbor Agents</h3>
+              <p data-i18n="quickstart.1.text">Из VS Code Marketplace — или установите <code>.vsix</code> из релизов GitHub.</p>
+            </div>
+          </li>
+          <li class="step">
+            <span class="step__num">2</span>
+            <div>
+              <h3 data-i18n="quickstart.2.title">Добавьте провайдера</h3>
+              <p data-i18n="quickstart.2.text">Settings → Harbor Agents: <code>baseUrl</code>, <code>apiKey</code> и хотя бы одна модель.</p>
+            </div>
+          </li>
+          <li class="step">
+            <span class="step__num">3</span>
+            <div>
+              <h3 data-i18n="quickstart.3.title">Откройте панель</h3>
+              <p data-i18n="quickstart.3.text">Command Palette → <strong>Harbor Agents: Open</strong> — панель появится в sidebar.</p>
+            </div>
+          </li>
+          <li class="step">
+            <span class="step__num">4</span>
+            <div>
+              <h3 data-i18n="quickstart.4.title">Поработайте с кодом</h3>
+              <p data-i18n="quickstart.4.text">Выделите код → <strong>Add Selection to Chat</strong> (<kbd>Cmd/Ctrl+Shift+L</kbd>) и задайте задачу.</p>
+            </div>
+          </li>
+        </ol>
+
+        <div class="quickstart__cta">
+          <a class="btn btn--primary" href="https://marketplace.visualstudio.com/items?itemName=DonkovtsevArthur.vscode-agent-panel" target="_blank" rel="noopener">
+            <span class="material-symbols-outlined">download</span>
+            <span data-i18n="hero.ctaInstall">Установить из Marketplace</span>
+          </a>
+          <span class="quickstart__note" data-i18n="quickstart.note">Требования: VS Code 1.101+ и OpenAI-compatible API</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Plugins ================= -->
+    <section class="section section--alt" id="plugins">
+      <div class="container">
+        <h2 class="section__title" data-i18n="plugins.title">Плагины: агент как платформа</h2>
+        <p class="section__lead" data-i18n="plugins.lead">Settings → Plugins: расширение данными из репозитория (<code>.harbor/plugins</code>) или глобально (<code>~/.harbor/plugins</code>).</p>
+
+        <div class="grid grid--3">
+          <article class="card">
+            <span class="card__icon material-symbols-outlined">bolt</span>
+            <h3 data-i18n="plugins.1.title">Хуки</h3>
+            <p data-i18n="plugins.1.text">Реакции на события хода (<code>beforeTool</code>, <code>afterTool</code>, <code>turnStart</code>, <code>turnEnd</code>): фильтры вызовов, уведомления, дополнения к system prompt, shell-команды.</p>
+          </article>
+          <article class="card">
+            <span class="card__icon material-symbols-outlined">build</span>
+            <h3 data-i18n="plugins.2.title">Инструменты</h3>
+            <p data-i18n="plugins.2.text">Свои инструменты агента на shell или HTTP с подстановками <code>$field</code> / <code>${ENV}</code> / <code>$settings.id</code>.</p>
+          </article>
+          <article class="card">
+            <span class="card__icon material-symbols-outlined">tune</span>
+            <h3 data-i18n="plugins.3.title">Страницы настроек</h3>
+            <p data-i18n="plugins.3.text">Форма настроек плагина в Settings → Plugins; значения хранятся локально и видят его хуки и инструменты.</p>
+          </article>
+        </div>
+
+        <p class="callout callout--warning">
+          <span class="material-symbols-outlined">warning</span>
+          <span data-i18n="plugins.warning">Хуки и инструменты выполняют команды без подтверждения — ставьте плагины из доверенных источников.</span>
+        </p>
+      </div>
+    </section>
+
+    <!-- ================= Final CTA ================= -->
+    <section class="section cta-final">
+      <div class="container cta-final__inner">
+        <h2 data-i18n="final.title">Заберите агента в свою гавань</h2>
+        <p data-i18n="final.lead">Локально. С вашим API. Без телеметрии.</p>
+        <div class="hero__cta">
+          <a class="btn btn--primary" href="https://marketplace.visualstudio.com/items?itemName=DonkovtsevArthur.vscode-agent-panel" target="_blank" rel="noopener">
+            <span class="material-symbols-outlined">download</span>
+            <span data-i18n="hero.ctaInstall">Установить из Marketplace</span>
+          </a>
+          <a class="btn btn--ghost" href="https://github.com/DonkovtsevArthur/agent_panel" target="_blank" rel="noopener">
+            <span class="material-symbols-outlined">code</span>
+            <span data-i18n="hero.ctaGithub">Исходники на GitHub</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= Footer ================= -->
+  <footer class="footer">
+    <div class="container footer__inner">
+      <div class="footer__brand">
+        <span class="logo__mark logo__mark--sm" aria-hidden="true"><span class="material-symbols-outlined">anchor</span></span>
+        <span>Harbor Agents · <span data-i18n="footer.ruName">Гавань агентов</span></span>
+      </div>
+      <nav class="footer__links">
+        <a href="https://marketplace.visualstudio.com/items?itemName=DonkovtsevArthur.vscode-agent-panel" target="_blank" rel="noopener">Marketplace</a>
+        <a href="https://github.com/DonkovtsevArthur/agent_panel" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/DonkovtsevArthur/agent_panel/issues" target="_blank" rel="noopener" data-i18n="footer.issues">Issues</a>
+        <a href="https://github.com/DonkovtsevArthur/agent_panel/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a>
+      </nav>
+      <p class="footer__note" data-i18n="footer.note">Не аффилировано с Microsoft. Visual Studio Code — товарный знак Microsoft.</p>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

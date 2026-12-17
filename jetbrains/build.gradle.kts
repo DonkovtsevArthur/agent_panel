@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.harbor.agents"
-version = "2.1.105"
+version = "2.1.116"
 
 repositories {
     mavenCentral()
@@ -231,6 +231,10 @@ tasks.register<Copy>("prepareHarborResources") {
     val bundledSkills = outDir.resolve("bundled-skills")
     if (bundledSkills.exists()) {
         from(bundledSkills) { into("sidecar/bundled-skills") }
+    }
+    val bundledPlugins = outDir.resolve("bundled-plugins")
+    if (bundledPlugins.exists()) {
+        from(bundledPlugins) { into("sidecar/bundled-plugins") }
     }
 }
 

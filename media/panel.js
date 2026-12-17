@@ -786,14 +786,8 @@
   __name(init02DomRefs, "init02DomRefs");
 
   // media/src/panel/corporate-config.js
-  var CORPORATE_BUILD = true;
-  var CORPORATE_PROVIDER_PRESETS = [
-    {
-      id: "gennadiy",
-      name: "Gennadiy",
-      baseUrl: "https://gennadiy-test.kube.severstal.severstalgroup.com/gennadiy/v1"
-    }
-  ];
+  var CORPORATE_BUILD = false;
+  var CORPORATE_PROVIDER_PRESETS = [];
 
   // media/src/panel/03-notifications.js
   var notificationAudioContext = null;
@@ -2104,7 +2098,13 @@
         }
         const loginBtn = event.target.closest(".settings-provider-login");
         if (loginBtn) {
-          host.postMessage({ type: "gennadiyLogin" });
+          const providerId = String(loginBtn.dataset.providerId || "").trim();
+          const index2 = Number(loginBtn.dataset.index);
+          const provider = Number.isFinite(index2) ? settingsProviders[index2] : null;
+          const id = providerId || String(provider?.id || "").trim();
+          host.postMessage(
+            id ? { type: "gennadiyLogin", providerId: id } : { type: "gennadiyLogin" }
+          );
           return;
         }
         const fetchBtn = event.target.closest(".settings-provider-fetch");
@@ -2246,6 +2246,19 @@
           }
           return;
         }
+        const pluginParamsBtn = event.target.closest(".settings-plugin-params");
+        if (pluginParamsBtn) {
+          hideSettingsModelTip();
+          const index2 = Number(pluginParamsBtn.dataset.index);
+          if (Number.isFinite(index2) && import_panel_state2.panelState.settingsModels[index2]) {
+            openPluginModelParamsPublic(
+              pluginParamsBtn,
+              import_panel_state2.panelState.settingsModels[index2],
+              index2
+            );
+          }
+          return;
+        }
         const editBtn = event.target.closest(".settings-model-edit");
         if (editBtn) {
           hideSettingsModelTip();
@@ -2279,6 +2292,37 @@
         }
       });
     }
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        if (!(event.target instanceof HTMLElement)) {
+          return;
+        }
+        if (!event.target.closest(".settings-model-params")) {
+          return;
+        }
+        if (event.key === "Escape") {
+          closePluginModelParamsPopoverPublic();
+        } else if (event.key === "Enter") {
+          event.preventDefault();
+          commitPluginModelParamsPublic();
+        }
+      },
+      true
+    );
+    document.addEventListener(
+      "mousedown",
+      (event) => {
+        if (!(event.target instanceof HTMLElement)) {
+          return;
+        }
+        if (event.target.closest(".settings-model-params")) {
+          return;
+        }
+        commitPluginModelParamsPublic({ render: false });
+      },
+      true
+    );
     window.addEventListener("resize", hideSettingsModelTip);
     bindModelModalDismiss(modelEditCloseBtn);
     bindModelModalDismiss(modelEditCancelBtn);
@@ -4059,6 +4103,7 @@
   }
   __name(settingsSwitchSuppressed, "settingsSwitchSuppressed");
   function init20MessageRouter() {
+    let initStateApplied = false;
     window.addEventListener("message", (event) => {
       const msg = event.data;
       switch (msg.type) {
@@ -4123,6 +4168,8 @@
             runStartedAt: typeof msg.runStartedAt === "number" ? msg.runStartedAt : 0
           });
           renderMessageQueue();
+          initStateApplied = true;
+          host.postMessage({ type: "initApplied", surface: UI_SURFACE });
           break;
         case "attachUrisEmpty":
           handleAttachUrisEmpty(msg);
@@ -4207,6 +4254,11 @@
           if (UI_SURFACE === "settings" && settingsScreen && settingsScreen.hidden) {
             showScreen("settings");
           }
+          initStateApplied = true;
+          host.postMessage({ type: "initApplied", surface: UI_SURFACE });
+          break;
+        case "settingsSaveResult":
+          showSettingsSaveResult(msg);
           break;
         case "fullscreenState":
           document.body.classList.toggle(
@@ -4225,6 +4277,9 @@
           break;
         case "providerConnStatus":
           renderProviderConnStatus(msg.status || {});
+          break;
+        case "providerAuthStatus":
+          onProviderAuthStatus(msg);
           break;
         case "mcpServers":
           import_panel_state4.panelState.mcpServersCache = Array.isArray(msg.servers) ? msg.servers : [];
@@ -4249,6 +4304,7 @@
             stateFile: String(msg.stateFile || "")
           };
           renderPluginsSettings();
+          host.postMessage({ type: "providerAuthStatusRequest" });
           break;
         case "slashCommandsList":
           userSlashCommands = Array.isArray(msg.commands) ? msg.commands : [];
@@ -4850,11 +4906,13 @@
     host.postMessage({ type: "ready", surface: UI_SURFACE });
     setContextUsage(0, contextMax);
     restoreDraftPrompt();
-    setTimeout(() => {
-      if (UI_SURFACE === "panel" && !models.length) {
-        host.postMessage({ type: "ready", surface: UI_SURFACE });
-      }
-    }, 400);
+    [400, 2600, 5200].forEach((ms) => {
+      setTimeout(() => {
+        if (!initStateApplied) {
+          host.postMessage({ type: "ready", surface: UI_SURFACE });
+        }
+      }, ms);
+    });
   }
   __name(init20MessageRouter, "init20MessageRouter");
 
@@ -7147,7 +7205,6 @@ ${a.preview || ""}`.toLowerCase();
       type: "saveSettings",
       settings: collectSettings()
     });
-    showSettingsSaved();
   }
   __name(persistSettingsNow, "persistSettingsNow");
   function persistModesNow() {
@@ -7196,7 +7253,8 @@ ${a.preview || ""}`.toLowerCase();
         statusUrl: p.statusUrl || "",
         promptCache: typeof p.promptCache === "boolean" ? p.promptCache : true,
         ...p.protocol ? { protocol: p.protocol } : {},
-        ...p.pluginId ? { pluginId: p.pluginId } : {}
+        ...p.pluginId ? { pluginId: p.pluginId } : {},
+        ...p.auth && typeof p.auth === "object" ? { auth: p.auth } : {}
       })) : [];
       if (!settingsProviders.length && (settings.baseUrl || settings.apiKey)) {
         settingsProviders.push({
@@ -7336,6 +7394,9 @@ ${a.preview || ""}`.toLowerCase();
       }
       if (p.protocol && p.protocol !== "openai-compatible") {
         row.protocol = p.protocol;
+      }
+      if (p.pluginId) {
+        row.pluginId = p.pluginId;
       }
       return row;
     });
@@ -7883,6 +7944,8 @@ ${a.preview || ""}`.toLowerCase();
   var settingsModelTipRows = null;
   var settingsModelTipIndex = null;
   var settingsModelTipHideTimer = null;
+  var pluginModelParamsPopover = null;
+  var pluginModelParamsIndex = null;
   function setModelsHint(text, isError) {
     if (!settingsModelsHint) {
       return;
@@ -7948,7 +8011,8 @@ ${a.preview || ""}`.toLowerCase();
       apiKey: provider.apiKey || "",
       statusUrl: provider.statusUrl || "",
       ...typeof provider.promptCache === "boolean" ? { promptCache: provider.promptCache } : {},
-      ...provider.protocol ? { protocol: provider.protocol } : {}
+      ...provider.protocol ? { protocol: provider.protocol } : {},
+      ...provider.pluginId ? { pluginId: provider.pluginId } : {}
     };
   }
   __name(cloneProvider, "cloneProvider");
@@ -8201,7 +8265,94 @@ ${a.preview || ""}`.toLowerCase();
     return providerLabel(import_panel_state7.panelState.selectedSettingsProviderKey);
   }
   __name(selectedProviderLabel, "selectedProviderLabel");
+  function escapeProviderText(value) {
+    return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  __name(escapeProviderText, "escapeProviderText");
+  function providerAuthInfo(provider) {
+    const auth = provider && provider.auth && typeof provider.auth === "object" ? provider.auth : null;
+    if (!auth) {
+      return null;
+    }
+    const kind = String(auth.kind || "");
+    if (kind === "keycloak-cli") {
+      return { kind, command: {}, label: "", hint: t("gennadiyLoginHint") };
+    }
+    if (kind !== "command") {
+      return null;
+    }
+    const command = auth.command && typeof auth.command === "object" ? auth.command : {};
+    if (!command.loginCommand) {
+      return null;
+    }
+    const lang = document.documentElement.lang.startsWith("ru") ? "ru" : "en";
+    const custom = command.loginLabel && typeof command.loginLabel === "object" ? String(command.loginLabel[lang] || "").trim() : "";
+    const label = custom || t("providerSignIn");
+    const hint = custom || t("providerSignInHint");
+    return { kind, command, label, hint };
+  }
+  __name(providerAuthInfo, "providerAuthInfo");
+  function providerAuthStatus(providerId) {
+    if (!import_panel_state7.panelState.providerAuthById) {
+      import_panel_state7.panelState.providerAuthById = {};
+    }
+    return import_panel_state7.panelState.providerAuthById[String(providerId || "")] || null;
+  }
+  __name(providerAuthStatus, "providerAuthStatus");
+  function applyProviderAuthState(row, provider) {
+    const el = row?.querySelector?.(".settings-provider-auth");
+    if (!el) {
+      return;
+    }
+    const info = providerAuthInfo(provider);
+    if (!info) {
+      el.hidden = true;
+      el.textContent = "";
+      el.dataset.authState = "none";
+      return;
+    }
+    const status = providerAuthStatus(String(provider.id || ""));
+    let state2 = "unknown";
+    let text = "";
+    if (status && status.signedIn === true) {
+      state2 = "signed-in";
+      text = t("providerSignedInAs", status.email || "");
+    } else if (status && status.signedIn === false) {
+      state2 = status.error ? "error" : "signed-out";
+      text = status.error ? t("providerSignInFailed", String(status.error)) : t("providerAuthRequired");
+    }
+    el.dataset.authState = state2;
+    el.hidden = !text;
+    el.textContent = text;
+    el.title = text;
+  }
+  __name(applyProviderAuthState, "applyProviderAuthState");
+  function onProviderAuthStatus(message) {
+    const id = String(message?.providerId || "").trim();
+    if (!id) {
+      return;
+    }
+    if (!import_panel_state7.panelState.providerAuthById) {
+      import_panel_state7.panelState.providerAuthById = {};
+    }
+    import_panel_state7.panelState.providerAuthById[id] = message;
+    const provider = settingsProviders.find(
+      (p) => String(p.id || "").trim() === id
+    );
+    if (!provider) {
+      return;
+    }
+    document.querySelectorAll(".settings-provider-head[data-provider-id]").forEach((row) => {
+      if (String(row.getAttribute("data-provider-id") || "") === id) {
+        applyProviderAuthState(row, provider);
+      }
+    });
+  }
+  __name(onProviderAuthStatus, "onProviderAuthStatus");
   function looksLikeGennadiyProvider(provider) {
+    if (String(provider?.auth?.kind || "") === "keycloak-cli") {
+      return true;
+    }
     if (!CORPORATE_BUILD) {
       return false;
     }
@@ -8216,7 +8367,7 @@ ${a.preview || ""}`.toLowerCase();
     const providerId = String(provider.id || "").trim();
     const selectionKey = providerId || ORPHANS_PROVIDER_KEY;
     const selected = import_panel_state7.panelState.selectedSettingsProviderKey === selectionKey;
-    const gennadiy = looksLikeGennadiyProvider(provider);
+    const authInfo = providerAuthInfo(provider);
     row.className = "settings-provider-head settings-provider-select" + (selected ? " is-selected" : "");
     row.dataset.providerIndex = String(index);
     row.dataset.providerKey = selectionKey;
@@ -8229,11 +8380,21 @@ ${a.preview || ""}`.toLowerCase();
     const title = provider.name || provider.id || t("providerTitle");
     const modelCount = modelsForProviderKey(selectionKey).length;
     const pluginId = String(provider.pluginId || "").trim();
-    const tail = pluginId ? `<span class="settings-plugin-badge" title="${t(
+    if (pluginId) {
+      row.classList.add("settings-provider-plugin");
+    }
+    const loginLabel = authInfo ? authInfo.label || (authInfo.kind === "keycloak-cli" ? t("providerSignInSso") : t("providerSignIn")) : "";
+    const loginHint = authInfo ? authInfo.hint || loginLabel : "";
+    const loginBtn = authInfo ? `<button type="button" class="text-btn settings-provider-login" data-index="${index}" data-provider-id="${escapeProviderText(
+      providerId
+    )}" title="${escapeProviderText(loginHint)}" aria-label="${escapeProviderText(
+      loginLabel
+    )}">${escapeProviderText(loginLabel)}</button>` : "";
+    const controls = pluginId ? `<span class="settings-plugin-badge" title="${t(
       "pluginManagedNote",
       pluginId
-    )}">${t("pluginBadge")}</span>` : (gennadiy ? `<button type="button" class="text-btn settings-provider-login" data-index="${index}" title="${t("gennadiyLogin")}" aria-label="${t("gennadiyLogin")}">${t("gennadiyLogin")}</button>` : "") + `<button type="button" class="icon-btn settings-provider-fetch" data-index="${index}" title="${t("fetchModels")}" aria-label="${t("fetchModels")}">` + CLOUD_DOWNLOAD_ICON + `</button><button type="button" class="icon-btn settings-provider-edit" data-index="${index}" title="${t("settings")}" aria-label="${t("settings")}">` + SETTINGS_ICON + `</button><button type="button" class="icon-btn settings-provider-remove" data-index="${index}" title="${t("delete")}" aria-label="${t("delete")}">` + DELETE_ICON + `</button>`;
-    row.innerHTML = `<div class="settings-model-info"><div class="settings-model-name"><span class="provider-status-dot" data-state="unknown" aria-hidden="true"></span><span class="provider-status-title"></span><span class="provider-status-text" data-state="unknown"></span></div><div class="settings-model-id"></div></div><span class="settings-provider-count" aria-hidden="true"></span>` + tail;
+    )}">${t("pluginBadge")}</span>` : `<button type="button" class="icon-btn settings-provider-fetch" data-index="${index}" title="${t("fetchModels")}" aria-label="${t("fetchModels")}">` + CLOUD_DOWNLOAD_ICON + `</button><button type="button" class="icon-btn settings-provider-edit" data-index="${index}" title="${t("settings")}" aria-label="${t("settings")}">` + SETTINGS_ICON + `</button><button type="button" class="icon-btn settings-provider-remove" data-index="${index}" title="${t("delete")}" aria-label="${t("delete")}">` + DELETE_ICON + `</button>`;
+    row.innerHTML = `<div class="settings-model-info"><div class="settings-model-name"><span class="provider-status-dot" data-state="unknown" aria-hidden="true"></span><span class="provider-status-title"></span><span class="provider-status-text" data-state="unknown"></span></div><div class="settings-model-id"></div><div class="settings-provider-auth" data-auth-state="none" hidden></div></div><div class="settings-provider-actions"><div class="settings-provider-actions-row"><span class="settings-provider-count" aria-hidden="true"></span>` + controls + `</div>` + loginBtn + `</div>`;
     row.querySelector(".provider-status-title").textContent = title;
     row.querySelector(".settings-model-id").textContent = provider.baseUrl || provider.id || "";
     const countEl = row.querySelector(".settings-provider-count");
@@ -8242,6 +8403,7 @@ ${a.preview || ""}`.toLowerCase();
     }
     listEl.appendChild(row);
     applyProviderHeadStatus(row, providerConnById[providerId]);
+    applyProviderAuthState(row, provider);
   }
   __name(appendProviderHead, "appendProviderHead");
   function providerConnShortLabel(state2, message) {
@@ -8297,6 +8459,138 @@ ${a.preview || ""}`.toLowerCase();
     applyProviderStatusDots();
   }
   __name(ingestProviderConnStatuses, "ingestProviderConnStatuses");
+  function pluginModelParamsPopoverHtml() {
+    const field = /* @__PURE__ */ __name((label, input) => `<label class="settings-field"><span class="settings-label">${label}</span>${input}</label>`, "field");
+    const number = /* @__PURE__ */ __name((id, placeholder) => `<input id="${id}" class="settings-input" type="number" placeholder="${placeholder}" />`, "number");
+    return field(
+      t("contextInput"),
+      number("pluginModelParamsContext", "max_input")
+    ) + field(
+      t("responseOutput"),
+      number("pluginModelParamsOutput", "max_output")
+    ) + `<label class="settings-field settings-check"><span class="settings-label">${t("supportsVision")}</span><span class="mcp-switch"><input id="pluginModelParamsVision" type="checkbox" /><span class="mcp-switch-track"></span></span></label>`;
+  }
+  __name(pluginModelParamsPopoverHtml, "pluginModelParamsPopoverHtml");
+  function closePluginModelParamsPopover() {
+    if (pluginModelParamsPopover) {
+      pluginModelParamsPopover.hidden = true;
+    }
+    pluginModelParamsPopover = null;
+    pluginModelParamsIndex = null;
+  }
+  __name(closePluginModelParamsPopover, "closePluginModelParamsPopover");
+  function ensurePluginModelParamsPopover() {
+    if (pluginModelParamsPopover) {
+      return pluginModelParamsPopover;
+    }
+    const el = document.createElement("div");
+    el.className = "settings-model-tip settings-model-params";
+    el.hidden = true;
+    el.setAttribute("role", "group");
+    el.innerHTML = pluginModelParamsPopoverHtml();
+    document.body.appendChild(el);
+    pluginModelParamsPopover = el;
+    return el;
+  }
+  __name(ensurePluginModelParamsPopover, "ensurePluginModelParamsPopover");
+  function openPluginModelParams(anchor, model, index) {
+    if (!anchor || !model) {
+      return;
+    }
+    const el = ensurePluginModelParamsPopover();
+    const context = el.querySelector("#pluginModelParamsContext");
+    const output = el.querySelector("#pluginModelParamsOutput");
+    const vision = el.querySelector("#pluginModelParamsVision");
+    if (context) {
+      context.value = model.contextWindow && Number(model.contextWindow) > 0 ? String(model.contextWindow) : "";
+    }
+    if (output) {
+      output.value = model.maxOutputTokens && Number(model.maxOutputTokens) > 0 ? String(model.maxOutputTokens) : "";
+    }
+    if (vision) {
+      vision.checked = typeof model.supportsVision === "boolean" ? model.supportsVision : guessModelSupportsVision(model.id);
+    }
+    el.hidden = false;
+    pluginModelParamsIndex = index;
+    const rect = anchor.getBoundingClientRect();
+    const margin = 8;
+    const width = el.offsetWidth || 220;
+    const height = el.offsetHeight || 120;
+    const left = Math.min(
+      Math.max(margin, rect.left),
+      Math.max(margin, window.innerWidth - width - margin)
+    );
+    let top = rect.bottom + 6;
+    if (top + height > window.innerHeight - margin) {
+      top = Math.max(margin, rect.top - height - 6);
+    }
+    el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+  }
+  __name(openPluginModelParams, "openPluginModelParams");
+  function commitPluginModelParams(options) {
+    if (pluginModelParamsIndex === null) {
+      return;
+    }
+    const model = import_panel_state7.panelState.settingsModels[pluginModelParamsIndex];
+    if (!model) {
+      return;
+    }
+    const el = pluginModelParamsPopover;
+    const contextEl = el ? el.querySelector("#pluginModelParamsContext") : null;
+    const outputEl = el ? el.querySelector("#pluginModelParamsOutput") : null;
+    const visionEl = el ? el.querySelector("#pluginModelParamsVision") : null;
+    const context = Number(contextEl ? contextEl.value : NaN);
+    const output = Number(outputEl ? outputEl.value : NaN);
+    if (Number.isFinite(context) && context > 0) {
+      model.contextWindow = Math.floor(context);
+    } else {
+      delete model.contextWindow;
+    }
+    if (Number.isFinite(output) && output > 0) {
+      model.maxOutputTokens = Math.floor(output);
+    } else {
+      delete model.maxOutputTokens;
+    }
+    model.supportsVision = Boolean(visionEl && visionEl.checked);
+    closePluginModelParamsPopover();
+    if (!options || options.render !== false) {
+      renderSettingsModels();
+    }
+    schedulePersistSettings(0);
+  }
+  __name(commitPluginModelParams, "commitPluginModelParams");
+  function appendPluginModelRow(listEl, model, index) {
+    const row = document.createElement("div");
+    row.className = "settings-model-row is-plugin";
+    row.dataset.index = String(index);
+    const pluginId = String(model.pluginId || "").trim();
+    const badge = `<span class="settings-plugin-badge" title="${t(
+      "pluginManagedNote",
+      pluginId
+    )}">${t("pluginBadge")}</span>`;
+    const infoBtn = `<button type="button" class="icon-btn settings-plugin-params" data-index="${index}" title="${t(
+      "modelParameters"
+    )}" aria-label="${t(
+      "modelParameters"
+    )}">${INFO_ICON}</button>`;
+    row.innerHTML = `<div class="settings-model-info"><div class="settings-model-title"><div class="settings-model-name"></div>` + badge + `</div><div class="settings-model-id"></div></div><div class="settings-model-row-actions">${infoBtn}</div>`;
+    row.querySelector(".settings-model-name").textContent = model.label || model.id;
+    row.querySelector(".settings-model-id").textContent = model.id;
+    listEl.appendChild(row);
+  }
+  __name(appendPluginModelRow, "appendPluginModelRow");
+  function closePluginModelParamsPopoverPublic() {
+    closePluginModelParamsPopover();
+  }
+  __name(closePluginModelParamsPopoverPublic, "closePluginModelParamsPopoverPublic");
+  function openPluginModelParamsPublic(anchor, model, index) {
+    openPluginModelParams(anchor, model, index);
+  }
+  __name(openPluginModelParamsPublic, "openPluginModelParamsPublic");
+  function commitPluginModelParamsPublic(options) {
+    commitPluginModelParams(options);
+  }
+  __name(commitPluginModelParamsPublic, "commitPluginModelParamsPublic");
   function appendModelRow(listEl, model, index, nested) {
     const row = document.createElement("div");
     const enabled = model.enabled !== false;
@@ -8449,7 +8743,11 @@ ${a.preview || ""}`.toLowerCase();
       settingsModelsList.appendChild(empty);
     } else {
       for (const { model, index } of entries) {
-        appendModelRow(settingsModelsList, model, index, true);
+        if (String(model.pluginId || "").trim()) {
+          appendPluginModelRow(settingsModelsList, model, index);
+        } else {
+          appendModelRow(settingsModelsList, model, index, true);
+        }
       }
     }
     syncDefaultModelSelect();
@@ -8907,7 +9205,8 @@ ${a.preview || ""}`.toLowerCase();
       enabled: model.enabled !== false,
       favorite: model.favorite === true,
       supportsVision: typeof model.supportsVision === "boolean" ? model.supportsVision : guessModelSupportsVision(model.id),
-      requestOptions: cloneRequestOptions(model.requestOptions)
+      requestOptions: cloneRequestOptions(model.requestOptions),
+      ...model.pluginId ? { pluginId: model.pluginId } : {}
     };
   }
   __name(cloneModel, "cloneModel");
@@ -9943,19 +10242,22 @@ ${a.preview || ""}`.toLowerCase();
     return import_panel_state7.panelState.settingsModels.map((m) => cloneModel(m)).filter((m) => String(m.id || "").trim());
   }
   __name(readModelsFromDom, "readModelsFromDom");
-  function showSettingsSaved() {
+  function showSettingsSaveResult(result) {
     if (!settingsSaveStatus) {
       return;
     }
+    const ok = !result || result.ok !== false;
+    settingsSaveStatus.textContent = ok ? t("saved") : String(result && result.error ? result.error : t("saveFailed"));
+    settingsSaveStatus.dataset.state = ok ? "saved" : "error";
     settingsSaveStatus.hidden = false;
     if (settingsSaveStatusTimer) {
       clearTimeout(settingsSaveStatusTimer);
     }
     settingsSaveStatusTimer = setTimeout(() => {
       settingsSaveStatus.hidden = true;
-    }, 1200);
+    }, ok ? 1200 : 4e3);
   }
-  __name(showSettingsSaved, "showSettingsSaved");
+  __name(showSettingsSaveResult, "showSettingsSaveResult");
   function renderProviderConnStatus(status) {
     const id = String(status?.providerId || "").trim();
     if (id) {
@@ -10707,6 +11009,9 @@ ${a.preview || ""}`.toLowerCase();
     const settingsAlreadyVisible = currentScreen === "settings" || currentScreen === "mcp";
     currentScreen = screen;
     const settingsVisible = screen === "settings" || screen === "mcp";
+    if (settingsVisible && !settingsAlreadyVisible) {
+      host.postMessage({ type: "providerAuthStatusRequest" });
+    }
     mcpScreenOpen = screen === "mcp";
     if (workspaceShell) {
       workspaceShell.hidden = screen !== "chat";
@@ -20338,6 +20643,7 @@ ${text}`;
       toggleFullscreen: "Full window",
       exitFullscreen: "Exit full window",
       saved: "Saved",
+      saveFailed: "Save failed",
       providers: "Providers",
       providersNote: "Base URL and API key for each OpenAI-compatible API. Select a provider to see its models.",
       pluginBadge: "Plugin",
@@ -20640,6 +20946,13 @@ ${text}`;
       newProvider: "New Provider",
       gennadiyLogin: "Sign in",
       gennadiyLoginHint: "Corporate login via Keycloak (gennadiy auth login).",
+      providerSignIn: "Sign in",
+      providerSignInHint: "Sign in to this provider (plugin script).",
+      providerSignInSso: "Sign in with SSO",
+      providerSigningIn: "Signing in\u2026",
+      providerSignedInAs: /* @__PURE__ */ __name((email) => email ? `Signed in: ${email}` : "Signed in", "providerSignedInAs"),
+      providerSignInFailed: /* @__PURE__ */ __name((message) => message ? `Sign-in failed: ${message}` : "Sign-in failed", "providerSignInFailed"),
+      providerAuthRequired: "Sign-in required",
       providerTitle: "Provider",
       promptCacheLabel: "Prompt cache",
       promptCacheHint: "Emit Anthropic-style cache_control markers \u2014 on by default: cached prompt prefixes are cheaper and replies start faster. Turn off for strict OpenAI (it rejects the marker with 400).",
@@ -20938,6 +21251,7 @@ ${text}`;
       toggleFullscreen: "\u041F\u043E\u043B\u043D\u044B\u0439 \u044D\u043A\u0440\u0430\u043D",
       exitFullscreen: "\u0412\u044B\u0439\u0442\u0438 \u0438\u0437 \u043F\u043E\u043B\u043D\u043E\u0433\u043E \u044D\u043A\u0440\u0430\u043D\u0430",
       saved: "\u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u043E",
+      saveFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C",
       providers: "\u041F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u044B",
       providersNote: "Base URL \u0438 API key \u0434\u043B\u044F \u043A\u0430\u0436\u0434\u043E\u0433\u043E OpenAI-compatible API. \u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u0430, \u0447\u0442\u043E\u0431\u044B \u0443\u0432\u0438\u0434\u0435\u0442\u044C \u0435\u0433\u043E \u043C\u043E\u0434\u0435\u043B\u0438.",
       pluginBadge: "\u041F\u043B\u0430\u0433\u0438\u043D",
@@ -21241,6 +21555,13 @@ ${text}`;
       newProvider: "\u041D\u043E\u0432\u044B\u0439 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440",
       gennadiyLogin: "\u0412\u043E\u0439\u0442\u0438",
       gennadiyLoginHint: "\u041A\u043E\u0440\u043F\u043E\u0440\u0430\u0442\u0438\u0432\u043D\u044B\u0439 \u0432\u0445\u043E\u0434 \u0447\u0435\u0440\u0435\u0437 Keycloak (gennadiy auth login).",
+      providerSignIn: "\u0412\u043E\u0439\u0442\u0438",
+      providerSignInHint: "\u0412\u043E\u0439\u0442\u0438 \u0432 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u0430 (\u0441\u043A\u0440\u0438\u043F\u0442 \u043F\u043B\u0430\u0433\u0438\u043D\u0430).",
+      providerSignInSso: "\u0412\u043E\u0439\u0442\u0438 \u0447\u0435\u0440\u0435\u0437 SSO",
+      providerSigningIn: "\u0412\u0445\u043E\u0434\u2026",
+      providerSignedInAs: /* @__PURE__ */ __name((email) => email ? `\u0412\u0445\u043E\u0434 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D: ${email}` : "\u0412\u0445\u043E\u0434 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D", "providerSignedInAs"),
+      providerSignInFailed: /* @__PURE__ */ __name((message) => message ? `\u0412\u0445\u043E\u0434 \u043D\u0435 \u0443\u0434\u0430\u043B\u0441\u044F: ${message}` : "\u0412\u0445\u043E\u0434 \u043D\u0435 \u0443\u0434\u0430\u043B\u0441\u044F", "providerSignInFailed"),
+      providerAuthRequired: "\u041D\u0443\u0436\u0435\u043D \u0432\u0445\u043E\u0434",
       providerTitle: "\u041F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440",
       promptCacheLabel: "\u041A\u0435\u0448 \u043F\u0440\u043E\u043C\u043F\u0442\u0430",
       promptCacheHint: "\u041E\u0442\u043F\u0440\u0430\u0432\u043B\u044F\u0442\u044C Anthropic-\u0441\u043E\u0432\u043C\u0435\u0441\u0442\u0438\u043C\u044B\u0435 \u043A\u0435\u0448-\u043C\u0430\u0440\u043A\u0435\u0440\u044B cache_control \u2014 \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u043E \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E: \u043A\u044D\u0448\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0439 \u043F\u0440\u0435\u0444\u0438\u043A\u0441 \u0434\u0435\u0448\u0435\u0432\u043B\u0435, \u043E\u0442\u0432\u0435\u0442 \u043D\u0430\u0447\u0438\u043D\u0430\u0435\u0442\u0441\u044F \u0431\u044B\u0441\u0442\u0440\u0435\u0435. \u0412\u044B\u043A\u043B\u044E\u0447\u0430\u0439\u0442\u0435 \u0434\u043B\u044F \u0441\u0442\u0440\u043E\u0433\u043E\u0433\u043E OpenAI (\u043E\u043D \u043E\u0442\u043A\u043B\u043E\u043D\u044F\u0435\u0442 \u043C\u0430\u0440\u043A\u0435\u0440 \u0441 \u043E\u0448\u0438\u0431\u043A\u043E\u0439 400).",

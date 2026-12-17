@@ -51,6 +51,9 @@ vscode-opencode-deploy/**
 # хостами и debug.log. В репозитории файлы остаются.
 .pi/**
 dsh-plugins/**
+harbor-plugins/**
+# Landing-страница и внутренние витрины — только для репозитория (FR-HYG-02)
+landing/**
 
 # Type-check build of the panel (scripts/typecheck-panel.js) — never ships
 media/.typecheck/**

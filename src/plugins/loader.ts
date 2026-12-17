@@ -293,6 +293,60 @@ function readPluginDir(
     contributions.mcpServers.push(config);
   }
 
+  // `auth.kind: "command"` — the plugin ships the token script. Resolve it
+  // inside the plugin directory; a missing/escaping script is a manifest error
+  // that disables the plugin (a provider without a working auth would only
+  // fail with a bare 401).
+  contributions.providers = contributions.providers.map((provider) => {
+    const auth = provider.auth;
+    if (!auth || auth.kind !== "command") {
+      return provider;
+    }
+    const command = auth.command;
+    const resolved = (entry: string): string | undefined => {
+      const abs = resolveInside(dir, entry);
+      if (!abs) {
+        return undefined;
+      }
+      try {
+        return fs.statSync(abs).isFile() ? abs : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    const exec = resolved(command.exec);
+    if (!exec) {
+      loadErrors.push(
+        `providers.${provider.id}.auth.command: "${command.exec}" is not a file inside the plugin directory`
+      );
+      return provider;
+    }
+    // FR-PLG-01: optional scripts degrade softly — a missing `loginCommand`
+    // drops the sign-in button and a missing `statusCommand` leaves
+    // `signedIn: null`; only `exec` is fatal (a provider without working auth
+    // just fails with a bare 401).
+    const loginCommand = command.loginCommand
+      ? resolved(command.loginCommand)
+      : undefined;
+    const statusCommand = command.statusCommand
+      ? resolved(command.statusCommand)
+      : undefined;
+    return {
+      ...provider,
+      auth: {
+        kind: "command",
+        // FR-PLG-01: an unresolved optional script drops the feature entirely
+        // — the declared placeholder must not survive as a broken path.
+        command: {
+          ...command,
+          exec,
+          loginCommand,
+          statusCommand,
+        },
+      },
+    };
+  });
+
   return {
     id: manifest.name,
     name: manifest.name,
@@ -464,6 +518,28 @@ export function mergePluginContributions<T extends { id: string }>(
     out.push(row);
   }
   return out;
+}
+
+/**
+ * Merge saved user models with plugin-contributed models. A user row with the
+ * same id normally wins (user override), but an old Settings save could copy a
+ * plugin model into user settings under the wrong provider (for example
+ * `providerId: "default"` before `pluginId` was preserved). Such a stale copy
+ * must not shadow the live plugin row — otherwise the plugin provider card
+ * shows 0 models. Same-provider user rows still win.
+ */
+export function mergePluginModelContributions<
+  T extends { id: string; providerId?: string }
+>(userRows: readonly T[], pluginRows: readonly T[]): T[] {
+  const pluginById = new Map(pluginRows.map((row) => [row.id, row]));
+  const kept = userRows.filter((row) => {
+    const pluginRow = pluginById.get(row.id);
+    if (!pluginRow) {
+      return true;
+    }
+    return String(row.providerId || "") === String(pluginRow.providerId || "");
+  });
+  return mergePluginContributions(kept, pluginRows);
 }
 
 /** Plugin that owns an MCP server id (for UI routing / guard rails). */

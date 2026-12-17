@@ -83,6 +83,12 @@ npm run build:sidecar   # → out/harborSidecar.js (~670KB + external Pi chunk o
 # After skills/runtime changes also rebuild the Pi chunk (`npm run compile` / bundle-pi).
 ```
 
+Sidecar Node: the Pi chunk needs **Node ≥ 22.19** (undici 8 in `out/pi/pi.mjs`
+reads `zlib.createZstdDecompress` at init, present since 22.15). The Kotlin host
+skips older `node` binaries and falls back to a portable Node download
+(`MIN_NODE` in `HarborSidecarProcess.kt`, `NODE_VERSION` in `NodeProvisioner.kt`);
+the same gate lives in `src/runtime/piNodeCompat.ts` for the runtime side.
+
 Headless turn path: `src/sidecarMain.ts` → `HeadlessPanelHost` → `runAgentTurn` → `runPiAgentTurn`
 (Pi chunk `out/pi/pi.mjs`, with `vscode` aliased to `src/vscodeHeadlessStub.ts`).
 

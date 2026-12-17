@@ -6,7 +6,7 @@
  */
 import type { UiLanguage } from "./i18n";
 
-export type UnfinishedTurnKind = "empty" | "tool-announce";
+export type UnfinishedTurnKind = "empty" | "tool-announce" | "truncated";
 
 /** Max auto-continue nudges per Harbor turn (bounded — no infinite loops). */
 export const MAX_TOOL_CONTINUE_ATTEMPTS = 2;
@@ -83,11 +83,19 @@ export function toolContinueNudgePrompt(
   lang: UiLanguage
 ): string {
   if (lang === "ru") {
-    return kind === "empty"
-      ? "[Harbor] Предыдущий ответ получился пустым. Вызови нужные инструменты (read_files / editor / run_commands) и доведи задачу до конца, либо дай готовый финальный ответ. Не останавливайся на обещаниях."
-      : "[Harbor] Ты объявил(а) инструменты, но не вызвал(а) ни одного. Немедленно вызови нужные инструменты (read_files / editor / run_commands и т.п.) и доведи задачу до конца. Если инструменты не нужны — дай готовый финальный ответ без обещаний.";
+    if (kind === "empty") {
+      return "[Harbor] Предыдущий ответ получился пустым. Вызови нужные инструменты (read_files / editor / run_commands) и доведи задачу до конца, либо дай готовый финальный ответ. Не останавливайся на обещаниях.";
+    }
+    if (kind === "truncated") {
+      return "[Harbor] Ответ обрезан по лимиту вывода. Продолжи ровно с места обрыва, без повторения уже написанного. Если задача требует инструментов — вызывай их сразу, без предисловий.";
+    }
+    return "[Harbor] Ты объявил(а) инструменты, но не вызвал(а) ни одного. Немедленно вызови нужные инструменты (read_files / editor / run_commands и т.п.) и доведи задачу до конца. Если инструменты не нужны — дай готовый финальный ответ без обещаний.";
   }
-  return kind === "empty"
-    ? "[Harbor] The previous reply was empty. Call the needed tools (read_files / editor / run_commands) and finish the task, or give a complete final answer. Do not stop at promises."
-    : "[Harbor] You announced tool use but made no tool calls. Call the needed tools now (read_files / editor / run_commands etc.) and finish the task. If no tools are needed, give a complete final answer without promises.";
+  if (kind === "empty") {
+    return "[Harbor] The previous reply was empty. Call the needed tools (read_files / editor / run_commands) and finish the task, or give a complete final answer. Do not stop at promises.";
+  }
+  if (kind === "truncated") {
+    return "[Harbor] The reply was cut off by the output limit. Continue exactly from where it stopped, without repeating anything already written. If the task needs tools — call them right away instead of announcing them.";
+  }
+  return "[Harbor] You announced tool use but made no tool calls. Call the needed tools now (read_files / editor / run_commands etc.) and finish the task. If no tools are needed, give a complete final answer without promises.";
 }

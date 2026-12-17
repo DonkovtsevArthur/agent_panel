@@ -13,6 +13,7 @@ process.env.USERPROFILE = sandboxHome;
 const {
   parsePluginManifest,
   normalizePluginMcpServer,
+  inheritPluginAuth,
 } = require("../out/plugins/manifest.js");
 const {
   listHarborPlugins,
@@ -29,6 +30,7 @@ const {
   pluginProviders,
   pluginModels,
   mergePluginContributions,
+  mergePluginModelContributions,
 } = require("../out/plugins/loader.js");
 const {
   installPlugin,
@@ -42,6 +44,10 @@ const {
   buildPluginsListPayload,
   SECRET_SETTINGS_MASK,
 } = require("../out/plugins/payload.js");
+const {
+  provisionPluginSettings,
+  provisionPluginSettingsFile,
+} = require("../out/plugins/provision.js");
 const {
   matchPluginHookWhen,
   substitutePluginTemplate,
@@ -354,6 +360,85 @@ test("parsePluginManifest validates providers and models contributions", () => {
   assert.ok(dupProvider.errors.some((e) => e.includes("duplicate")));
 });
 
+test("providers[].auth (keycloak-cli) is validated and reaches plugin provider rows", () => {
+  const ok = parsePluginManifest({
+    name: "gennadiy-provider",
+    version: "0.1.0",
+    contributes: {
+      providers: [
+        {
+          id: "gennadiy",
+          name: "Gennadiy",
+          baseUrl: "https://llm.corp.local/gennadiy/v1",
+          auth: {
+            kind: "keycloak-cli",
+            keycloak: {
+              url: "https://sso.corp.local/",
+              realm: "common",
+              clientId: "gennadiy-df",
+              clientSecretEnv: "GENNADIY_KEYCLOAK_CLIENT_SECRET",
+            },
+          },
+        },
+      ],
+    },
+  });
+  assert.deepEqual(ok.errors, []);
+  assert.deepEqual(ok.manifest.contributes.providers[0].auth, {
+    kind: "keycloak-cli",
+    keycloak: {
+      url: "https://sso.corp.local",
+      realm: "common",
+      clientId: "gennadiy-df",
+      clientSecretEnv: "GENNADIY_KEYCLOAK_CLIENT_SECRET",
+    },
+  });
+
+  for (const auth of [
+    { kind: "oauth", keycloak: { url: "https://sso", realm: "r", clientId: "c" } },
+    "keycloak-cli",
+    { kind: "keycloak-cli" },
+    { kind: "keycloak-cli", keycloak: { realm: "r", clientId: "c" } },
+    { kind: "keycloak-cli", keycloak: { url: "sso.corp.local", realm: "r", clientId: "c" } },
+    { kind: "keycloak-cli", keycloak: { url: "https://sso", clientId: "c" } },
+    { kind: "keycloak-cli", keycloak: { url: "https://sso", realm: "r" } },
+    {
+      kind: "keycloak-cli",
+      keycloak: { url: "https://sso", realm: "r", clientId: "c", clientSecretEnv: "not a name" },
+    },
+  ]) {
+    const bad = parsePluginManifest({
+      name: "x",
+      contributes: { providers: [{ id: "p", baseUrl: "https://a", auth }] },
+    });
+    assert.ok(bad.errors.length > 0, JSON.stringify(auth));
+  }
+
+  // The declared auth travels to the rows the host merges into its config.
+  const cwd = setup();
+  writePlugin(globalPluginsRoot(), "gennadiy-provider", {
+    name: "gennadiy-provider",
+    version: "0.1.0",
+    contributes: {
+      providers: [
+        {
+          id: "gennadiy",
+          baseUrl: "https://llm.corp.local/gennadiy/v1",
+          auth: {
+            kind: "keycloak-cli",
+            keycloak: { url: "https://sso.corp.local", realm: "common", clientId: "gennadiy-df" },
+          },
+        },
+      ],
+    },
+  });
+  const rows = pluginProviders(cwd, { force: true });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].pluginId, "gennadiy-provider");
+  assert.equal(rows[0].auth.kind, "keycloak-cli");
+  assert.equal(rows[0].auth.keycloak.url, "https://sso.corp.local");
+});
+
 test("plugin providers/models are listed, toggle with the plugin and merge with user rows", () => {
   const cwd = setup();
   writePlugin(globalPluginsRoot(), "corp-llm", {
@@ -592,4 +677,495 @@ test("plugin settings store merges and payload masks secrets with defaults", () 
   const tokenField = entry.settings.fields.find((f) => f.id === "api_token");
   assert.equal(tokenField.secret, true);
   assert.equal(tokenField.default, undefined);
+});
+
+test("a user row on a plugin-declared Keycloak gateway inherits its auth", () => {
+  const { manifest } = parsePluginManifest({
+    name: "gennadiy-provider",
+    version: "0.1.0",
+    contributes: {
+      providers: [
+        {
+          id: "gennadiy",
+          baseUrl: "https://llm.corp.local/gennadiy/v1",
+          auth: {
+            kind: "keycloak-cli",
+            keycloak: {
+              url: "https://sso.corp.local",
+              realm: "common",
+              clientId: "gennadiy-df",
+            },
+          },
+        },
+      ],
+    },
+  });
+  const pluginRows = manifest.contributes.providers;
+  const rows = inheritPluginAuth(
+    [
+      // Hand-made row: own id, pasted token, no auth — used to die with a 401
+      // after the access token expired, because nothing refreshed it.
+      {
+        id: "гена",
+        baseUrl: "https://llm.corp.local/gennadiy/v1",
+        apiKey: "pasted",
+      },
+      { id: "other", baseUrl: "https://api.other/v1" },
+      // Same host but another gateway path — must not inherit.
+      {
+        id: "other-path",
+        baseUrl: "https://llm.corp.local/other/v1",
+        apiKey: "plain",
+      },
+      // A nested path under the declared gateway still belongs to it.
+      {
+        id: "nested",
+        baseUrl: "https://llm.corp.local/gennadiy/v1/extra",
+        apiKey: "pasted-2",
+      },
+      // A user row that shadows the plugin id (same id) inherits as well.
+      {
+        id: "gennadiy",
+        baseUrl: "https://llm.corp.local/gennadiy/v1",
+        apiKey: "shadow",
+      },
+      // An explicit auth declaration is never overwritten.
+      {
+        id: "own",
+        baseUrl: "https://llm.corp.local/gennadiy/v1",
+        auth: { kind: "api-key" },
+      },
+      // Alias host / another path but the plugin's provider id — the identity
+      // rule inherits auth (the old hostname probe used to match these).
+      {
+        id: "gennadiy",
+        baseUrl: "https://gennadiy-alias.corp.local/openai/v1",
+        apiKey: "alias",
+      },
+      // Foreign id AND a foreign gateway — the plugin token must not leak.
+      {
+        id: "stranger",
+        baseUrl: "https://evil.example/v1",
+        apiKey: "mine",
+      },
+      // US-2 / hint tier: the old `isGennadiyProvider` criteria — the plugin
+      // provider id as a word in id/name/baseUrl, even on a foreign URL.
+      {
+        id: "мой gennadiy ручной",
+        baseUrl: "https://llm2.corp.local/v1",
+        apiKey: "hint-id",
+      },
+      {
+        id: "handmade",
+        name: "Gennadiy VIP",
+        baseUrl: "https://llm2.corp.local/v2",
+        apiKey: "hint-name",
+      },
+      // Alias host + foreign id — the hint in the URL is the alias signal.
+      {
+        id: "alias-foreign-id",
+        baseUrl: "https://gennadiy-alias.corp.local/openai/v1",
+        apiKey: "hint-url",
+      },
+      // A word fragment is not the provider id — no inheritance.
+      {
+        id: "notgennadiy",
+        baseUrl: "https://plain.example/v1",
+        apiKey: "fragment",
+      },
+    ],
+    pluginRows
+  );
+  assert.equal(rows[0].auth?.kind, "keycloak-cli");
+  assert.equal(rows[0].apiKey, "pasted");
+  assert.equal(rows[1].auth, undefined);
+  assert.equal(rows[2].auth, undefined);
+  assert.equal(rows[3].auth?.kind, "keycloak-cli");
+  assert.equal(rows[4].auth?.kind, "keycloak-cli");
+  assert.equal(rows[4].apiKey, "shadow");
+  assert.equal(rows[5].auth?.kind, "api-key");
+  assert.equal(rows[6].auth?.kind, "keycloak-cli");
+  assert.equal(rows[6].apiKey, "alias");
+  assert.equal(rows[7].auth, undefined);
+  assert.equal(rows[8].auth?.kind, "keycloak-cli");
+  assert.equal(rows[8].apiKey, "hint-id");
+  assert.equal(rows[9].auth?.kind, "keycloak-cli");
+  assert.equal(rows[9].apiKey, "hint-name");
+  assert.equal(rows[10].auth?.kind, "keycloak-cli");
+  assert.equal(rows[10].apiKey, "hint-url");
+  assert.equal(rows[11].auth, undefined);
+});
+
+test("providers[].auth (command) is validated and its script resolved inside the plugin", () => {
+  const cwd = setup();
+  const dir = writePlugin(
+    globalPluginsRoot(),
+    "cmd-auth",
+    {
+      name: "cmd-auth",
+      version: "0.1.0",
+      contributes: {
+        providers: [
+          {
+            id: "gw",
+            baseUrl: "https://gw.corp.local/v1",
+            auth: {
+              kind: "command",
+              command: {
+                exec: "auth.mjs",
+                loginCommand: "login.mjs",
+                timeoutMs: 15000,
+                env: ["GW_SECRET"],
+              },
+            },
+          },
+        ],
+      },
+    },
+    { "auth.mjs": "process.stdout.write('{}');\n", "login.mjs": "" }
+  );
+  const raw = JSON.parse(
+    fs.readFileSync(path.join(dir, "harbor-plugin.json"), "utf8")
+  );
+  const { manifest, errors } = parsePluginManifest(raw);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(manifest.contributes.providers[0].auth, {
+    kind: "command",
+    command: {
+      exec: "auth.mjs",
+      loginCommand: "login.mjs",
+      timeoutMs: 15000,
+      env: ["GW_SECRET"],
+    },
+  });
+
+  // The loader makes the paths absolute and keeps them inside the plugin.
+  const loaded = listHarborPlugins(cwd, { force: true }).find(
+    (p) => p.name === "cmd-auth"
+  );
+  assert.deepEqual(loaded.errors, []);
+  assert.equal(
+    loaded.contributions.providers[0].auth.command.exec,
+    path.join(dir, "auth.mjs")
+  );
+  assert.equal(
+    loaded.contributions.providers[0].auth.command.loginCommand,
+    path.join(dir, "login.mjs")
+  );
+});
+
+test("providers[].auth (command) supports statusCommand and localized loginLabel", () => {
+  const cwd = setup();
+  const dir = writePlugin(
+    globalPluginsRoot(),
+    "status-auth",
+    {
+      name: "status-auth",
+      version: "0.1.0",
+      contributes: {
+        providers: [
+          {
+            id: "gw",
+            baseUrl: "https://gw.corp.local/v1",
+            auth: {
+              kind: "command",
+              command: {
+                exec: "auth.mjs",
+                loginCommand: "login.mjs",
+                statusCommand: "status.mjs",
+                loginLabel: { ru: "Войти через SSO", en: "Sign in with SSO" },
+              },
+            },
+          },
+        ],
+      },
+    },
+    {
+      "auth.mjs": "process.stdout.write('{}');\n",
+      "login.mjs": "",
+      "status.mjs": "process.stdout.write('{\"signedIn\":false}');\n",
+    }
+  );
+  const loaded = listHarborPlugins(cwd, { force: true }).find(
+    (p) => p.name === "status-auth"
+  );
+  assert.deepEqual(loaded.errors, []);
+  const command = loaded.contributions.providers[0].auth.command;
+  assert.equal(command.exec, path.join(dir, "auth.mjs"));
+  assert.equal(command.loginCommand, path.join(dir, "login.mjs"));
+  assert.equal(command.statusCommand, path.join(dir, "status.mjs"));
+  assert.deepEqual(command.loginLabel, {
+    ru: "Войти через SSO",
+    en: "Sign in with SSO",
+  });
+
+  for (const badAuth of [
+    {
+      kind: "command",
+      command: { exec: "auth.mjs", statusCommand: "../status.mjs" },
+    },
+    {
+      kind: "command",
+      command: { exec: "auth.mjs", statusCommand: "/etc/passwd" },
+    },
+    {
+      kind: "command",
+      command: { exec: "auth.mjs", loginLabel: "Sign in" },
+    },
+    {
+      kind: "command",
+      command: { exec: "auth.mjs", loginLabel: { ru: "" } },
+    },
+  ]) {
+    const parsed = parsePluginManifest({
+      name: "x",
+      contributes: {
+        providers: [{ id: "p", baseUrl: "https://a", auth: badAuth }],
+      },
+    });
+    assert.ok(parsed.errors.length > 0, JSON.stringify(badAuth));
+  }
+});
+
+test("providers[].auth (command) rejects escaping or missing scripts", () => {
+  const bad = [
+    { kind: "command", command: { exec: "/etc/passwd" } },
+    { kind: "command", command: { exec: "../auth.mjs" } },
+    { kind: "command", command: { loginCommand: "auth.mjs" } },
+    { kind: "command", command: { exec: "auth.mjs", timeoutMs: 10 } },
+    { kind: "command", command: { exec: "auth.mjs", timeoutMs: 999999 } },
+    { kind: "command", command: { exec: "auth.mjs", env: "GW_SECRET" } },
+    { kind: "command", command: { exec: "auth.mjs", env: ["not a name"] } },
+  ];
+  for (const auth of bad) {
+    const parsed = parsePluginManifest({
+      name: "x",
+      contributes: {
+        providers: [{ id: "p", baseUrl: "https://a", auth }],
+      },
+    });
+    assert.ok(parsed.errors.length > 0, JSON.stringify(auth));
+  }
+
+  // A declared script that is not on disk disables the plugin with a clear
+  // error instead of exposing a provider that only fails with 401.
+  const cwd = setup();
+  writePlugin(globalPluginsRoot(), "cmd-missing", {
+    name: "cmd-missing",
+    version: "0.1.0",
+    contributes: {
+      providers: [
+        {
+          id: "gw",
+          baseUrl: "https://gw.corp.local/v1",
+          auth: { kind: "command", command: { exec: "nope.mjs" } },
+        },
+      ],
+    },
+  });
+  const loaded = listHarborPlugins(cwd, { force: true }).find(
+    (p) => p.name === "cmd-missing"
+  );
+  assert.ok(
+    loaded.errors.some((e) => e.includes("nope.mjs")),
+    JSON.stringify(loaded.errors)
+  );
+
+  // A declared status script must exist on disk too.
+  writePlugin(
+    globalPluginsRoot(),
+    "status-missing",
+    {
+      name: "status-missing",
+      version: "0.1.0",
+      contributes: {
+        providers: [
+          {
+            id: "gw",
+            baseUrl: "https://gw.corp.local/v1",
+            auth: {
+              kind: "command",
+              command: { exec: "auth.mjs", statusCommand: "missing-status.mjs" },
+            },
+          },
+        ],
+      },
+    },
+    { "auth.mjs": "process.stdout.write('{}');\n" }
+  );
+  const statusLoaded = listHarborPlugins(cwd, { force: true }).find(
+    (p) => p.name === "status-missing"
+  );
+  // FR-PLG-01: a declared but missing *optional* script degrades softly —
+  // the plugin stays enabled (only `exec` is fatal).
+  assert.deepEqual(statusLoaded.errors, [], JSON.stringify(statusLoaded.errors));
+});
+
+// FR-PLG-01: missing optional auth scripts drop the feature (no sign-in
+// button, `signedIn: null`), they never disable the whole plugin.
+test("optional auth scripts missing on disk degrade softly", () => {
+  const cwd = setup();
+  writePlugin(
+    globalPluginsRoot(),
+    "opt-scripts",
+    {
+      name: "opt-scripts",
+      version: "0.1.0",
+      contributes: {
+        providers: [
+          {
+            id: "opt",
+            baseUrl: "https://opt.corp.local/v1",
+            auth: {
+              kind: "command",
+              command: {
+                exec: "auth.mjs",
+                loginCommand: "missing-login.mjs",
+                statusCommand: "missing-status.mjs",
+              },
+            },
+          },
+        ],
+      },
+    },
+    { "auth.mjs": "process.stdout.write('{}');\n" }
+  );
+  const rows = pluginProviders(cwd, { force: true });
+  assert.equal(
+    rows.length,
+    1,
+    "a missing optional script must not disable the plugin"
+  );
+  assert.ok(rows[0].auth?.command?.exec, "the required exec stays");
+  assert.equal(rows[0].auth?.command?.loginCommand, undefined);
+  assert.equal(rows[0].auth?.command?.statusCommand, undefined);
+});
+
+// FR-PLG-02: the provisioned settings file is written atomically (tmp +
+// rename) and a fresh file is private (`0600`), like every other writer.
+test("provisionPluginSettingsFile writes atomically with 0600", () => {
+  const cwd = setup();
+  writePlugin(
+    globalPluginsRoot(),
+    "prov-atomic",
+    {
+      name: "prov-atomic",
+      version: "0.1.0",
+      contributes: {
+        providers: [
+          {
+            id: "prov",
+            name: "Prov",
+            baseUrl: "https://prov.corp.local/v1",
+            provisionSettings: true,
+          },
+        ],
+      },
+    },
+    { "auth.mjs": "process.stdout.write('{}');\n" }
+  );
+  const settingsPath = path.join(cwd, "settings.json");
+  const renamed = [];
+  const originalRename = fs.renameSync;
+  fs.renameSync = (...args) => {
+    renamed.push(String(args[0]));
+    return originalRename.apply(fs, args);
+  };
+  try {
+    assert.equal(provisionPluginSettingsFile(settingsPath, cwd), true);
+  } finally {
+    fs.renameSync = originalRename;
+  }
+  assert.ok(
+    renamed.length >= 1,
+    "the settings file must be written via tmp+rename"
+  );
+  assert.equal(
+    fs.statSync(settingsPath).mode & 0o777,
+    0o600,
+    "a fresh settings.json must not be group/world readable"
+  );
+});
+
+test("mergePluginModelContributions drops stale saved copies with wrong provider", () => {
+  const pluginRows = [
+    { id: "davinci/deepseek-v4.1-flash", providerId: "davinci", pluginId: "davinci-provider" },
+    { id: "davinci/qwen3.8-27b", providerId: "davinci", pluginId: "davinci-provider" },
+  ];
+  const merged = mergePluginModelContributions(
+    [
+      // Stale copy saved by old Settings with providerId default — must not
+      // hide the plugin model.
+      { id: "davinci/deepseek-v4.1-flash", providerId: "default" },
+      // Same-provider user row still wins (explicit override).
+      { id: "davinci/qwen3.8-27b", providerId: "davinci", label: "My Qwen" },
+      { id: "default-chat", providerId: "default" },
+    ],
+    pluginRows
+  );
+  assert.equal(merged.length, 3);
+  const deepseek = merged.find((m) => m.id === "davinci/deepseek-v4.1-flash");
+  assert.equal(deepseek.providerId, "davinci");
+  assert.equal(deepseek.pluginId, "davinci-provider");
+  const qwen = merged.find((m) => m.id === "davinci/qwen3.8-27b");
+  assert.equal(qwen.label, "My Qwen");
+  assert.equal(qwen.pluginId, undefined);
+  assert.ok(merged.some((m) => m.id === "default-chat"));
+});
+
+
+test("provisionPluginSettings writes provider+models with the plugin unique id", () => {
+  const providerRows = [
+    {
+      id: "davinci",
+      name: "Davinci",
+      baseUrl: "https://llm.example/v1",
+      protocol: "openai-compatible",
+      provisionSettings: true,
+    },
+  ];
+  const modelRows = [
+    {
+      id: "davinci/deepseek",
+      label: "DeepSeek",
+      providerId: "davinci",
+      apiModelId: "deepseek",
+      contextWindow: 1000,
+      maxOutputTokens: 500,
+      supportsVision: true,
+    },
+    {
+      id: "davinci/new-model",
+      label: "New",
+      providerId: "davinci",
+    },
+  ];
+  const result = provisionPluginSettings(
+    [{ id: "default", baseUrl: "https://default.example/v1", apiKey: "keep" }],
+    [
+      // Stale copy previously attached to default — re-pointed at davinci.
+      { id: "davinci/deepseek", providerId: "default", enabled: false, favorite: true },
+    ],
+    providerRows,
+    modelRows
+  );
+  assert.equal(result.changed, true);
+  assert.equal(result.providers.length, 2);
+  const davinciProvider = result.providers.find((p) => p.id === "davinci");
+  assert.equal(davinciProvider.baseUrl, "https://llm.example/v1");
+  assert.equal(davinciProvider.name, "Davinci");
+  const stale = result.models.find((m) => m.id === "davinci/deepseek");
+  assert.equal(stale.providerId, "davinci");
+  assert.equal(stale.enabled, false);
+  assert.equal(stale.favorite, true);
+  assert.ok(result.models.some((m) => m.id === "davinci/new-model" && m.providerId === "davinci"));
+
+  // Second run is a no-op.
+  const again = provisionPluginSettings(
+    result.providers,
+    result.models,
+    providerRows,
+    modelRows
+  );
+  assert.equal(again.changed, false);
 });

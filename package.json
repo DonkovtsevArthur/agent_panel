@@ -2,7 +2,7 @@
   "name": "vscode-agent-panel",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "2.9.167",
+  "version": "2.9.177",
   "publisher": "DonkovtsevArthur",
   "license": "MIT",
   "repository": {
@@ -868,7 +868,7 @@
     "vscode:prepublish": "npm run compile",
     "clean": "node scripts/clean-out.js",
     "build:flags": "node scripts/gen-build-flags.js",
-    "compile": "npm run build:protocol && node scripts/gen-build-flags.js && node scripts/clean-out.js && tsc -p ./ && node scripts/sync-bundled-skills.js && node scripts/bundle-mcp.js && node scripts/bundle-sidecar.js && node scripts/bundle-figma-sidecar.js && node scripts/build-panel-esbuild.js && node scripts/bundle-pi.js",
+    "compile": "npm run build:protocol && node scripts/gen-build-flags.js && node scripts/clean-out.js && tsc -p ./ && node scripts/sync-bundled-skills.js && node scripts/sync-bundled-plugins.js && node scripts/bundle-mcp.js && node scripts/bundle-sidecar.js && node scripts/bundle-figma-sidecar.js && node scripts/build-panel-esbuild.js && node scripts/bundle-pi.js",
     "build:protocol": "tsc -p packages/harbor-host-protocol/tsconfig.json",
     "build:core": "npm run build:protocol && tsc -p packages/harbor-core/tsconfig.json",
     "build:sidecar": "npm run compile",

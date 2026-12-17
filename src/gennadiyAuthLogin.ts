@@ -9,26 +9,129 @@
 
 import * as vscode from "vscode";
 import { resolveUiLanguage } from "./i18n";
-import { getConfig, isGennadiyEndpointBaseUrl } from "./config";
+import { findProviderByBaseUrl, getConfig } from "./config";
+import type { AgentProvider } from "./config";
 import {
   gennadiyAuthEmail,
   isGennadiyProvider,
+  providerAuthKind,
+  type ProviderKeycloakAuth,
   readGennadiyAccessToken,
 } from "./gennadiyAuth";
 import {
-  GENNADIY_KEYCLOAK_DEFAULT,
   gennadiyDeviceLoginHint,
   pollKeycloakDeviceToken,
   startKeycloakDeviceFlow,
   writeGennadiyAuthStore,
+  type KeycloakDeviceConfig,
 } from "./keycloakDeviceAuth";
 import {
-  createGennadiyApiKeyResolver,
+  gennadiyKeycloakConfig,
+  keycloakConfigFor,
   refreshGennadiyAccessToken,
   setGennadiyRefreshHooks,
   startGennadiyKeepAlive,
 } from "./gennadiyTokenRefresh";
+import {
+  createProviderApiKeyResolver,
+  providerAuthRecovery,
+  providerAuthRecoveryForId,
+} from "./providerAuth";
+import { resetPluginAuthCache, runPluginAuthScript } from "./plugins/authRuntime";
 import { setOpenAIApiKeyResolver } from "./openaiClient";
+
+export interface PluginCommandLoginResult {
+  ok: boolean;
+  error?: string;
+  output?: string;
+  cancelled?: boolean;
+}
+
+/**
+ * Run a plugin provider's `auth.command.loginCommand` (generic helper for
+ * Settings «Войти» and the 401 prompt). Clears the token cache afterwards so
+ * the next request picks up the fresh session.
+ */
+export async function runPluginCommandLogin(
+  provider: AgentProvider,
+  options: { signal?: AbortSignal } = {}
+): Promise<PluginCommandLoginResult> {
+  const result = await runPluginAuthScript(
+    provider.id,
+    provider.auth || {},
+    { login: true, signal: options.signal }
+  );
+  resetPluginAuthCache();
+  return {
+    ok: result.ok,
+    error: result.error,
+    output: result.output,
+    cancelled: !result.ok && /cancel/i.test(String(result.error || "")),
+  };
+}
+
+/**
+ * Generic interactive sign-in for a provider row (Settings button / status
+ * click): plugin `command.loginCommand` or the Gennadiy Keycloak device flow.
+ * Returns false when the provider has no interactive login.
+ */
+export async function openProviderAuthLogin(
+  providerId: string
+): Promise<boolean> {
+  const provider = getConfig().providers.find((p) => p.id === providerId);
+  if (!provider) {
+    return false;
+  }
+  const kind = providerAuthKind(provider);
+  if (kind === "command" && provider.auth?.command?.loginCommand) {
+    const lang = resolveUiLanguage(getConfig().language);
+    const label = provider.name || provider.id;
+    const result = await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title:
+          lang === "ru"
+            ? `Провайдер «${label}»: вход…`
+            : `Provider “${label}”: signing in…`,
+        cancellable: true,
+      },
+      (_progress, cancel) => {
+        const abort = new AbortController();
+        cancel.onCancellationRequested(() => abort.abort());
+        return runPluginCommandLogin(provider, { signal: abort.signal });
+      }
+    );
+    if (result.ok) {
+      void vscode.window.showInformationMessage(
+        lang === "ru"
+          ? `Провайдер «${label}»: вход выполнен.`
+          : `Provider “${label}”: signed in.`
+      );
+    } else if (result.cancelled) {
+      void vscode.window.showInformationMessage(
+        lang === "ru"
+          ? `Провайдер «${label}»: вход отменён.`
+          : `Provider “${label}”: sign-in cancelled.`
+      );
+    } else {
+      void vscode.window.showWarningMessage(
+        lang === "ru"
+          ? `Провайдер «${label}»: вход не удался — ${
+              result.error || result.output || "нет вывода скрипта"
+            }`
+          : `Provider “${label}”: sign-in failed — ${
+              result.error || result.output || "the script printed nothing"
+            }`
+      );
+    }
+    return true;
+  }
+  if (kind === "keycloak-cli" || isGennadiyProvider(provider)) {
+    await openGennadiyAuthLogin({ keycloak: keycloakConfigFor(provider?.auth) });
+    return true;
+  }
+  return false;
+}
 
 export const GENNADIY_AUTH_LOGIN_COMMAND = "gennadiy auth login";
 
@@ -63,9 +166,10 @@ export function registerGennadiyRefreshHooks(): void {
       void promptGennadiySessionExpired();
     },
   });
-  setOpenAIApiKeyResolver(
-    createGennadiyApiKeyResolver(isGennadiyEndpointBaseUrl)
-  );
+  // Utility calls (titles, commit messages, …) know only the endpoint — the
+  // provider row supplies its auth declaration, so both `keycloak-cli` and
+  // plugin `command` providers get a live token.
+  setOpenAIApiKeyResolver(createProviderApiKeyResolver(findProviderByBaseUrl));
 }
 
 /**
@@ -94,33 +198,29 @@ async function promptGennadiySessionExpired(): Promise<void> {
     login
   );
   if (pick === login) {
+    // Session expiry is not tied to one row — the synced global endpoint.
     await openGennadiyAuthLogin();
   }
 }
 
 /**
- * True when the failing endpoint is the corporate Gennadiy gateway
- * (provider id/name/baseUrl).
+ * True when the failing provider gets a sign-in prompt instead of a bare
+ * API-key field: non-static auth (`keycloak-cli` / plugin `command` with a
+ * login script) or a legacy corporate gateway row («установите плагин /
+ * войдите»). Looked up **by id only** — never another provider's auth.
  */
-export function providerNeedsGennadiyLogin(providerId: string): boolean {
-  const config = getConfig();
-  const provider =
-    config.providers.find((p) => p.id === providerId) ||
-    config.providers.find((p) =>
-      isGennadiyProvider({
-        id: p.id,
-        name: p.name,
-        baseUrl: p.baseUrl,
-      })
-    );
-  return Boolean(
-    provider &&
-      isGennadiyProvider({
-        id: provider.id,
-        name: provider.name,
-        baseUrl: provider.baseUrl,
-      })
-  );
+export function providerNeedsAuthLogin(providerId: string): boolean {
+  return providerAuthRecoveryForId(getConfig().providers, providerId) !== "";
+}
+
+/**
+ * `keycloak-cli` only: the pre-turn warm-up refreshes the CLI-store token.
+ * Plugin `command` providers resolve their own key per request (the script
+ * decides when to rotate), so they are not warmed here.
+ */
+export function providerNeedsKeycloakRefresh(providerId: string): boolean {
+  const provider = getConfig().providers.find((p) => p.id === providerId);
+  return Boolean(provider && providerAuthKind(provider) === "keycloak-cli");
 }
 
 /**
@@ -145,6 +245,7 @@ export async function syncGennadiyTokenToSettings(): Promise<boolean> {
         id: String(row?.id || ""),
         name: String(row?.name || ""),
         baseUrl: String(row?.baseUrl || ""),
+        auth: row?.auth as ProviderKeycloakAuth | undefined,
       })
     ) {
       return row;
@@ -163,9 +264,12 @@ export async function syncGennadiyTokenToSettings(): Promise<boolean> {
 
 /**
  * Native Keycloak device flow: open the corporate SSO form in the browser
- * (same page as `gennadiy auth login`), poll tokens, persist them.
+ * (same page as `gennadiy auth login`), poll tokens, persist them. `keycloak`
+ * selects the SSO of the failing provider row (FR-AUT-05).
  */
-export async function openGennadiyAuthLoginNative(): Promise<boolean> {
+export async function openGennadiyAuthLoginNative(options?: {
+  keycloak?: KeycloakDeviceConfig;
+}): Promise<boolean> {
   const lang = resolveUiLanguage(getConfig().language);
   if (nativeLoginInFlight) {
     void vscode.window.showInformationMessage(
@@ -175,9 +279,20 @@ export async function openGennadiyAuthLoginNative(): Promise<boolean> {
     );
     return true;
   }
+  // Endpoint comes from the provider declaration (plugin manifest), not from
+  // build flags: Marketplace builds ship none.
+  const keycloak = options?.keycloak ?? gennadiyKeycloakConfig();
+  if (!keycloak.url) {
+    void vscode.window.showWarningMessage(
+      lang === "ru"
+        ? "Gennadiy: не задан endpoint Keycloak — установите плагин с провайдером (auth.keycloak) или войдите через gennadiy auth login."
+        : "Gennadiy: no Keycloak endpoint configured — install the provider plugin (auth.keycloak) or sign in with gennadiy auth login."
+    );
+    return false;
+  }
   nativeLoginInFlight = true;
   try {
-    const start = await startKeycloakDeviceFlow(GENNADIY_KEYCLOAK_DEFAULT);
+    const start = await startKeycloakDeviceFlow(keycloak);
     await vscode.env.openExternal(vscode.Uri.parse(start.verificationUriComplete));
     // Progress notification: shows the code while waiting, Cancel aborts the
     // poll, and it closes by itself once Keycloak confirms (no stale toast).
@@ -196,7 +311,7 @@ export async function openGennadiyAuthLoginNative(): Promise<boolean> {
         });
         const abort = new AbortController();
         cancel.onCancellationRequested(() => abort.abort());
-        return pollKeycloakDeviceToken(start, GENNADIY_KEYCLOAK_DEFAULT, {
+        return pollKeycloakDeviceToken(start, keycloak, {
           signal: abort.signal,
         });
       }
@@ -229,9 +344,12 @@ export async function openGennadiyAuthLoginNative(): Promise<boolean> {
 
 /**
  * Open Gennadiy login: native Keycloak form first, CLI terminal as fallback.
+ * `keycloak` selects the SSO of the failing provider row (FR-AUT-05).
  */
-export async function openGennadiyAuthLogin(): Promise<void> {
-  const ok = await openGennadiyAuthLoginNative();
+export async function openGennadiyAuthLogin(options?: {
+  keycloak?: KeycloakDeviceConfig;
+}): Promise<void> {
+  const ok = await openGennadiyAuthLoginNative(options);
   if (ok) {
     return;
   }
@@ -265,26 +383,45 @@ export async function openGennadiyAuthLogin(): Promise<void> {
 }
 
 /**
- * 401/Unauthorized for a Gennadiy provider: offer the corporate login form
- * (`gennadiy auth login`) instead of a bare API-key field. Returns true when
- * the login prompt was shown.
+ * 401/Unauthorized: each row gets the recovery its auth declares — the
+ * plugin's `loginCommand` (`command`), the corporate Keycloak form
+ * (`keycloak-cli`), or the «установите плагин / войдите» hint for a legacy
+ * corporate row (refresh arrives with the plugin — FR-AUT-01). Returns true
+ * when handled; `false` lets the caller open the API-key settings instead
+ * (FR-AUT-06, question #7 fixed: no prompt for another provider's auth).
  */
-export async function promptGennadiyAuthLogin(): Promise<boolean> {
+export async function promptGennadiyAuthLogin(
+  providerId = ""
+): Promise<boolean> {
+  const provider = getConfig().providers.find((p) => p.id === providerId);
+  const recovery = provider ? providerAuthRecovery(provider) : "";
+  if (recovery === "command-login" && provider) {
+    return promptPluginCommandLogin(provider);
+  }
+  if (recovery !== "install-plugin" && recovery !== "keycloak-login") {
+    return false;
+  }
   const lang = resolveUiLanguage(getConfig().language);
   const login =
     lang === "ru" ? "Войти (Keycloak)" : "Sign in (Keycloak)";
   const settings = lang === "ru" ? "Настройки" : "Open settings";
+  const label = provider?.name || provider?.id || "";
   const already =
     readGennadiyAccessToken() && gennadiyAuthEmail()
       ? gennadiyAuthEmail()
       : "";
-  const message = already
-    ? lang === "ru"
-      ? `Gennadiy: ключ отклонён (401). Текущий вход: ${already}. Войти заново?`
-      : `Gennadiy: the API key was rejected (401). Signed in as ${already}. Sign in again?`
-    : lang === "ru"
-      ? "Gennadiy: требуется авторизация (401). Войдите через Keycloak."
-      : "Gennadiy: authorization required (401). Sign in with Keycloak.";
+  const message =
+    recovery === "install-plugin"
+      ? lang === "ru"
+        ? `Провайдер «${label}»: ключ отклонён (401). Авто-refresh токена даёт плагин gennadiy-provider — установите его в Settings → Plugins — или войдите через Keycloak сейчас.`
+        : `Provider “${label}”: the key was rejected (401). Install the gennadiy-provider plugin (Settings → Plugins) for auto-refresh — or sign in via Keycloak now.`
+      : already
+        ? lang === "ru"
+          ? `Gennadiy: ключ отклонён (401). Текущий вход: ${already}. Войти заново?`
+          : `Gennadiy: the API key was rejected (401). Signed in as ${already}. Sign in again?`
+        : lang === "ru"
+          ? "Gennadiy: требуется авторизация (401). Войдите через Keycloak."
+          : "Gennadiy: authorization required (401). Sign in with Keycloak.";
 
   const pick = await vscode.window.showErrorMessage(
     message,
@@ -293,8 +430,63 @@ export async function promptGennadiyAuthLogin(): Promise<boolean> {
     settings
   );
   if (pick === login) {
-    await openGennadiyAuthLogin();
+    await openGennadiyAuthLogin({ keycloak: keycloakConfigFor(provider?.auth) });
     return true;
   }
+  return false;
+}
+
+/**
+ * `auth.kind: "command"`: the plugin ships the sign-in script (`loginCommand`).
+ * The host runs it as a child process and shows its output — no provider
+ * secrets or gateway details live in Harbor.
+ */
+async function promptPluginCommandLogin(
+  provider: AgentProvider
+): Promise<boolean> {
+  const lang = resolveUiLanguage(getConfig().language);
+  const login = lang === "ru" ? "Войти" : "Sign in";
+  const label = provider.name || provider.id;
+  const pick = await vscode.window.showErrorMessage(
+    lang === "ru"
+      ? `Провайдер «${label}»: ключ отклонён (401). Выполнить вход скриптом плагина?`
+      : `Provider “${label}”: the key was rejected (401). Run the plugin sign-in script?`,
+    { modal: true },
+    login
+  );
+  if (pick !== login) {
+    return false;
+  }
+  const result = await vscode.window.withProgress(
+    {
+      location: vscode.ProgressLocation.Notification,
+      title:
+        lang === "ru"
+          ? `Провайдер «${label}»: вход…`
+          : `Provider “${label}”: signing in…`,
+      cancellable: true,
+    },
+    (_progress, cancel) => {
+      const abort = new AbortController();
+      cancel.onCancellationRequested(() => abort.abort());
+      return runPluginCommandLogin(provider, { signal: abort.signal });
+    }
+  );
+  if (result.ok) {
+    void vscode.window.showInformationMessage(
+      lang === "ru"
+        ? `Провайдер «${label}»: вход выполнен. Повторите запрос.`
+        : `Provider “${label}”: signed in. Retry the request.`
+    );
+    return true;
+  }
+  if (result.cancelled) {
+    return false;
+  }
+  void vscode.window.showWarningMessage(
+    lang === "ru"
+      ? `Провайдер «${label}»: вход не удался — ${result.error || result.output || "нет вывода скрипта"}`
+      : `Provider “${label}”: sign-in failed — ${result.error || result.output || "the script printed nothing"}`
+  );
   return false;
 }

@@ -103,13 +103,25 @@ class HarborJcefSession(
     )
     loadHarborUi()
     onStatus("")
-    javax.swing.Timer(800) {
-      hostBridge.requestReady(surface = "panel")
-      focusBrowser()
-      HarborJcefFocus.install(browser)
-    }.also {
-      it.isRepeats = false
-      it.start()
+    // Cold-start handshake is lossy in OSR: a dropped executeJavaScript can
+    // take out the bridge injection or the initial state push (the panel then
+    // stays blank — every screen starts hidden until `init`). Retry idempotently
+    // until the panel acks `initApplied`; attempts are spaced wider than the
+    // 1500 ms ready-dedupe windows on both sides.
+    for (delayMs in listOf(800, 2500, 5000)) {
+      javax.swing.Timer(delayMs) {
+        if (!hostBridge.isInitAcked()) {
+          hostBridge.injectBridge()
+          hostBridge.requestReady(surface = "panel")
+        }
+        if (delayMs == 800) {
+          focusBrowser()
+          HarborJcefFocus.install(browser)
+        }
+      }.also {
+        it.isRepeats = false
+        it.start()
+      }
     }
   }
 

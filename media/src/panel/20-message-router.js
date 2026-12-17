@@ -8,7 +8,7 @@
   import { applyAgentStatusState, applyDraftPromptForChat, canRegenerate, contextMax, ensureRegenerateButton, mergeEditingAttachments, persistDraftPrompt, renderChatBranches, restoreDraftPrompt, scrollToBottom, setAgentStatus, setCanRegenerate, setContextUsage } from "./08-scroll-and-turns.js";
   import { applyRunDurationToTimeline, cleanSealedThinkingPlaceholders, clearStoppedRunArtifacts, completeRunningTodoPlans, dedupeTurnTimelines, ensureActiveToolGroup, finishRunWithError, markFailedToolGroups, sealToolGroups, timelineLooksLikeTransportFailure, upsertAgentStep, upsertReasoning } from "./09-timeline-tools.js";
   import { chatSearchOpen, chatSearchPendingRequestId, highlightMessageByIndex, openChatSearch, renderChatSearchResults, showScreen, showSettingsCategory } from "./10-navigation-search.js";
-  import { onProviderModelsListed, renderFigmaStatus, renderProviderConnStatus } from "./11-settings-providers-models.js";
+  import { onProviderAuthStatus, onProviderModelsListed, renderFigmaStatus, renderProviderConnStatus, showSettingsSaveResult } from "./11-settings-providers-models.js";
   import { renderMcpServersList, renderSkillsSettings } from "./12-settings-mcp-skills.js";
   import { renderPluginsSettings } from "./12b-settings-plugins.js";
   import { applyModes, fillSettings } from "./13-settings-persist-modes.js";
@@ -53,6 +53,11 @@
    */
   export function init20MessageRouter() {
 
+  /**
+   * Страховка от потерянного стартового state (JCEF OSR / webview reload):
+   * пока init/settings не применился, boot-хвост ниже повторяет `ready`.
+   */
+  let initStateApplied = false;
 
   window.addEventListener("message", (event) => {
     /** @type {import("@panel/types/protocol").PanelHostMessage} */
@@ -120,6 +125,8 @@
             typeof msg.runStartedAt === "number" ? msg.runStartedAt : 0,
         });
         renderMessageQueue();
+        initStateApplied = true;
+        host.postMessage({ type: "initApplied", surface: UI_SURFACE });
         break;
       case "attachUrisEmpty":
         handleAttachUrisEmpty(msg);
@@ -223,6 +230,11 @@
         if (UI_SURFACE === "settings" && settingsScreen && settingsScreen.hidden) {
           showScreen("settings");
         }
+        initStateApplied = true;
+        host.postMessage({ type: "initApplied", surface: UI_SURFACE });
+        break;
+      case "settingsSaveResult":
+        showSettingsSaveResult(msg);
         break;
       case "fullscreenState":
         // Fullscreen editor tab: give the reading column more room than the
@@ -243,6 +255,9 @@
         break;
       case "providerConnStatus":
         renderProviderConnStatus(msg.status || {});
+        break;
+      case "providerAuthStatus":
+        onProviderAuthStatus(msg);
         break;
       case "mcpServers":
         panelState.mcpServersCache = Array.isArray(msg.servers) ? msg.servers : [];
@@ -267,6 +282,9 @@
           stateFile: String(msg.stateFile || ""),
         };
         renderPluginsSettings();
+        // FR-HYG-01: a plugin install/uninstall changes which providers have
+        // auth status — ask the host for the fresh statuses.
+        host.postMessage({ type: "providerAuthStatusRequest" });
         break;
       case "slashCommandsList":
         userSlashCommands = Array.isArray(msg.commands) ? msg.commands : [];
@@ -981,10 +999,16 @@
   setContextUsage(0, contextMax);
   restoreDraftPrompt();
 
-  // если init потерялся — перезапросим модели
-  setTimeout(() => {
-    if (UI_SURFACE === "panel" && !models.length) {
-      host.postMessage({ type: "ready", surface: UI_SURFACE });
-    }
-  }, 400);  }
+  // Если стартовый init потерялся (JCEF OSR: executeJavaScript хоста может не
+  // доехать) — повторяем ready, пока состояние не применилось. Повторы разведены
+  // шире 1500 мс: ready внутри этого окна хост дедуплицирует (onReady), и более
+  // частый повтор не вернул бы state. `models.length` больше не критерий —
+  // init применяется и с пустым списком моделей.
+  [400, 2600, 5200].forEach((ms) => {
+    setTimeout(() => {
+      if (!initStateApplied) {
+        host.postMessage({ type: "ready", surface: UI_SURFACE });
+      }
+    }, ms);
+  });  }
 

@@ -34,6 +34,72 @@ export interface PluginProviderContribution {
   apiKeyEnv?: string;
   promptCache?: boolean;
   protocol?: "openai-compatible" | "anthropic";
+  /**
+   * Materialize this provider and its models into the host's saved settings
+   * when the plugin is installed/activated (see `plugins/provision.ts`).
+   */
+  provisionSettings?: boolean;
+  /** Non-static auth (see {@link PluginProviderAuth}); omit for a plain key. */
+  auth?: PluginProviderAuth;
+}
+
+/** Keycloak endpoints behind a CLI-store session (`gennadiy auth login`). */
+export interface PluginProviderKeycloak {
+  /** SSO base URL, e.g. `https://sso.example.com`. */
+  url: string;
+  /** Keycloak realm, e.g. `common`. */
+  realm: string;
+  /** Client the refresh_token grant runs as (usually the device-flow one). */
+  clientId: string;
+  /**
+   * Env var holding a confidential client's secret — like `apiKeyEnv`, the
+   * manifest only ever names the variable, never the value.
+   */
+  clientSecretEnv?: string;
+}
+
+/**
+ * How a plugin provider authenticates. Two kinds are supported:
+ *
+ * - `keycloak-cli` — a live Keycloak access token read from the `gennadiy` CLI
+ *   store (`~/.local/share/gennadiy/auth.json`) and refreshed by the host with
+ *   the offline refresh token. This is the piece that lets a Marketplace build
+ *   reach a corporate gateway: the build ships no hostnames at all, the plugin
+ *   manifest carries them.
+ * - `command` — the plugin ships its **own script** that produces the token
+ *   (any gateway, any SSO). The host only runs it (`authRuntime`) and uses the
+ *   JSON it prints; the refresh logic itself lives in the plugin.
+ */
+export type PluginProviderAuth =
+  | PluginProviderKeycloakAuth
+  | PluginProviderCommandAuth;
+
+export interface PluginProviderKeycloakAuth {
+  kind: "keycloak-cli";
+  keycloak: PluginProviderKeycloak;
+}
+
+/** Plugin-provided auth scripts (`auth.kind: "command"`). */
+export interface PluginProviderCommand {
+  /** Script run to obtain a token; relative to the plugin directory. */
+  exec: string;
+  /** Optional sign-in script (device flow / browser) run by «Войти». */
+  loginCommand?: string;
+  /** Optional read-only status script (`--status` → JSON signedIn/email/expiresAt). */
+  statusCommand?: string;
+  /** Optional localized sign-in button label (`auth.command.loginLabel`). */
+  loginLabel?: { ru?: string; en?: string };
+  /** Kill the token script after this long (default 20 s, max 5 min). */
+  timeoutMs?: number;
+  /** Budget for the sign-in script (default 3 min, max 10 min). */
+  loginTimeoutMs?: number;
+  /** Env vars passed through to the script besides the HARBOR_AUTH_* ones. */
+  env?: string[];
+}
+
+export interface PluginProviderCommandAuth {
+  kind: "command";
+  command: PluginProviderCommand;
 }
 
 /** Model contributed by a plugin (`contributes.models` row). */
@@ -223,6 +289,190 @@ export function normalizePluginMcpServer(
   return { config };
 }
 
+/**
+ * Normalize `providers[].auth` — the non-static key path (`keycloak-cli` or a
+ * plugin `command` that prints a token). Strict on purpose: an unknown `kind`
+ * is a manifest error rather than a silent fallback to a static key, which
+ * would leave the provider looking configured and failing with a bare 401 on
+ * every request.
+ */
+function normalizePluginProviderAuth(
+  raw: unknown,
+  providerId: string
+): { auth?: PluginProviderAuth; error?: string } {
+  const at = `providers.${providerId}.auth`;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { error: `${at}: must be an object` };
+  }
+  const row = raw as Record<string, unknown>;
+  const kind = asNonEmptyString(row.kind);
+  if (kind === "command") {
+    return normalizePluginProviderCommandAuth(row.command, at);
+  }
+  if (kind !== "keycloak-cli") {
+    return { error: `${at}: "kind" must be "keycloak-cli" or "command"` };
+  }
+  const kcRaw = row.keycloak;
+  if (!kcRaw || typeof kcRaw !== "object" || Array.isArray(kcRaw)) {
+    return { error: `${at}: "keycloak" must be an object` };
+  }
+  const kc = kcRaw as Record<string, unknown>;
+  const url = asNonEmptyString(kc.url).replace(/\/+$/, "");
+  if (!/^https?:\/\//i.test(url)) {
+    return { error: `${at}.keycloak: "url" must be an http(s) URL` };
+  }
+  const realm = asNonEmptyString(kc.realm);
+  if (!realm) {
+    return { error: `${at}.keycloak: "realm" is required` };
+  }
+  const clientId = asNonEmptyString(kc.clientId);
+  if (!clientId) {
+    return { error: `${at}.keycloak: "clientId" is required` };
+  }
+  const keycloak: PluginProviderKeycloak = { url, realm, clientId };
+  const clientSecretEnv = asNonEmptyString(kc.clientSecretEnv);
+  if (clientSecretEnv) {
+    if (!ENV_NAME_RE.test(clientSecretEnv)) {
+      return {
+        error: `${at}.keycloak: "clientSecretEnv" "${clientSecretEnv}" is not a valid environment variable name`,
+      };
+    }
+    keycloak.clientSecretEnv = clientSecretEnv;
+  }
+  return { auth: { kind: "keycloak-cli", keycloak } };
+}
+
+/** Relative script path of a plugin auth command — no absolute, no escape. */
+function isPluginScriptPath(value: string): boolean {
+  if (!value || value.length > 512) {
+    return false;
+  }
+  if (path.isAbsolute(value) || /^[A-Za-z]:[\\/]/.test(value)) {
+    return false;
+  }
+  const parts = value.split(/[\\/]+/).filter(Boolean);
+  return parts.length > 0 && !parts.includes("..");
+}
+
+/**
+ * Normalize `auth.kind: "command"` — the plugin ships the token producer.
+ * Paths stay relative here: the loader resolves them inside the plugin
+ * directory (and reports an error when a script is missing or escapes it).
+ */
+function normalizePluginProviderCommandAuth(
+  raw: unknown,
+  at: string
+): { auth?: PluginProviderAuth; error?: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { error: `${at}: "command" must be an object` };
+  }
+  const row = raw as Record<string, unknown>;
+  const exec = asNonEmptyString(row.exec);
+  if (!exec) {
+    return { error: `${at}.command: "exec" is required` };
+  }
+  if (!isPluginScriptPath(exec)) {
+    return {
+      error: `${at}.command: "exec" must be a path inside the plugin directory`,
+    };
+  }
+  const command: PluginProviderCommand = { exec };
+  const loginCommand = asNonEmptyString(row.loginCommand);
+  if (loginCommand) {
+    if (!isPluginScriptPath(loginCommand)) {
+      return {
+        error: `${at}.command: "loginCommand" must be a path inside the plugin directory`,
+      };
+    }
+    command.loginCommand = loginCommand;
+  }
+  const statusCommand = asNonEmptyString(row.statusCommand);
+  if (statusCommand) {
+    if (!isPluginScriptPath(statusCommand)) {
+      return {
+        error: `${at}.command: "statusCommand" must be a path inside the plugin directory`,
+      };
+    }
+    command.statusCommand = statusCommand;
+  }
+  if (row.loginLabel !== undefined) {
+    if (
+      !row.loginLabel ||
+      typeof row.loginLabel !== "object" ||
+      Array.isArray(row.loginLabel)
+    ) {
+      return { error: `${at}.command: "loginLabel" must be an object` };
+    }
+    const rawLabel = row.loginLabel as Record<string, unknown>;
+    const label: { ru?: string; en?: string } = {};
+    for (const lang of ["ru", "en"] as const) {
+      const value = asNonEmptyString(rawLabel[lang]);
+      if (rawLabel[lang] !== undefined && !value) {
+        return {
+          error: `${at}.command.loginLabel.${lang} must be a non-empty string`,
+        };
+      }
+      if (value) {
+        if (value.length > 64) {
+          return {
+            error: `${at}.command.loginLabel.${lang} must be at most 64 chars`,
+          };
+        }
+        label[lang] = value;
+      }
+    }
+    if (label.ru || label.en) {
+      command.loginLabel = label;
+    }
+  }
+  const timeoutMs = Number(row.timeoutMs);
+  if (row.timeoutMs !== undefined) {
+    if (!Number.isFinite(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 300_000) {
+      return {
+        error: `${at}.command: "timeoutMs" must be 1000..300000`,
+      };
+    }
+    command.timeoutMs = Math.floor(timeoutMs);
+  }
+  const loginTimeoutMs = Number(row.loginTimeoutMs);
+  if (row.loginTimeoutMs !== undefined) {
+    if (
+      !Number.isFinite(loginTimeoutMs) ||
+      loginTimeoutMs < 1_000 ||
+      loginTimeoutMs > 600_000
+    ) {
+      return {
+        error: `${at}.command: "loginTimeoutMs" must be 1000..600000`,
+      };
+    }
+    command.loginTimeoutMs = Math.floor(loginTimeoutMs);
+  }
+  if (row.env !== undefined) {
+    if (!Array.isArray(row.env)) {
+      return { error: `${at}.command: "env" must be an array of env names` };
+    }
+    const env: string[] = [];
+    for (const entry of row.env) {
+      const name = asNonEmptyString(entry);
+      if (!ENV_NAME_RE.test(name)) {
+        return {
+          error: `${at}.command: "env" name "${name}" is not a valid environment variable name`,
+        };
+      }
+      if (!env.includes(name)) {
+        env.push(name);
+      }
+    }
+    if (env.length > 20) {
+      return { error: `${at}.command: "env" accepts at most 20 names` };
+    }
+    if (env.length) {
+      command.env = env;
+    }
+  }
+  return { auth: { kind: "command", command } };
+}
+
 /** Normalize one declared provider row of `contributes.providers`. */
 export function normalizePluginProvider(
   raw: unknown
@@ -274,7 +524,172 @@ export function normalizePluginProvider(
   ) {
     provider.protocol = row.protocol;
   }
+  if (row.provisionSettings === true) {
+    provider.provisionSettings = true;
+  }
+  if (row.auth !== undefined) {
+    const { auth, error } = normalizePluginProviderAuth(row.auth, id);
+    if (error) {
+      return { error };
+    }
+    if (auth) {
+      provider.auth = auth;
+    }
+  }
   return { provider };
+}
+
+/**
+ * Gateway address of a base URL (`scheme://host[:port]/path`, no trailing
+ * slash). Two rows on the same gateway — even with a different id or a
+ * pasted token — share this key.
+ */
+export function providerBaseUrlKey(raw: string): string {
+  try {
+    const url = new URL(String(raw || "").trim());
+    const origin = url.origin && url.origin !== "null" ? url.origin : "";
+    if (!origin) {
+      return "";
+    }
+    return `${origin}${url.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return "";
+  }
+}
+
+/** Same gateway address, tolerating one path being a prefix of the other. */
+function sameGateway(a: string, b: string): boolean {
+  if (!a || !b) {
+    return false;
+  }
+  if (a === b) {
+    return true;
+  }
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return long.startsWith(`${short}/`);
+}
+
+/**
+ * Auth a plugin declared for the same gateway as `baseUrl` (any kind:
+ * `keycloak-cli` or `command`).
+ *
+ * A provider row that was added by hand before the plugin existed (own id,
+ * pasted access token) points at the same gateway — without the plugin's
+ * `auth` block nothing refreshes that key and the row dies with a 401 after
+ * the access token expires (~30 min). See docs/plugins.md → `providers[].auth`.
+ */
+export function pluginAuthForBaseUrl(
+  pluginRows: readonly PluginProviderContribution[],
+  baseUrl: string
+): PluginProviderAuth | undefined {
+  const key = providerBaseUrlKey(baseUrl);
+  if (!key) {
+    return undefined;
+  }
+  for (const row of pluginRows) {
+    if (!row.auth) {
+      continue;
+    }
+    if (sameGateway(providerBaseUrlKey(row.baseUrl), key)) {
+      return row.auth;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Auth a plugin declared for the same **provider identity** as the row: same
+ * `id` as a plugin provider that declares auth. Covers the alias-hostname
+ * case the old hostname probe (`/gennadiy/i` over id/name/baseUrl) used to
+ * match — a hand-made row keeping the plugin's provider id points at the same
+ * provider even when its `baseUrl` is spelled differently (host alias, another
+ * path). The row's own `auth`, when declared, still wins (checked by the
+ * caller).
+ */
+export function pluginAuthForProviderId(
+  pluginRows: readonly PluginProviderContribution[],
+  providerId: string
+): PluginProviderAuth | undefined {
+  const id = String(providerId || "").trim();
+  if (!id) {
+    return undefined;
+  }
+  for (const row of pluginRows) {
+    if (row.auth && row.id === id) {
+      return row.auth;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Hint match — the old `isGennadiyProvider` criteria anchored to the plugin's
+ * own provider id: a row whose id / name / baseUrl contains the provider id as
+ * a word («id/name/baseUrl со словом gennadiy», US-2) points at that provider.
+ * This covers alias hosts and hand-made rows whose gateway URL is spelled
+ * differently. Accepted risk (spec §7, FR-AUT-01): a foreign row that merely
+ * mentions the provider id inherits the plugin auth — the same boundary the
+ * old hostname probe had; the case table in design.md pins it down. Ids
+ * shorter than 4 characters are never used as hints.
+ */
+export function pluginAuthForHint<
+  T extends { id?: string; name?: string; baseUrl?: string }
+>(
+  pluginRows: readonly PluginProviderContribution[],
+  row: T
+): PluginProviderAuth | undefined {
+  const haystack = [row.id, row.name, row.baseUrl]
+    .filter((part) => String(part || "").trim())
+    .join("\n");
+  for (const pluginRow of pluginRows) {
+    if (!pluginRow.auth) {
+      continue;
+    }
+    const hint = hintWordRegExp(pluginRow.id);
+    if (hint && hint.test(haystack)) {
+      return pluginRow.auth;
+    }
+  }
+  return undefined;
+}
+
+function hintWordRegExp(id: string): RegExp | undefined {
+  const word = String(id || "").trim();
+  if (word.length < 4) {
+    return undefined;
+  }
+  return new RegExp(
+    `(?<![A-Za-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9])`,
+    "i"
+  );
+}
+
+/**
+ * Give provider rows on a plugin-declared gateway the plugin's `auth` block
+ * (the live token + refresh path). A row that declares its own auth is left
+ * untouched; a user row keeps its id / baseUrl / apiKey and only inherits the
+ * non-static auth, so "user row wins" still holds for everything else.
+ *
+ * Match order: provider identity (same id) → gateway URL (prefix/nested) →
+ * hint word in id/name/baseUrl (FR-AUT-01, alias rows).
+ */
+export function inheritPluginAuth<
+  T extends { id: string; name?: string; baseUrl?: string; auth?: { kind?: string } }
+>(
+  rows: readonly T[],
+  pluginRows: readonly PluginProviderContribution[]
+): T[] {
+  return rows.map((row) => {
+    if (row.auth) {
+      return row;
+    }
+    const auth =
+      pluginAuthForProviderId(pluginRows, row.id) ??
+      pluginAuthForBaseUrl(pluginRows, String(row.baseUrl || "")) ??
+      pluginAuthForHint(pluginRows, row);
+    // `PluginProviderAuth` fits the row's structural `auth` field.
+    return auth ? ({ ...row, auth } as T) : row;
+  });
 }
 
 /** Normalize one declared model row of `contributes.models`. */

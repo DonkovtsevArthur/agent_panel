@@ -105,6 +105,9 @@ object HarborThemeCss {
       html, body {
         background: ${css(editorBg)} !important;
         color: ${css(editorFg)} !important;
+        /* Grayscale AA: subpixel (LCD) glyphs in the OSR buffer read blurry
+           once AWT composites it. Antialiased renders crisper in JCEF. */
+        -webkit-font-smoothing: antialiased;
       }
     """.trimIndent()
   }

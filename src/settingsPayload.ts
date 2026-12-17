@@ -98,6 +98,7 @@ export function buildHarborSettingsPayloadCore(
         : {}),
       // Read-only marker: the host strips plugin rows on saveSettings.
       ...(p.pluginId ? { pluginId: p.pluginId } : {}),
+      ...(p.auth ? { auth: p.auth } : {}),
     })),
     models: config.models.map((m) =>
       modelRow(

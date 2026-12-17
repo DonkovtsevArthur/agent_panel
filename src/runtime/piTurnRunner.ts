@@ -61,21 +61,20 @@ import {
   instructionFingerprint,
   workspaceIsTrusted,
 } from "../piInstructions";
+import { resolveProviderApiKey } from "../providerAuth";
+import { resolveModelRequestMaxTokens } from "../modelCapabilities";
 import {
-  isGennadiyProvider,
-  readGennadiyAccessTokenAllowExpired,
-  readGennadiyRefreshToken,
-  resolveGennadiyApiKey,
-  writeGennadiyKeycloakEntry,
-} from "../gennadiyAuth";
-import { refreshKeycloakToken } from "../keycloakDeviceAuth";
-import { GENNADIY_KEYCLOAK_REALM, GENNADIY_KEYCLOAK_URL } from "../buildFlags.generated";
-import { refreshGennadiyAccessToken } from "../gennadiyTokenRefresh";
+  MAX_TOOL_CONTINUE_ATTEMPTS,
+  detectUnfinishedAssistantTurn,
+  toolContinueNudgePrompt,
+  type UnfinishedTurnKind,
+} from "../toolContinue";
 import { previewText, toolStepId } from "../agentSteps";
 import type { AgentStepEvent } from "../agentSteps";
 import type { AgentTurnOptions } from "./agentRuntime";
 import type { ChatMessage } from "../openaiTypes";
 import { startProviderProxy, type ProviderProxy } from "./piGatewayProxy";
+import { piNodeVersionProblem } from "./piNodeCompat";
 import { toPiThinkingLevel } from "../reasoningEffort";
 import { PiSessionRetention } from "./piSessionRetention";
 import {
@@ -198,6 +197,16 @@ function piChunkCandidates(): string[] {
 }
 
 /**
+ * What the user can actually do when Pi is missing or broken. The old
+ * developer-only hint ("npm run compile") was meaningless for a packaged
+ * plugin; `npm run compile` stays as the dev path. The "npm run compile"
+ * substring is the marker `runAgentTurn` uses to avoid doubling the hint.
+ */
+export const PI_REPAIR_HINT =
+  "Обновите Node.js (нужен ≥ 22.19), переустановите плагин и перезагрузите окно. " +
+  "Для сборки из исходников выполните `npm run compile` (шаг bundle-pi).";
+
+/**
  * Thrown only when Pi cannot be loaded at all (chunk missing / import failed).
  * The runtime seam rethrows it as `PiUnavailableError` with a rebuild hint —
  * `runAgentTurn` in `src/agentLoop.ts`.
@@ -216,12 +225,20 @@ export function piRuntimeStatus(): {
   reason?: string;
 } {
   const entry = piChunkCandidates().find((candidate) => fs.existsSync(candidate));
-  if (entry) {
+  const nodeProblem = piNodeVersionProblem();
+  if (entry && !nodeProblem) {
     return { available: true, entry };
+  }
+  if (!entry) {
+    return {
+      available: false,
+      reason: `Pi chunk not found (looked in ${piChunkCandidates().join(", ")})`,
+    };
   }
   return {
     available: false,
-    reason: `Pi chunk not found (looked in ${piChunkCandidates().join(", ")})`,
+    entry,
+    reason: `Node.js не подходит для Pi-ядра: ${nodeProblem}`,
   };
 }
 
@@ -229,19 +246,25 @@ async function loadPi(): Promise<any> {
   if (!piModule) {
     const status = piRuntimeStatus();
     if (!status.available || !status.entry) {
+      const what = status.entry ? "Pi runtime не запускается" : "Pi runtime не собран";
       throw new PiRuntimeUnavailableError(
-        "Pi runtime не собран: " +
-          (status.reason || "out/pi/pi.mjs отсутствует") +
-          ". Выполните `npm run compile` (шаг bundle-pi) и перезагрузите окно."
+        `${what}: ${status.reason || "out/pi/pi.mjs отсутствует"}. ${PI_REPAIR_HINT}`
       );
     }
     try {
       piModule = await importEsm(pathToFileURL(status.entry).href);
     } catch (error) {
+      // Full error (incl. stack) goes to the host log — sidecar stderr lands in
+      // the IDE log (JetBrains `[harbor-sidecar]` / VS Code output), and the
+      // user-visible message stays short but carries the Node version.
+      console.error(
+        `[harbor] Pi chunk import failed (Node ${process.versions.node}, ${status.entry}):`,
+        error
+      );
       throw new PiRuntimeUnavailableError(
-        `Pi runtime не загрузился (${status.entry}): ${
+        `Pi runtime не загрузился (${status.entry}) [Node ${process.versions.node}]: ${
           error instanceof Error ? error.message : String(error)
-        }`
+        }. ${PI_REPAIR_HINT}`
       );
     }
   }
@@ -249,54 +272,13 @@ async function loadPi(): Promise<any> {
 }
 
 
-/** `azp` of an already-issued token — the client the refresh token belongs to. */
-function tokenClientId(token: string): string {
-  try {
-    const payload = String(token || "").split(".")[1];
-    if (!payload) return "";
-    const json = JSON.parse(Buffer.from(payload.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"));
-    return String(json.azp || json.client_id || "");
-  } catch {
-    return "";
-  }
-}
-
 /**
- * Fallback refresh for sessions created by the `gennadiy` CLI (`gennadiy-sf`):
- * Harbor's own refresh uses its device-flow client (`gennadiy-df`) and Keycloak
- * rejects a refresh token issued to another client. Retry with the token's azp.
+ * Fresh key for one request. Non-static auth (`keycloak-cli` / plugin
+ * `command`) is resolved per request in `providerAuth`, so a long chat never
+ * keeps the key it started with; `force` (after a 401) asks for a rotation.
  */
-async function refreshWithStoredClient(): Promise<string> {
-  const refresh = readGennadiyRefreshToken();
-  const clientId = tokenClientId(readGennadiyAccessTokenAllowExpired());
-  if (!refresh || !clientId) return "";
-  try {
-    const tokens = await refreshKeycloakToken(refresh, {
-      url: GENNADIY_KEYCLOAK_URL,
-      realm: GENNADIY_KEYCLOAK_REALM,
-      clientId,
-    });
-    writeGennadiyKeycloakEntry({
-      access: tokens.access,
-      refresh: tokens.refresh,
-      expires: tokens.expires,
-    });
-    return tokens.access;
-  } catch {
-    return "";
-  }
-}
 function keyResolver(provider: AgentProvider): (force: boolean) => Promise<string> {
-  return async (force: boolean): Promise<string> => {
-    if (isGennadiyProvider(provider)) {
-      const live = force ? "" : resolveGennadiyApiKey(provider.apiKey);
-      if (live) return live;
-      const refreshed = await refreshGennadiyAccessToken({ force: true });
-      if (refreshed) return refreshed;
-      return refreshWithStoredClient();
-    }
-    return String(provider.apiKey || "");
-  };
+  return (force: boolean) => resolveProviderApiKey(provider, force);
 }
 
 /**
@@ -359,12 +341,17 @@ export function modelsForProvider(
       const levels = resolveModelReasoningEffortLevels(model.id) || [];
       const modelMax =
         model.maxOutputTokens && model.maxOutputTokens > 0 ? model.maxOutputTokens : 8192;
+      const output =
+        outputCap && outputCap > 0 ? Math.min(modelMax, outputCap) : modelMax;
       return {
         id: resolveApiModelId(model.id),
         name: model.label || model.id,
         contextWindow: model.contextWindow && model.contextWindow > 0 ? model.contextWindow : fallbackContext,
-        maxTokens:
-          outputCap && outputCap > 0 ? Math.min(modelMax, outputCap) : modelMax,
+        // Family floors (Kimi 16k, Claude 3.5+ 16k, GLM 4.5+ 16k —
+        // `minimumOutputTokens` in modelCapabilities) win over the cap: a
+        // thinking model under a smaller budget spends it on reasoning and
+        // truncates its own answer (`length`) before any tool call lands.
+        maxTokens: resolveModelRequestMaxTokens(model.id, output) ?? output,
         // Pi drops every reasoning parameter unless the model declares it, and
         // `off` must reach the wire as `reasoning_effort: "none"` — the same
         // thing `reasoningOffRequestOptions` produces.
@@ -461,6 +448,15 @@ export function piContextFingerprint(cfg: {
  * window, so feeding the ring `input + output` made the counter shrink as soon
  * as the prompt prefix was cached — while the agent kept working.
  */
+/**
+ * FR-AUT-09: the truncated-resume flag of a round reflects only its LAST
+ * message — an intermediate `length` cut that the round later completed must
+ * not inject the «continue from the cut» nudge into a finished answer.
+ */
+export function nextTruncatedRound(stopReason: string | undefined): boolean {
+  return stopReason === "length";
+}
+
 export function piUsageToContextUsage(usage: {
   input?: number;
   output?: number;
@@ -2052,6 +2048,11 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
   let finalText = "";
   let finalReasoning = "";
   let errorText = "";
+  // Tool-continue bookkeeping: a round that closes with zero tool calls or a
+  // `length` truncation gets nudged — see the loop right after the send.
+  let roundToolCalls = 0;
+  let truncatedRound = false;
+  const roundTexts: string[] = [];
   let ttftMs = 0;
   const toolStartedAt = new Map<string, number>();
   // tool_execution_end carries no args: keep them from the start event.
@@ -2134,6 +2135,11 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
         if (event.message.stopReason === "error") {
           errorText = event.message.errorMessage || "Модель вернула ошибку";
         }
+        // `length` = the output budget cut the reply mid-flight (reasoning
+        // shares max_tokens with the answer). It is not a final answer — the
+        // continue loop below resumes it instead of closing the turn. Only the
+        // last message of the round counts (FR-AUT-09).
+        truncatedRound = nextTruncatedRound(event.message.stopReason);
         const usage = event.message.usage;
         if (usage) {
           const info = piUsageToContextUsage(usage);
@@ -2164,6 +2170,7 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
       case "tool_execution_start": {
         const rawName = String(event.toolName || "tool");
         const name = PI_TO_CARD_NAME[rawName] || rawName;
+        roundToolCalls += 1;
         toolStartedAt.set(event.toolCallId, Date.now());
         callbacks.onPhase?.(phaseForTool(rawName));
         const rawArgs = (event.args ?? {}) as Record<string, unknown>;
@@ -2294,6 +2301,79 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
         )
       )
     );
+    // Flash-tier models often close a turn with text only («проверю…:» /
+    // "I'll start by reading…") and zero tool calls, and a `length` stop cuts
+    // the answer mid-sentence — Pi's loop treats both as the final answer and
+    // ends. Nudge the same live session so the task actually runs instead of
+    // closing on a dangling preamble (the previous runtime core did the
+    // same; the detection lives on in src/toolContinue.ts).
+    const uiLang = resolveUiLanguage(getConfig().language);
+    for (
+      let attempt = 1;
+      attempt <= MAX_TOOL_CONTINUE_ATTEMPTS;
+      attempt += 1
+    ) {
+      if (options.signal?.aborted || errorText || trivial.noTools) {
+        break;
+      }
+      const candidate = String(finalText || lastAssistantText || "").trim();
+      // A truncated reply always resumes from the cut; a text-only round
+      // continues only when its text is empty or promises tools — a round
+      // that already called tools stops on its own text.
+      const unfinished: UnfinishedTurnKind | null = truncatedRound
+        ? "truncated"
+        : roundToolCalls === 0
+          ? detectUnfinishedAssistantTurn(candidate)
+          : null;
+      if (!unfinished) {
+        break;
+      }
+      // The dangling preamble is intermediate, not the finale — keep it as a
+      // text block so the continued stream can own the bubble.
+      if (candidate) {
+        roundTexts.push(candidate);
+      }
+      callbacks.onStep?.({
+        stepId: `tool-continue-${attempt}`,
+        kind: "retry",
+        text:
+          uiLang === "ru"
+            ? `Продолжаю ход: ${
+                unfinished === "truncated"
+                  ? "ответ обрезан по лимиту вывода"
+                  : unfinished === "empty"
+                    ? "ответ получился пустым"
+                    : "обещал инструменты, но не вызвал ни одного"
+              }, попытка ${attempt}/${MAX_TOOL_CONTINUE_ATTEMPTS}`
+            : `Continuing turn: ${
+                unfinished === "truncated"
+                  ? "reply cut off by the output limit"
+                  : unfinished === "empty"
+                    ? "empty reply"
+                    : "announced tools but made no tool calls"
+              }, attempt ${attempt}/${MAX_TOOL_CONTINUE_ATTEMPTS}`,
+        attempt,
+        maxAttempts: MAX_TOOL_CONTINUE_ATTEMPTS,
+      } as AgentStepEvent);
+      // Reset the trackers so the nudge round streams and detects cleanly.
+      finalText = "";
+      lastAssistantText = "";
+      truncatedRound = false;
+      roundToolCalls = 0;
+      await withTurnEditedPaths(turnEditedPaths, () =>
+        withTodoStepEmitter(
+          (step) => callbacks.onStep?.(step),
+          () =>
+            withContextBreakdownSink(
+              (request) => {
+                pendingBreakdownRequest = request;
+              },
+              () => live.session.prompt(toolContinueNudgePrompt(unfinished, uiLang))
+            )
+        )
+      );
+    }
+    roundTexts.push(String(finalText || lastAssistantText || "").trim());
   } finally {
     // The snapshot finished during the turn in the normal case; this catch-up
     // await only matters for fast read-only turns (and never rejects).
@@ -2321,7 +2401,9 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
     throw new Error(errorText);
   }
 
-  const assistantText = finalText || lastAssistantText;
+  // Every continued round becomes a text block of the final answer, so the
+  // bubble and the history keep the preamble plus what the nudge produced.
+  const assistantText = roundTexts.filter(Boolean).join("\n\n");
   callbacks.onAssistant(assistantText, finalReasoning ? { reasoning: finalReasoning } : undefined);
 
   const nextHistory: ChatMessage[] = [

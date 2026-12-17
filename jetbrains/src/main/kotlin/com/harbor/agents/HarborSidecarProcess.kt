@@ -53,13 +53,13 @@ class HarborSidecarProcess(private val project: Project) : Disposable {
       return
     }
     var node = resolveNodeBinary()
-    // If no working node found, try auto-downloading a portable one
+    // No usable node (or too old for the Pi chunk) — auto-download a portable one.
     if (!isNodeWorking(node)) {
       node = NodeProvisioner.ensureNode(project) ?: run {
         notify(
-          "Harbor: Node.js not found. Install it from <a href='https://nodejs.org'>nodejs.org</a> " +
-            "(LTS recommended) and restart the IDE. You can also set the HARBOR_NODE env variable " +
-            "to the full path of your node binary."
+          "Harbor: Node.js >= 22.19 not found (required by the Pi runtime). Install it from " +
+            "<a href='https://nodejs.org'>nodejs.org</a> (LTS recommended) and restart the IDE. " +
+            "You can also set the HARBOR_NODE env variable to the full path of your node binary."
         )
         started.set(false); return
       }
@@ -263,21 +263,35 @@ class HarborSidecarProcess(private val project: Project) : Disposable {
     }
 
     for (c in candidates) {
-      try {
-        val p = ProcessBuilder(c, "-v").start()
-        if (p.waitFor(3, TimeUnit.SECONDS) && p.exitValue() == 0) {
-          return c
-        }
-      } catch (_: Exception) {
-      }
+      if (isNodeWorking(c)) return c
     }
     return "node"
   }
 
+  /**
+   * A Node binary the bundled Pi runtime can import its chunk under: the chunk
+   * (out/pi/pi.mjs) bundles undici 8, which binds `zlib.createZstdDecompress`
+   * (exists since Node 22.15) at module init and dies with a bare TypeError on
+   * older Node. Keep in sync with src/runtime/piNodeCompat.ts (PI_MIN_NODE).
+   */
+  private val MIN_NODE = "22.19"
+
   private fun isNodeWorking(node: String): Boolean {
     return try {
       val p = ProcessBuilder(node, "-v").start()
-      p.waitFor(3, TimeUnit.SECONDS) && p.exitValue() == 0
+      if (!p.waitFor(3, TimeUnit.SECONDS) || p.exitValue() != 0) return false
+      val version = p.inputStream.bufferedReader().readLine()?.trim().orEmpty()
+      val match = Regex("""^v?(\d+)\.(\d+)""").find(version)
+      if (match == null) {
+        log.warn("Harbor: cannot parse node version '$version' ($node)")
+        return false
+      }
+      val (major, minor) = match.destructured
+      val (minMajor, minMinor) = MIN_NODE.split(".")
+      val ok = major.toInt() > minMajor.toInt() ||
+        (major.toInt() == minMajor.toInt() && minor.toInt() >= minMinor.toInt())
+      if (!ok) log.warn("Harbor: node $node is v$version, need >= $MIN_NODE — skipping")
+      ok
     } catch (_: Exception) {
       false
     }

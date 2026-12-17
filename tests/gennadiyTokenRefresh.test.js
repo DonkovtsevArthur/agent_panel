@@ -68,9 +68,13 @@ test("refreshGennadiyAccessToken refreshes near expiry once for concurrent calle
     assert.match(String(init.body), /refresh_token=r1/);
     return tokenResponse("new");
   };
+  const options = {
+    fetchFn,
+    keycloak: { url: "https://sso.test", realm: "common", clientId: "gennadiy-df" },
+  };
   const [a, b] = await Promise.all([
-    refreshGennadiyAccessToken({ fetchFn }),
-    refreshGennadiyAccessToken({ fetchFn }),
+    refreshGennadiyAccessToken(options),
+    refreshGennadiyAccessToken(options),
   ]);
   assert.equal(a, "new");
   assert.equal(b, "new");
@@ -85,6 +89,7 @@ test("refreshGennadiyAccessToken reports invalid_grant as rejected", async () =>
   const rejected = [];
   setGennadiyRefreshHooks({ onRejected: (err) => rejected.push(err) });
   const token = await refreshGennadiyAccessToken({
+    keycloak: { url: "https://sso.test", realm: "common", clientId: "gennadiy-df" },
     fetchFn: async () =>
       new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 }),
   });
@@ -100,6 +105,7 @@ test("refreshGennadiyAccessToken times out a hung token endpoint", async () => {
   const started = Date.now();
   const token = await refreshGennadiyAccessToken({
     timeoutMs: 50,
+    keycloak: { url: "https://sso.test", realm: "common", clientId: "gennadiy-df" },
     fetchFn: (_url, init) =>
       new Promise((_resolve, reject) => {
         init.signal.addEventListener("abort", () => reject(init.signal.reason));
@@ -211,11 +217,131 @@ test("startGennadiyKeepAlive skips when there is no refresh token", async () => 
 test("piTurnRunner: Gennadiy key is resolved per context with a refresh fallback", () => {
   const root = path.join(__dirname, "..");
   const src = fs.readFileSync(path.join(root, "src/runtime/piTurnRunner.ts"), "utf8");
-  // The Pi context resolves the live Gennadiy key when it is built and
-  // refreshes an expired CLI session instead of baking a start-time token
-  // into a long-lived session (the old providerConfig.fetch wrapper left
-  // with the previous runtime).
-  assert.match(src, /isGennadiyProvider\(provider\)/);
-  assert.match(src, /resolveGennadiyApiKey\(provider\.apiKey\)/);
-  assert.match(src, /refreshGennadiyAccessToken\(\{ force: true \}\)/);
+  // The Pi context resolves the key per request through the shared
+  // `providerAuth` seam (keycloak-cli or a plugin `command` script) instead of
+  // baking a start-time token into a long-lived session.
+  assert.match(src, /resolveProviderApiKey\(provider, force\)/);
+  assert.match(src, /keyResolver\(provider\)/);
+});
+
+function fakeJwt(claims) {
+  const part = (value) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${part({ alg: "none" })}.${part(claims)}.`;
+}
+
+test("refresh retries as the token's own client when Keycloak rejects the declared one", async () => {
+  // `gennadiy auth login` (CLI client) filled the store; the plugin declares
+  // the device-flow client, so the first refresh_token grant is rejected.
+  useTempStore({
+    access: fakeJwt({ azp: "gennadiy-sf" }),
+    refresh: "r1",
+    expires: Date.now() - 1000,
+  });
+  const bodies = [];
+  const token = await refreshGennadiyAccessToken({
+    keycloak: {
+      url: "https://sso.example.com",
+      realm: "common",
+      clientId: "gennadiy-df",
+    },
+    fetchFn: async (_url, init) => {
+      const body = String(init.body);
+      bodies.push(body);
+      if (body.includes("client_id=gennadiy-df")) {
+        return new Response(JSON.stringify({ error: "invalid_grant" }), {
+          status: 400,
+        });
+      }
+      return tokenResponse("fresh");
+    },
+  });
+  assert.equal(token, "fresh");
+  assert.equal(bodies.length, 2);
+  assert.match(bodies[1], /client_id=gennadiy-sf/);
+});
+
+test("no client retry when the rejected token was minted for the same client", async () => {
+  useTempStore({
+    access: fakeJwt({ azp: "gennadiy-df" }),
+    refresh: "r1",
+    expires: Date.now() - 1000,
+  });
+  let calls = 0;
+  const rejected = [];
+  setGennadiyRefreshHooks({ onRejected: (err) => rejected.push(err) });
+  const token = await refreshGennadiyAccessToken({
+    keycloak: {
+      url: "https://sso.example.com",
+      realm: "common",
+      clientId: "gennadiy-df",
+    },
+    fetchFn: async () => {
+      calls++;
+      return new Response(JSON.stringify({ error: "invalid_grant" }), {
+        status: 400,
+      });
+    },
+  });
+  assert.equal(token, "");
+  assert.equal(calls, 1);
+  assert.equal(rejected.length, 1);
+});
+
+// FR-AUT-05: a provider's own `auth.keycloak` maps to the endpoint the host
+// refreshes and logs in against; secrets come from the declared env var.
+test("keycloakConfigFor maps a row's auth.keycloak", () => {
+  const { keycloakConfigFor } = require("../out/gennadiyTokenRefresh.js");
+  process.env.HARBOR_TEST_SSO_SECRET = "s3cret";
+  try {
+    assert.deepEqual(
+      keycloakConfigFor({
+        kind: "keycloak-cli",
+        keycloak: {
+          url: "https://sso-b",
+          realm: "r",
+          clientId: "c2",
+          clientSecretEnv: "HARBOR_TEST_SSO_SECRET",
+        },
+      }),
+      {
+        url: "https://sso-b",
+        realm: "r",
+        clientId: "c2",
+        clientSecret: "s3cret",
+      }
+    );
+    assert.equal(keycloakConfigFor({ kind: "keycloak-cli" }), undefined);
+    assert.equal(keycloakConfigFor(undefined), undefined);
+  } finally {
+    delete process.env.HARBOR_TEST_SSO_SECRET;
+  }
+});
+
+// FR-AUT-05: two providers with different SSO endpoints must not share one
+// in-flight refresh — the loser would get the other SSO's token.
+test("concurrent refreshes for different endpoints run separately", async () => {
+  useTempStore({ access: "old", refresh: "r1", expires: Date.now() + 1000 });
+  const calls = [];
+  const fetchFn = async (url) => {
+    calls.push(String(url));
+    return tokenResponse(`token-for-${new URL(String(url)).host}`);
+  };
+  const [a, b] = await Promise.all([
+    refreshGennadiyAccessToken({
+      force: true,
+      fetchFn,
+      keycloak: { url: "https://sso-a.example", realm: "r", clientId: "ca" },
+    }),
+    refreshGennadiyAccessToken({
+      force: true,
+      fetchFn,
+      keycloak: { url: "https://sso-b.example", realm: "r", clientId: "cb" },
+    }),
+  ]);
+  assert.equal(calls.length, 2, "each endpoint gets its own refresh run");
+  assert.ok(calls.some((u) => u.startsWith("https://sso-a.example")));
+  assert.ok(calls.some((u) => u.startsWith("https://sso-b.example")));
+  assert.equal(a, "token-for-sso-a.example");
+  assert.equal(b, "token-for-sso-b.example");
 });

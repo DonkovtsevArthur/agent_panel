@@ -75,12 +75,15 @@ import {
   providerErrorDetail,
 } from "./providerErrors";
 import {
-  providerNeedsGennadiyLogin,
+  providerNeedsKeycloakRefresh,
   promptGennadiyAuthLogin,
   openGennadiyAuthLogin,
+  openProviderAuthLogin,
   syncGennadiyTokenToSettings,
   ensureGennadiyAccessToken,
 } from "./gennadiyAuthLogin";
+import { runPluginAuthStatus } from "./plugins/authRuntime";
+import { providerAuthRecoveryForId } from "./providerAuth";
 import { isGennadiyProvider, readGennadiyAccessToken } from "./gennadiyAuth";
 import type { FileEditStat } from "./diffStats";
 import {
@@ -141,7 +144,8 @@ import {
 import { getMcpManager } from "./mcpBundle";
 import type { FigmaStatusPayload } from "./mcpBundle";
 import { installPlugin, uninstallPlugin } from "./plugins/install";
-import { setPluginEnabled } from "./plugins/loader";
+import { pluginModels, pluginProviders, setPluginEnabled } from "./plugins/loader";
+import { provisionPluginSettings } from "./plugins/provision";
 import { buildPluginsListPayload } from "./plugins/payload";
 import { writePluginSettings } from "./plugins/settingsStore";
 import type { McpServerRuntimeStatus } from "./mcp/types";
@@ -421,6 +425,49 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       );
     }
     this.bindWorkspaceListeners();
+    void this.provisionPluginContributedSettings();
+  }
+
+  /**
+   * Installing/activating a plugin with `provisionSettings: true` writes its
+   * provider row (stable unique id) and models into `agentPanel` settings.
+   */
+  private async provisionPluginContributedSettings(): Promise<void> {
+    try {
+      const cwd = this.workspaceCwdForSkills();
+      const providerRows = pluginProviders(cwd, { force: true });
+      if (!providerRows.some((row) => row.provisionSettings === true)) {
+        return;
+      }
+      const cfg = vscode.workspace.getConfiguration("agentPanel");
+      const result = provisionPluginSettings(
+        cfg.get<unknown>("providers"),
+        cfg.get<unknown>("models"),
+        providerRows,
+        pluginModels(cwd, { force: true })
+      );
+      if (!result.changed) {
+        return;
+      }
+      if (result.providersChanged) {
+        await cfg.update(
+          "providers",
+          result.providers,
+          vscode.ConfigurationTarget.Global
+        );
+      }
+      if (result.modelsChanged) {
+        await cfg.update(
+          "models",
+          result.models,
+          vscode.ConfigurationTarget.Global
+        );
+      }
+      this.postModels();
+      this.postSettings();
+    } catch {
+      /* provisioning is best-effort */
+    }
   }
 
   /**
@@ -867,18 +914,30 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   }
 
   /**
-   * 401/Unauthorized: Gennadiy → corporate `gennadiy auth login` form;
-   * other providers → Models settings (API key).
+   * 401/Unauthorized: the row gets the recovery its auth declares — the
+   * plugin login script, the corporate Keycloak form, or the «установите
+   * плагин / войдите» hint for a legacy corporate row (FR-AUT-01); otherwise
+   * Models settings (API key).
    */
   private async handleAuthRequired(modelId?: string): Promise<void> {
     const endpoint = resolveModelEndpoint(
       String(modelId || this.selectedModel || "").trim()
     );
-    if (providerNeedsGennadiyLogin(endpoint.providerId || "")) {
-      const handled = await promptGennadiyAuthLogin();
+    const recovery = providerAuthRecoveryForId(
+      getConfig().providers,
+      endpoint.providerId || ""
+    );
+    if (recovery) {
+      const handled = await promptGennadiyAuthLogin(endpoint.providerId || "");
       if (handled) {
         return;
       }
+      // «Настройки» / dismissed: legacy rows recover via Settings → Plugins
+      // (install the plugin), everything else via the API-key field.
+      this.openSettingsEditor({
+        section: recovery === "install-plugin" ? "plugins" : "models",
+      });
+      return;
     }
     this.openSettingsEditor({ section: "models" });
   }
@@ -886,7 +945,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   /** Открыть настройки во вкладке редактора (не в сайдбаре). */
   openSettingsEditor(options?: {
     mcp?: boolean;
-    /** Settings nav category, e.g. "commit" / "mcp" / "models". */
+    /** Settings nav category, e.g. "commit" / "mcp" / "models" / "plugins". */
     section?: string;
   }): void {
     const lang = resolveUiLanguage(getConfig().language);
@@ -2527,6 +2586,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       case "ready":
         if (message.surface === "settings") {
           this.postSettings();
+          void this.postProviderAuthStatuses();
           this.postSkillsList();
           this.settingsPanel?.webview.postMessage({
             type: "showSettings",
@@ -2540,6 +2600,11 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           void this.postSlashCommandsList();
         }
         break;
+      case "initApplied":
+        // Ack: the panel rendered the initial state. Nothing to do in VS Code
+        // (webview postMessage does not drop); the JetBrains host uses it to
+        // stop its cold-start ready retries.
+        return;
       case "slashCommandsRefresh":
         await this.postSlashCommandsList();
         break;
@@ -2675,10 +2740,24 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         this.closeSettingsEditor();
         break;
       case "saveSettings":
-        await this.saveSettings(message.settings as SettingsPayload);
+        try {
+          await this.saveSettings(message.settings as SettingsPayload);
+        } catch (error) {
+          this.postSettingsSaveResult(
+            false,
+            String((error as Error)?.message || error)
+          );
+        }
         break;
       case "gennadiyLogin":
-        await openGennadiyAuthLogin();
+        if (message.providerId) {
+          await this.handleProviderAuthLogin(message.providerId);
+        } else {
+          await openGennadiyAuthLogin();
+        }
+        break;
+      case "providerAuthStatusRequest":
+        this.postProviderAuthStatuses(message.providerId);
         break;
       case "saveModes":
         // Wire payload is validated here (the shared contract keeps the settings
@@ -4087,7 +4166,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     // proxy `getKey`, `wrapFetchWithGennadiyAuth`) and retry once after
     // 401, so a slow VPN round trip costs nothing up front. The stray catch
     // keeps an early return from leaking an unhandled rejection.
-    const tokenRefresh = providerNeedsGennadiyLogin(
+    const tokenRefresh = providerNeedsKeycloakRefresh(
       resolveModelEndpoint(chosen).providerId || ""
     )
       ? ensureGennadiyAccessToken()
@@ -5682,6 +5761,53 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     });
   }
 
+  /** FR-MOD-02: «Saved» / error indicator must reflect the host's real write. */
+  private postSettingsSaveResult(ok: boolean, error?: string): void {
+    const message: HostToWebview = {
+      type: "settingsSaveResult",
+      ok,
+      ...(error ? { error } : {}),
+    };
+    this.postChat(message);
+    this.settingsPanel?.webview.postMessage(message);
+  }
+
+  /** Push read-only auth status of plugin `command` providers to Settings. */
+  private postProviderAuthStatuses(providerId?: string): void {
+    const wanted = String(providerId || "").trim();
+    const providers = getConfig().providers.filter(
+      (p) =>
+        (!wanted || p.id === wanted) &&
+        p.auth?.kind === "command" &&
+        Boolean(p.auth?.command?.statusCommand)
+    );
+    for (const provider of providers) {
+      void runPluginAuthStatus(provider.id, provider.auth || {})
+        .then((status) => {
+          this.settingsPanel?.webview.postMessage({
+            type: "providerAuthStatus",
+            providerId: provider.id,
+            ...status,
+          });
+        })
+        .catch(() => {
+          this.settingsPanel?.webview.postMessage({
+            type: "providerAuthStatus",
+            providerId: provider.id,
+            signedIn: null,
+          });
+        });
+    }
+  }
+
+  private async handleProviderAuthLogin(providerId: string): Promise<void> {
+    const handled = await openProviderAuthLogin(String(providerId || "").trim());
+    if (!handled) {
+      return;
+    }
+    this.postProviderAuthStatuses(providerId);
+  }
+
   private postSettings(): void {
     const config = getConfig();
     const payload = {
@@ -5768,6 +5894,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.postPluginsList();
     getMcpManager()?.reloadCustomConfigs();
     this.postMcpServersList();
+    void this.provisionPluginContributedSettings();
   }
 
   private async handlePluginsInstall(
@@ -6240,13 +6367,26 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       Array.isArray(raw.providers) ? raw.providers : []
     ).some((p) => String((p as Record<string, unknown>)?.pluginId || "").trim());
     if (!providers.length && !hadPluginProviderRows) {
-      void vscode.window.showWarningMessage(
-        "At least one provider with an id and base URL is required."
-      );
+      const error = "At least one provider with an id and base URL is required.";
+      void vscode.window.showWarningMessage(error);
+      this.postSettingsSaveResult(false, error);
       return;
     }
 
     const providerIds = new Set(providers.map((p) => p.id));
+    // Plugin provider rows never freeze into settings (they re-merge from the
+    // manifest), but model overrides reference them — such a row must keep its
+    // provider id or `mergePluginModelContributions` drops it as a stale copy
+    // with the wrong provider (FR-MOD-01).
+    const pluginProviderIds = new Set(
+      (Array.isArray(raw.providers) ? raw.providers : [])
+        .map((p) =>
+          String((p as Record<string, unknown>)?.pluginId || "").trim()
+            ? String(p?.id || "").trim()
+            : ""
+        )
+        .filter(Boolean)
+    );
     const primaryId =
       providers.find((p) => p.id === "default")?.id || providers[0]?.id || "";
 
@@ -6261,7 +6401,10 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         }
         const label = String(m?.label || "").trim();
         let providerId = String(m?.providerId || "").trim();
-        if (!providerId || !providerIds.has(providerId)) {
+        if (
+          !providerId ||
+          (!providerIds.has(providerId) && !pluginProviderIds.has(providerId))
+        ) {
           providerId = primaryId;
         }
         const limits = readModelTokenLimits(m);
@@ -6520,15 +6663,15 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
 
     // New Gennadiy provider (or first setup): open the corporate login form
     // right away — `gennadiy auth login` (Keycloak), no manual API key paste.
-    const gennadiyProviders = providers.filter((p) =>
-      isGennadiyProvider({ id: p.id, name: p.name, baseUrl: p.baseUrl })
-    );
+    const gennadiyProviders = providers.filter((p) => isGennadiyProvider(p));
     if (gennadiyProviders.length) {
       const synced = await syncGennadiyTokenToSettings();
       if (!synced && !readGennadiyAccessToken()) {
         void openGennadiyAuthLogin();
       }
     }
+
+    this.postSettingsSaveResult(true);
 
     if (languageChanged) {
       await vscode.commands.executeCommand("workbench.action.reloadWindow");

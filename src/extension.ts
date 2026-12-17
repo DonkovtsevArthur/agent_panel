@@ -18,6 +18,7 @@ import { resolveUiLanguage } from "./i18n";
 import { registerSelectionCodeLens } from "./selectionCodeLens";
 import { registerFigmaHostAutoStart } from "./figmaHostEnsure";
 import { seedDefaultHarborSkills } from "./harborSkills";
+import { seedDefaultHarborPlugins } from "./plugins/seed";
 import {
   registerGennadiyRefreshHooks,
   startGennadiyTokenKeepAlive,
@@ -38,6 +39,16 @@ export function activate(context: vscode.ExtensionContext): void {
     seedDefaultHarborSkills(context.extensionPath);
   } catch {
     /* ignore seed failures — skills remain optional */
+  }
+  // Bundled provider plugins (corporate build): seed into ~/.harbor/plugins
+  // automatically so providers appear without a manual tarball install.
+  try {
+    seedDefaultHarborPlugins(context.extensionPath);
+  } catch (error) {
+    // Keep working with already-installed plugins, but leave a trace: a
+    // failed seed also means the bundled provider auth (refresh scripts)
+    // did not reach the user's gateway rows.
+    console.error("[harbor] bundled plugin seeding failed:", error);
   }
   registerFigmaHostAutoStart(context);
   // Harbor providers/models → VS Code language model picker (chat + agent

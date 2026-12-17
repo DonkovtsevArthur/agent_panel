@@ -53,6 +53,7 @@
       toggleFullscreen: "Full window",
       exitFullscreen: "Exit full window",
       saved: "Saved",
+      saveFailed: "Save failed",
       providers: "Providers",
       providersNote:
         "Base URL and API key for each OpenAI-compatible API. Select a provider to see its models.",
@@ -390,6 +391,15 @@
       newProvider: "New Provider",
       gennadiyLogin: "Sign in",
       gennadiyLoginHint: "Corporate login via Keycloak (gennadiy auth login).",
+      providerSignIn: "Sign in",
+      providerSignInHint: "Sign in to this provider (plugin script).",
+      providerSignInSso: "Sign in with SSO",
+      providerSigningIn: "Signing in…",
+      providerSignedInAs: (email) =>
+        email ? `Signed in: ${email}` : "Signed in",
+      providerSignInFailed: (message) =>
+        message ? `Sign-in failed: ${message}` : "Sign-in failed",
+      providerAuthRequired: "Sign-in required",
       providerTitle: "Provider",
       promptCacheLabel: "Prompt cache",
       promptCacheHint: "Emit Anthropic-style cache_control markers — on by default: cached prompt prefixes are cheaper and replies start faster. Turn off for strict OpenAI (it rejects the marker with 400).",
@@ -711,6 +721,7 @@
       toggleFullscreen: "Полный экран",
       exitFullscreen: "Выйти из полного экрана",
       saved: "Сохранено",
+      saveFailed: "Не удалось сохранить",
       providers: "Провайдеры",
       providersNote:
         "Base URL и API key для каждого OpenAI-compatible API. Выберите провайдера, чтобы увидеть его модели.",
@@ -1052,6 +1063,15 @@
       newProvider: "Новый провайдер",
       gennadiyLogin: "Войти",
       gennadiyLoginHint: "Корпоративный вход через Keycloak (gennadiy auth login).",
+      providerSignIn: "Войти",
+      providerSignInHint: "Войти в провайдера (скрипт плагина).",
+      providerSignInSso: "Войти через SSO",
+      providerSigningIn: "Вход…",
+      providerSignedInAs: (email) =>
+        email ? `Вход выполнен: ${email}` : "Вход выполнен",
+      providerSignInFailed: (message) =>
+        message ? `Вход не удался: ${message}` : "Вход не удался",
+      providerAuthRequired: "Нужен вход",
       providerTitle: "Провайдер",
       promptCacheLabel: "Кеш промпта",
       promptCacheHint: "Отправлять Anthropic-совместимые кеш-маркеры cache_control — включено по умолчанию: кэшированный префикс дешевле, ответ начинается быстрее. Выключайте для строгого OpenAI (он отклоняет маркер с ошибкой 400).",

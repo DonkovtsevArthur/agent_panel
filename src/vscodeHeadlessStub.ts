@@ -8,6 +8,7 @@
  */
 import * as fs from "fs";
 import * as path from "path";
+import { writeJsonFileSync } from "./atomicJsonFile";
 
 export type HeadlessSettings = Record<string, unknown>;
 
@@ -92,18 +93,9 @@ function readJsonMap(filePath: string): Record<string, unknown> {
 }
 
 function writeJsonMap(filePath: string, value: Record<string, unknown>): void {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), {
-    encoding: "utf8",
-    mode: 0o600,
-  });
-  fs.renameSync(tmp, filePath);
-  try {
-    fs.chmodSync(filePath, 0o600);
-  } catch {
-    /* ignore */
-  }
+  // Resilient write (unique tmp + rename retries + copy fallback): a locked
+  // settings/state file on Windows must not fail the calling operation.
+  writeJsonFileSync(filePath, value, { mode: 0o600 });
 }
 
 function setNested(

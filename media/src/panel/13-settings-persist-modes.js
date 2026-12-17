@@ -3,7 +3,7 @@
   import { applyUiFontSize, clampUiFontSize, FONT_SIZE_DEFAULT, modeEditCancelBtn, modeEditCloseBtn, modeEditColor, modeEditColorRow, modeEditDescription, modeEditDoneBtn, modeEditLabel, modeEditModal, modeEditPrompt, modeEditTitle, modeEditTools, settingsApprovalSelects, settingsAutoCompactEnabled, settingsCheckpointsEnabled, settingsCommitLanguage, settingsCommitPrompt, settingsCommitScope, settingsFontSize, settingsLanguage, settingsModesList, settingsParallelToolCallsEnabled, settingsPromptSuggestionsEnabled, settingsRejectUnauthorized, settingsSelectionHintsEnabled, settingsSoundNotificationsEnabled, settingsSubagentsEnabled, settingsSystemPrompt, settingsToolsAutoApprove, settingsTurnContextFollowUps, updateCommitPromptPreview, updateCommitScopeWorkspaceOption, updateSystemPromptPreview } from "./02-dom-refs.js";
   import { DELETE_ICON, guessModelSupportsVision, localizeModeMeta, SETTINGS_ICON } from "./04-i18n-apply.js";
   import { clearPromptSuggestion } from "./05-composer-core.js";
-  import { cloneProvider, cloneRequestOptions, closeModelEditModal, closeProviderEditModal, fillCommitMessageModelCheckboxes, fillVisionModelCheckboxes, firstEnabledSettingsModelId, ingestProviderConnStatuses, modelLabelWithProvider, primaryProviderId, readCommitMessageModelIdsFromDom, readModelsFromDom, readVisionModelIdsFromDom, renderFigmaStatus, renderSettingsModels, renderSettingsProviders, showSettingsSaved } from "./11-settings-providers-models.js";
+  import { cloneProvider, cloneRequestOptions, closeModelEditModal, closeProviderEditModal, fillCommitMessageModelCheckboxes, fillVisionModelCheckboxes, firstEnabledSettingsModelId, ingestProviderConnStatuses, modelLabelWithProvider, primaryProviderId, readCommitMessageModelIdsFromDom, readModelsFromDom, readVisionModelIdsFromDom, renderFigmaStatus, renderSettingsModels, renderSettingsProviders } from "./11-settings-providers-models.js";
   import { showCopyToast } from "./17-message-render.js";
   import { renderModeMenu, setAgentMode } from "./18-pickers-and-send.js";
   export let hostResolvedUiLang;
@@ -22,7 +22,6 @@
       type: "saveSettings",
       settings: collectSettings(),
     });
-    showSettingsSaved();
   }
 
   export function persistModesNow() {
@@ -81,6 +80,7 @@
           promptCache: typeof p.promptCache === "boolean" ? p.promptCache : true,
           ...(p.protocol ? { protocol: p.protocol } : {}),
           ...(p.pluginId ? { pluginId: p.pluginId } : {}),
+          ...(p.auth && typeof p.auth === "object" ? { auth: p.auth } : {}),
         }))
       : [];
     if (
@@ -256,6 +256,9 @@
         if (p.protocol && p.protocol !== "openai-compatible") {
           row.protocol = p.protocol;
         }
+        if (p.pluginId) {
+          row.pluginId = p.pluginId;
+        }
         return row;
       });
 
@@ -291,6 +294,10 @@
       if (m.requestOptions) {
         row.requestOptions = m.requestOptions;
       }
+      // FR-MOD-01: never stamp `pluginId` into a saved model row — the host
+      // drops such rows and the user's context/output/vision overrides would
+      // silently vanish on reload. Overrides persist as plain rows; user rows
+      // keep winning over the manifest in `mergePluginModelContributions`.
       return row;
     });
     const primary =

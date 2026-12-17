@@ -179,6 +179,11 @@
       currentScreen === "settings" || currentScreen === "mcp";
     currentScreen = screen;
     const settingsVisible = screen === "settings" || screen === "mcp";
+    if (settingsVisible && !settingsAlreadyVisible) {
+      // FR-HYG-01: the provider auth statuses are requested when Settings
+      // opens — the message must live in both directions.
+      host.postMessage({ type: "providerAuthStatusRequest" });
+    }
     mcpScreenOpen = screen === "mcp";
     if (workspaceShell) {
       workspaceShell.hidden = screen !== "chat";

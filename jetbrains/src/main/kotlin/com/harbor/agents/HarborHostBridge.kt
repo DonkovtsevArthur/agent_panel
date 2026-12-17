@@ -54,6 +54,10 @@ class HarborHostBridge(
   private var removeListener: (() -> Unit)? = null
   @Volatile private var lastReadyAt = 0L
   @Volatile private var lastReadySurface = ""
+  /** Panel acked `initApplied` — the cold-start ready retries can stop. */
+  @Volatile private var initAcked = false
+
+  fun isInitAcked(): Boolean = initAcked
 
   init {
     jsQuery.addHandler { payload ->
@@ -72,7 +76,10 @@ class HarborHostBridge(
         canGoBack: Boolean,
         canGoForward: Boolean,
       ) {
-        if (!isLoading) {
+        if (isLoading) {
+          // New page load — the panel must ack the initial state again.
+          initAcked = false
+        } else {
           injectBridge()
           onPageLoaded?.invoke()
         }
@@ -193,7 +200,13 @@ class HarborHostBridge(
     }
   }
 
-  private fun injectBridge() {
+  /**
+   * Installs the JSQuery bridge (`__harborPostToIde`) and flushes the page's
+   * pending send queue. Idempotent — `HarborJcefSession` re-runs it on the
+   * cold-start handshake retries (a dropped executeJavaScript must not leave
+   * the page without a bridge).
+   */
+  internal fun injectBridge() {
     val inject = """
       (function() {
         window.__harborPostToIde = function(json) {
@@ -395,6 +408,12 @@ class HarborHostBridge(
     if (!el.isJsonObject) return
     val obj = el.asJsonObject
     val type = obj.get("type")?.asString ?: return
+    if (type == "initApplied") {
+      // Panel rendered the initial state — stop the cold-start ready retries.
+      initAcked = true
+      log.info("Harbor webview→host type=initApplied")
+      return
+    }
     if (type == "ready" || type == "send" || type == "stop" || type == "newAgent" ||
       type == "showSettings" || type == "deleteAgent" || type == "archiveAgent" ||
       type == "restoreAgent" || type == "deleteAllArchived" ||
@@ -991,11 +1010,24 @@ class HarborHostBridge(
     """.trimIndent()
     ApplicationManager.getApplication().invokeLater {
       browser.cefBrowser.executeJavaScript(script, browser.cefBrowser.url, 0)
-      if (forceRepaint || json.contains("\"attachmentsAdded\"")) {
+      if (forceRepaint || json.contains("\"attachmentsAdded\"") || isRenderDriving(json)) {
         scheduleBrowserRepaint()
       }
     }
   }
+
+  /**
+   * Whole-screen renders (first `init` above all): OSR can drop the frame after
+   * a host-driven DOM swap and leave the panel white until the next input.
+   * Streaming deltas stay cheap — they do not match these types.
+   */
+  private fun isRenderDriving(json: String): Boolean =
+    json.contains("\"type\":\"init\"") ||
+      json.contains("\"type\":\"showChat\"") ||
+      json.contains("\"type\":\"showAgents\"") ||
+      json.contains("\"type\":\"agentsList\"") ||
+      json.contains("\"type\":\"messagesReplaced\"") ||
+      json.contains("\"type\":\"settings\"")
 
   override fun dispose() {
     removeListener?.invoke()

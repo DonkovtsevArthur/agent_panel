@@ -39,6 +39,22 @@ test("agentPanel.maxTokens clamps chatty models instead of raising small ones", 
   assert.deepEqual(maxTokens(200000), [8192, 130000], "кап не поднимает лимит модели");
 });
 
+test("family minimums win over the cap — a thinking model needs its floor", () => {
+  // Kimi (KIMI_MIN_MAX_TOKENS = 16000): reasoning shares max_tokens with the
+  // answer, so a smaller budget truncates the reply before any tool call.
+  const kimi = { id: "kimi-k2", providerId: "mimo" };
+  assert.deepEqual(
+    modelsForProvider(provider, [kimi], 128000, 4096).map((m) => m.maxTokens),
+    [16000],
+    "флор семьи побеждает агентский кап"
+  );
+  assert.deepEqual(
+    modelsForProvider(provider, [kimi], 128000).map((m) => m.maxTokens),
+    [16000],
+    "флор семьи поднимает и бюджет по умолчанию"
+  );
+});
+
 test("modelsForProvider keeps only the provider's models", () => {
   assert.deepEqual(
     modelsForProvider(provider, models, 128000).map((m) => m.id),

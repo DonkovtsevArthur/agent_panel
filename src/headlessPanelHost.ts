@@ -15,17 +15,18 @@ import {
   restoreChatCheckpoint,
 } from "./runtime/chatSessions";
 import {
+  findProviderByBaseUrl,
   getConfig,
   getContextWindow,
   getEnabledModels,
   getModeById,
   getResolvedModes,
-  isGennadiyEndpointBaseUrl,
   modelDisplayLabel,
   resolveModelEndpoint,
   resolveProviderProbeUrl,
 } from "./config";
 import { buildHarborSettingsPayloadCore } from "./settingsPayload";
+import { logJsonWriteFailure, writeJsonFileSync } from "./atomicJsonFile";
 import { AUTO_MODE_ID, resolveAutoMode } from "./autoMode";
 import {
   buildSkillsListPayload,
@@ -86,22 +87,32 @@ import {
   isAuthLikeProviderError,
 } from "./providerErrors";
 import {
+  createProviderApiKeyResolver,
+  providerAuthRecoveryForId,
+  resolveProviderApiKey,
+} from "./providerAuth";
+import {
+  resetPluginAuthCache,
+  runPluginAuthScript,
+  runPluginAuthStatus,
+} from "./plugins/authRuntime";
+import {
   isGennadiyProvider,
   readGennadiyAccessToken,
   writeGennadiyKeycloakEntry,
 } from "./gennadiyAuth";
 import {
-  createGennadiyApiKeyResolver,
-  refreshGennadiyAccessToken,
+  gennadiyKeycloakConfig,
+  keycloakConfigFor,
   setGennadiyRefreshHooks,
   startGennadiyKeepAlive,
 } from "./gennadiyTokenRefresh";
 import {
-  GENNADIY_KEYCLOAK_DEFAULT,
   gennadiyDeviceLoginHint,
   pollKeycloakDeviceToken,
   startKeycloakDeviceFlow,
   writeGennadiyAuthStore,
+  type KeycloakDeviceConfig,
 } from "./keycloakDeviceAuth";
 import {
   formatAbortedAssistantText,
@@ -125,6 +136,7 @@ import {
 } from "./agentPendingDiff";
 import { discardPaths } from "./discardPaths";
 import { installPlugin, uninstallPlugin } from "./plugins/install";
+import { provisionPluginSettingsFile } from "./plugins/provision";
 import { setPluginEnabled } from "./plugins/loader";
 import { buildPluginsListPayload } from "./plugins/payload";
 import { writePluginSettings } from "./plugins/settingsStore";
@@ -176,13 +188,6 @@ function readJsonFile(filePath: string): unknown | undefined {
   } catch {
     return undefined;
   }
-}
-
-function writeJsonFile(filePath: string, value: unknown): void {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), "utf8");
-  fs.renameSync(tmp, filePath);
 }
 
 function isStoreV2(raw: unknown): raw is AgentsStoreV2 {
@@ -242,6 +247,14 @@ export class HeadlessPanelHost {
 
   constructor(opts: HeadlessPanelOptions) {
     this.opts = opts;
+    try {
+      provisionPluginSettingsFile(
+        opts.settingsPath,
+        opts.workspaceRoot || process.cwd()
+      );
+    } catch {
+      /* best-effort provisioning */
+    }
     this.reloadSettings();
     this.registerGennadiyRefreshHooks();
     const loaded = readJsonFile(opts.sessionPath);
@@ -317,7 +330,13 @@ export class HeadlessPanelHost {
   }
 
   private persist(): void {
-    writeJsonFile(this.opts.sessionPath, this.store);
+    // A locked session file (AV/indexer on Windows) must never break a turn —
+    // log it; the next persist() retries with the latest store state.
+    try {
+      writeJsonFileSync(this.opts.sessionPath, this.store);
+    } catch (err) {
+      logJsonWriteFailure(this.opts.sessionPath, err);
+    }
   }
 
   private storageUri() {
@@ -642,24 +661,33 @@ export class HeadlessPanelHost {
         return { ok: true };
       case "saveSettings": {
         const settings = (msg.settings || {}) as Record<string, unknown>;
-        this.persistUiSettings(settings);
-        this.reloadSettings();
-        const mcp = getMcpManager();
-        if (mcp && typeof settings.figmaEnabled === "boolean") {
-          void mcp.setEnabled(settings.figmaEnabled === true);
+        try {
+          this.persistUiSettings(settings);
+          this.reloadSettings();
+          const mcp = getMcpManager();
+          if (mcp && typeof settings.figmaEnabled === "boolean") {
+            void mcp.setEnabled(settings.figmaEnabled === true);
+          }
+          this.providerConnStatuses.clear();
+          this.postSettingsPayload();
+          this.postUiFontSize();
+          this.postFigmaStatus();
+          this.postMcpServersList();
+          this.post({
+            type: "modelsUpdated",
+            models: this.modelsForUi(),
+            selectedModel: this.selectedModel,
+          });
+          this.post({ type: "modesUpdated", modes: this.serializeModes() });
+          this.ensureAllProvidersProbed(true);
+          this.post({ type: "settingsSaveResult", ok: true });
+        } catch (error) {
+          this.post({
+            type: "settingsSaveResult",
+            ok: false,
+            error: String((error as Error)?.message || error),
+          });
         }
-        this.providerConnStatuses.clear();
-        this.postSettingsPayload();
-        this.postUiFontSize();
-        this.postFigmaStatus();
-        this.postMcpServersList();
-        this.post({
-          type: "modelsUpdated",
-          models: this.modelsForUi(),
-          selectedModel: this.selectedModel,
-        });
-        this.post({ type: "modesUpdated", modes: this.serializeModes() });
-        this.ensureAllProvidersProbed(true);
         return { ok: true };
       }
       case "listProviderModels":
@@ -679,11 +707,21 @@ export class HeadlessPanelHost {
       }
       case "showSettings":
         this.postSettingsPayload();
+        this.postProviderAuthStatuses();
         this.postSkillsList();
         this.post({ type: "showSettings" });
         return { ok: true };
       case "gennadiyLogin":
-        void this.runGennadiyDeviceLogin();
+        if (msg.providerId) {
+          void this.runProviderAuthLogin(String(msg.providerId || ""));
+        } else {
+          void this.runGennadiyDeviceLogin();
+        }
+        return { ok: true };
+      case "providerAuthStatusRequest":
+        this.postProviderAuthStatuses(
+          typeof msg.providerId === "string" ? msg.providerId : undefined
+        );
         return { ok: true };
       case "toggleFullscreen":
         // JetBrains maximizes the tool window host-side; VS Code handles this
@@ -772,14 +810,123 @@ export class HeadlessPanelHost {
     }
   }
 
+  /** Push read-only auth status of plugin `command` providers to the UI. */
+  private postProviderAuthStatuses(providerId?: string): void {
+    const wanted = String(providerId || "").trim();
+    const providers = getConfig().providers.filter(
+      (p) =>
+        (!wanted || p.id === wanted) &&
+        p.auth?.kind === "command" &&
+        Boolean(p.auth?.command?.statusCommand)
+    );
+    for (const provider of providers) {
+      void runPluginAuthStatus(provider.id, provider.auth || {})
+        .then((status) => {
+          this.post({
+            type: "providerAuthStatus",
+            providerId: provider.id,
+            ...status,
+          });
+        })
+        .catch(() => {
+          this.post({
+            type: "providerAuthStatus",
+            providerId: provider.id,
+            signedIn: null,
+          });
+        });
+    }
+  }
+
+  /**
+   * Generic sign-in for a provider card: plugin `command.loginCommand` or the
+   * Gennadiy Keycloak device flow (VS Code parity).
+   */
+  private async runProviderAuthLogin(providerId = ""): Promise<void> {
+    const provider = getConfig().providers.find(
+      (p) => p.id === String(providerId || "").trim()
+    );
+    const command = provider?.auth?.command;
+    if (provider && provider.auth?.kind === "command" && command?.loginCommand) {
+      const lang = resolveUiLanguage(getConfig().language);
+      const label = provider.name || provider.id;
+      this.post({
+        type: "status",
+        text:
+          lang === "ru"
+            ? `Провайдер «${label}»: вход…`
+            : `Provider “${label}”: signing in…`,
+      });
+      const result = await runPluginAuthScript(
+        provider.id,
+        provider.auth || {},
+        { login: true }
+      );
+      resetPluginAuthCache();
+      if (result.ok) {
+        this.post({
+          type: "status",
+          text:
+            lang === "ru"
+              ? `Провайдер «${label}»: вход выполнен.`
+              : `Provider “${label}”: signed in.`,
+        });
+        this.postProviderAuthStatuses(provider.id);
+        this.ensureAllProvidersProbed(true);
+        return;
+      }
+      const cancelled = /cancel/i.test(String(result.error || ""));
+      const detail = result.error || result.output || "";
+      const message =
+        lang === "ru"
+          ? cancelled
+            ? `Провайдер «${label}»: вход отменён.`
+            : `Провайдер «${label}»: вход не удался — ${detail}`
+          : cancelled
+            ? `Provider “${label}”: sign-in cancelled.`
+            : `Provider “${label}”: sign-in failed — ${detail}`;
+      this.post({ type: "status", text: message });
+      this.post({
+        type: "providerAuthStatus",
+        providerId: provider.id,
+        signedIn: false,
+        error: message,
+      });
+      return;
+    }
+    if (provider && provider.auth?.kind === "command") {
+      // FR-AUT-06: `command` without `loginCommand` — honest hint (API-key
+      // field), never a foreign device flow (parity with VS Code).
+      const lang = resolveUiLanguage(getConfig().language);
+      const label = provider.name || provider.id;
+      this.post({
+        type: "status",
+        text:
+          lang === "ru"
+            ? `Провайдер «${label}»: скрипт входа не задан (auth.command.loginCommand) — введите API-ключ в Settings → Providers & Models.`
+            : `Provider “${label}”: no sign-in script (auth.command.loginCommand) — paste the API key in Settings → Providers & Models.`,
+      });
+      this.post({ type: "showSettings", settingsCategory: "models" });
+      return;
+    }
+    // keycloak-cli / Gennadiy (or no id): device flow against the row's own
+    // SSO (FR-AUT-05), falling back to the synced global endpoint.
+    await this.runGennadiyDeviceLogin(keycloakConfigFor(provider?.auth));
+  }
+
   /** Map VS Code settings UI payload → global settings file. */
   /**
    * JetBrains/WebStorm parity with VS Code: open the same Keycloak device
    * form in the system browser (host.openExternal), then store tokens.
    */
-  private async runGennadiyDeviceLogin(): Promise<void> {
+  private async runGennadiyDeviceLogin(
+    keycloak?: KeycloakDeviceConfig
+  ): Promise<void> {
+    // FR-AUT-05: the row's own SSO endpoint; the synced global (which falls
+    // back to the build default) is only for rows without one.
+    const endpoint = keycloak?.url ? keycloak : gennadiyKeycloakConfig();
     try {
-      const start = await startKeycloakDeviceFlow(GENNADIY_KEYCLOAK_DEFAULT);
+      const start = await startKeycloakDeviceFlow(endpoint);
       // Same Keycloak form as VS Code — IDE opens the system browser
       // (sidecar → host.openExternal → BrowserUtil.browse).
       void headlessEnv.openExternal(start.verificationUriComplete);
@@ -790,10 +937,7 @@ export class HeadlessPanelHost {
           resolveUiLanguage(getConfig().language)
         )}.`,
       });
-      const tokens = await pollKeycloakDeviceToken(
-        start,
-        GENNADIY_KEYCLOAK_DEFAULT
-      );
+      const tokens = await pollKeycloakDeviceToken(start, endpoint);
       writeGennadiyAuthStore(tokens);
       writeGennadiyKeycloakEntry({
         access: tokens.access,
@@ -846,9 +990,9 @@ export class HeadlessPanelHost {
         });
       },
     });
-    setOpenAIApiKeyResolver(
-      createGennadiyApiKeyResolver(isGennadiyEndpointBaseUrl)
-    );
+    // Utility calls know only the endpoint — the provider row supplies its
+    // auth declaration (`keycloak-cli` or plugin `command`).
+    setOpenAIApiKeyResolver(createProviderApiKeyResolver(findProviderByBaseUrl));
     // Keep the Keycloak offline session alive while the IDE is open
     // (sidecar lifetime; the timer is unref'd).
     startGennadiyKeepAlive({
@@ -926,7 +1070,11 @@ export class HeadlessPanelHost {
         next[key] = agentPanel[key];
       }
     }
-    writeJsonFile(this.opts.settingsPath, next);
+    try {
+      writeJsonFileSync(this.opts.settingsPath, next);
+    } catch (err) {
+      logJsonWriteFailure(this.opts.settingsPath, err);
+    }
   }
 
   private buildSettingsPayload(): Record<string, unknown> {
@@ -1270,6 +1418,7 @@ export class HeadlessPanelHost {
     this.reloadSettings();
     if (surface === "settings") {
       this.postSettingsPayload();
+      this.postProviderAuthStatuses();
       this.post({ type: "showSettings" });
       this.postFigmaStatus();
       this.postMcpServersList();
@@ -2766,17 +2915,15 @@ export class HeadlessPanelHost {
       this.selectedTddMode = tddMode;
     }
 
-    // Refresh Keycloak access token before the gateway call (VS Code parity).
+    // Warm the provider key before the gateway call (VS Code parity). The Pi
+    // proxy resolves it per request too; this only removes a cold first call.
     const modelEndpoint = resolveModelEndpoint(model);
-    if (
-      isGennadiyProvider({
-        id: modelEndpoint.providerId,
-        name: modelEndpoint.providerName,
-        baseUrl: modelEndpoint.baseUrl,
-      })
-    ) {
-      await refreshGennadiyAccessToken();
-    }
+    await resolveProviderApiKey({
+      id: modelEndpoint.providerId || "",
+      baseUrl: modelEndpoint.baseUrl,
+      apiKey: modelEndpoint.apiKey,
+      auth: modelEndpoint.auth,
+    });
 
     // Copies pinned to runChatId — do not re-read this.history after awaits.
     let runHistory = (
@@ -3257,17 +3404,46 @@ export class HeadlessPanelHost {
       const lang = resolveUiLanguage(getConfig().language);
       let messageText = humanizeProviderError(err, lang) || message;
       const endpoint = resolveModelEndpoint(model);
-      const gennadiy = isGennadiyProvider({
-        id: endpoint.providerId,
-        name: endpoint.providerName,
-        baseUrl: endpoint.baseUrl,
-      });
-      if (isAuthLikeProviderError(err) && gennadiy) {
+      const authKind = String(endpoint.auth?.kind || "");
+      const authRecovery = providerAuthRecoveryForId(
+        getConfig().providers,
+        endpoint.providerId || ""
+      );
+      if (isAuthLikeProviderError(err) && authKind === "keycloak-cli") {
         // JetBrains/WebStorm: corporate login is `gennadiy auth login`.
         messageText =
           lang === "ru"
             ? "Gennadiy: требуется авторизация. Выполните в терминале: gennadiy auth login"
             : "Gennadiy: authorization required. Run in the terminal: gennadiy auth login";
+      } else if (isAuthLikeProviderError(err) && authKind === "command") {
+        const label = endpoint.providerName || endpoint.providerId || "";
+        // FR-AUT-06: without `loginCommand` no «Войти» button exists — point
+        // at the API-key field instead of a sign-in that cannot happen.
+        messageText =
+          authRecovery === "command-login"
+            ? lang === "ru"
+              ? `Провайдер «${label}»: требуется авторизация. Войдите в Settings → Providers & Models → «${label}» → «Войти».`
+              : `Provider “${label}”: authorization required. Sign in from Settings → Providers & Models → “${label}” → “Sign in”.`
+            : lang === "ru"
+              ? `Провайдер «${label}»: требуется авторизация. Скрипт входа не задан — введите API-ключ в Settings → Providers & Models → «${label}».`
+              : `Provider “${label}”: authorization required. No sign-in script — paste the API key in Settings → Providers & Models → “${label}”.`;
+        this.post({
+          type: "providerAuthStatus",
+          providerId: endpoint.providerId || "",
+          signedIn: false,
+          error: messageText,
+        });
+      } else if (
+        isAuthLikeProviderError(err) &&
+        authRecovery === "install-plugin"
+      ) {
+        // FR-AUT-01: "refresh arrives with the plugin" — name both recovery
+        // paths instead of a dead 401 (parity with the VS Code hint).
+        const label = endpoint.providerName || endpoint.providerId || "";
+        messageText =
+          lang === "ru"
+            ? `Провайдер «${label}»: требуется авторизация. Авто-refresh токена даёт плагин gennadiy-provider — установите его в Settings → Plugins (или войдите в Settings → Providers & Models → «${label}»).`
+            : `Provider “${label}”: authorization required. Install the gennadiy-provider plugin (Settings → Plugins) for auto-refresh — or sign in from Settings → Providers & Models → “${label}”.`;
       }
       runUiMessages = [
         ...runUiMessages,
@@ -3280,7 +3456,8 @@ export class HeadlessPanelHost {
       if (isAuthLikeProviderError(err)) {
         this.post({
           type: "showSettings",
-          settingsCategory: "models",
+          settingsCategory:
+            authRecovery === "install-plugin" ? "plugins" : "models",
         });
       }
       touchChat(this.store, runChatId, {
@@ -3367,6 +3544,24 @@ export class HeadlessPanelHost {
 
   /** Reflect a plugin install / toggle / removal everywhere it is used. */
   private afterPluginChange(): void {
+    try {
+      if (
+        provisionPluginSettingsFile(
+          this.opts.settingsPath,
+          this.opts.workspaceRoot || process.cwd()
+        )
+      ) {
+        this.reloadSettings();
+        this.postSettingsPayload();
+        this.post({
+          type: "modelsUpdated",
+          models: this.modelsForUi(),
+          selectedModel: this.selectedModel,
+        });
+      }
+    } catch {
+      /* best-effort provisioning */
+    }
     this.postPluginsList();
     getMcpManager()?.reloadCustomConfigs();
     this.postMcpServersList();

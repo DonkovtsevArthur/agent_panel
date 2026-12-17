@@ -6074,6 +6074,21 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   transition: border-color 0.12s ease, background 0.12s ease;
 }
 
+.settings-model-row .settings-model-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.settings-model-params .settings-field {
+  margin-bottom: 8px;
+}
+
+.settings-model-params .settings-input {
+  width: 100%;
+}
+
 .settings-models {
   display: flex;
   flex-direction: column;
@@ -6193,6 +6208,62 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   font-size: 11px;
   text-align: center;
   opacity: 0.8;
+}
+
+/* Provider sign-in state (plugin command auth / Keycloak). */
+.settings-provider-auth {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--vscode-descriptionForeground, rgba(128, 128, 128, 0.9));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.settings-provider-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.settings-provider-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-provider-login {
+  white-space: nowrap;
+}
+
+/* Plugin provider cards stack actions under the info so the name, URL and
+   sign-in state get the full column width instead of a 1-character strip. */
+.settings-provider-head.settings-provider-plugin {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.settings-provider-plugin .settings-model-info {
+  flex: 1 1 100%;
+}
+
+.settings-provider-plugin .settings-provider-actions {
+  width: 100%;
+  margin-left: auto;
+}
+
+.settings-provider-auth[data-auth-state="signed-in"] {
+  color: var(--vscode-testing-iconPassed, #388a34);
+}
+
+.settings-provider-auth[data-auth-state="error"],
+.settings-provider-auth[data-auth-state="signed-out"] {
+  color: var(--vscode-errorForeground, #f14c4c);
 }
 
 /* Read-only marker for plugin-contributed providers/models. */

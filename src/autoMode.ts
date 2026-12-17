@@ -16,6 +16,12 @@
  *      "how do I run tests?" stays a question).
  *   7. Explain / definition verbs («объясни», "explain") → ask.
  *   8. Trailing "?" → ask.
+ *   8a. Shell / VCS forensics (git log, «на какие версии мы меняли?»,
+ *       "who changed this?") → agent, checked BEFORE the question rules:
+ *       Ask/Plan only get READ_ONLY_TOOLS (read/grep/ls, no bash), so a
+ *       question that needs command output must not land in Ask — the model
+ *       would answer "no shell in Ask mode" instead of running the read-only
+ *       command. Agent is a superset for answers, so the over-routing is safe.
  *   9. Fallback → agent (in a coding panel an ambiguous prompt usually means
  *      "do it"; agent can still answer a question, ask cannot edit).
  *
@@ -46,6 +52,44 @@ const PLAN_INTENT_RE = new RegExp(
     "\\b(?:implementation|migration|refactor)\\s+plan\\b",
     "\\bhow\\s+(?:should|would|could|can)\\s+(?:i|we|you)\\s+(?:implement|build|add|create|write|refactor|migrate|structure|design|approach)\\b",
     "\\bhow\\s+best\\s+to\\b",
+  ].join("|"),
+  "i"
+);
+
+/**
+ * Shell / VCS forensics: the answer needs command output (git log/diff/blame,
+ * «на какие версии мы меняли?», "who changed this file?"). Ask/Plan only get
+ * READ_ONLY_TOOLS — no bash — so these must resolve to agent even when phrased
+ * as a question or an explanation («объясни историю изменений»).
+ *
+ * RU stems rely on morphology + `(?![а-яё])` (JS `\b` is ASCII-only); optional
+ * verb endings keep «меняли/менялось» in while «правила» (rules) stays out.
+ */
+const SHELL_NEED_RE = new RegExp(
+  [
+    // Any git mention: «git log по package.json», "git blame this file".
+    "\\bgit\\b",
+    // Other command-line tools: «запусти npm test», "run cargo build".
+    "\\b(?:npm|pnpm|yarn|npx|node|tsc|eslint|jest|vitest|pytest|cargo|go|pip|uv|make|docker|kubectl|curl|wget)\\b",
+    // RU history / forensics: «история версий», «кто менял», «что менялось».
+    "истори",
+    "коммит",
+    "менял(?:и|а|ось|ись)?(?![а-яё])",
+    "изменял(?:и|а|ось|ись)?(?![а-яё])",
+    "правил(?:и)?(?![а-яё])",
+    "трогал(?:и|а)?(?![а-яё])",
+    "обновлял(?:и|а)?(?![а-яё])",
+    "добавлял(?:и|а)?(?![а-яё])",
+    "удалял(?:и|а)?(?![а-яё])",
+    "(?:какие|на\\s+какие|сколько)\\s+верси",
+    // «покажи/выведи вывод, лог, результат» — read-only, but needs bash.
+    "(?:покажи|выведи|приведи|дай)\\s+(?:мне\\s+)?(?:вывод|лог|результат|итог)",
+    // EN history / forensics.
+    "\\b(?:who|when|what|which)\\s+(?:last\\s+)?(?:changed|modified|updated|committed|touched|bumped|removed|added)\\b",
+    "\\b(?:commit|version|change)\\s+history\\b",
+    "\\bchangelog\\b",
+    "\\bblame\\b",
+    "\\b(?:show|print|run|give\\s+me)\\s+(?:me\\s+)?(?:the\\s+)?(?:output|log|history|diff|result)\\b",
   ].join("|"),
   "i"
 );
@@ -203,6 +247,11 @@ export function resolveAutoMode(userText: string): AutoResolvedModeId {
   }
   if (PLAN_INTENT_RE.test(text)) {
     return "plan";
+  }
+  // Shell / VCS forensics («на какие версии мы меняли?», "who changed this?")
+  // → agent even as a question: Ask has no bash, so it could only apologize.
+  if (SHELL_NEED_RE.test(text)) {
+    return "agent";
   }
   if (RU_IMPERATIVE_RE.test(text)) {
     return "agent";
