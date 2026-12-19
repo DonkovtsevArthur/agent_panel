@@ -233,6 +233,9 @@ class HarborHostBridge(
         if (!theme) {
           theme = document.createElement('style');
           theme.id = 'harbor-jb-theme';
+          // CSP: a created <style> needs the page nonce (same trick as panel.js)
+          var tagged = document.querySelector('style[nonce],script[nonce]');
+          if (tagged && tagged.nonce) theme.setAttribute('nonce', tagged.nonce);
           document.head.appendChild(theme);
         }
         theme.textContent = $themeJson;
@@ -928,8 +931,10 @@ class HarborHostBridge(
         } else if (!imagesOnly) {
           // Non-image: send path reference when possible
           try {
-            val bytes = io.readBytes()
-            if (bytes.size <= 256 * 1024) {
+            // Size check before read: readBytes() would pull the whole file in
+            val maxBytes = 256 * 1024
+            val bytes = io.inputStream().use { it.readNBytes(maxBytes + 1) }
+            if (bytes.size <= maxBytes) {
               val b64 = Base64.getEncoder().encodeToString(bytes)
               attachments.add(
                 mapOf(

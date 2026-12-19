@@ -34,6 +34,9 @@
    * VS Code never sets __harborHost, so this stays inert there.
    */
   let settingsShownAt = 0;
+  /** Streaming re-render throttle (~10/sec): the full markdown render is O(n). */
+  const STREAM_RENDER_MIN_INTERVAL_MS = 100;
+  let streamingLastRenderAt = 0;
 
   function settingsSwitchSuppressed() {
     if (
@@ -665,11 +668,20 @@
           panelState.streamingEl.dataset.raw = "";
         }
         panelState.streamingEl.dataset.raw = (panelState.streamingEl.dataset.raw || "") + msg.text;
+        // Full re-render of the accumulated markdown is O(n) in the answer
+        // size — doing it on every animation frame locks the panel on
+        // multi-hundred-KB answers. Throttle to ~10 renders/sec; the final
+        // chunk is always rendered by assistantDone.
         if (!panelState.streamingRenderScheduled) {
           panelState.streamingRenderScheduled = true;
-          requestAnimationFrame(() => {
+          const delay = Math.max(
+            0,
+            streamingLastRenderAt + STREAM_RENDER_MIN_INTERVAL_MS - Date.now()
+          );
+          setTimeout(() => {
             panelState.streamingRenderScheduled = false;
             if (panelState.streamingEl && panelState.streamingEl.isConnected) {
+              streamingLastRenderAt = Date.now();
               setMessageContent(
                 panelState.streamingEl,
                 "assistant",
@@ -677,7 +689,7 @@
               );
               scrollToBottom();
             }
-          });
+          }, delay);
         }
         break;
       case "assistantStreamClear":

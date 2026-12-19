@@ -9,6 +9,8 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 /**
  * Serves the **same** Harbor webview assets as VS Code (`media/panel.*` + fonts)
@@ -23,46 +25,101 @@ class HarborUiServer(
 ) : AutoCloseable {
   private val log = Logger.getInstance(HarborUiServer::class.java)
   private var server: HttpServer? = null
+  private var watchdog: ScheduledExecutorService? = null
   var baseUrl: String = ""
     private set
 
   fun start(): String {
     val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    val port = http.address.port
+    baseUrl = "http://127.0.0.1:$port/"
     http.createContext("/") { exchange -> handle(exchange) }
-    http.executor = Executors.newCachedThreadPool { r ->
+    // Bounded pool: requests are quick local reads, a cached pool is not needed
+    http.executor = Executors.newFixedThreadPool(POOL_SIZE) { r ->
       Thread(r, "harbor-ui-http").apply { isDaemon = true }
+    }
+    watchdog = Executors.newSingleThreadScheduledExecutor { r ->
+      Thread(r, "harbor-ui-http-watchdog").apply { isDaemon = true }
     }
     http.start()
     server = http
-    val port = http.address.port
-    baseUrl = "http://127.0.0.1:$port/"
     log.info("Harbor UI server $baseUrl root=${rootDir.absolutePath}")
     return baseUrl
   }
 
   private fun handle(exchange: HttpExchange) {
+    // Guard against a hung exchange: if the response does not go out in
+    // REQUEST_TIMEOUT_MS, close the connection
+    val guard = watchdog?.schedule(
+      Runnable {
+        try {
+          exchange.close()
+        } catch (_: Throwable) {
+        }
+      },
+      REQUEST_TIMEOUT_MS,
+      TimeUnit.MILLISECONDS,
+    )
     try {
+      if (exchange.requestMethod != "GET") {
+        sendError(exchange, 405, "Method not allowed")
+        return
+      }
+      // We never wait for or read a body — reject an abnormally large request up front
+      val declared = exchange.requestHeaders.getFirst("Content-Length")?.toLongOrNull() ?: 0L
+      if (declared > MAX_REQUEST_BYTES) {
+        sendError(exchange, 413, "Payload too large")
+        return
+      }
       var path = exchange.requestURI.path ?: "/"
       if (path == "/" || path.isBlank()) path = "/index.html"
       // prevent path traversal
       val rel = path.removePrefix("/").replace('\\', '/')
       if (rel.contains("..")) {
-        exchange.sendResponseHeaders(403, -1)
-        exchange.close()
+        sendError(exchange, 403, "Forbidden")
         return
       }
       val file = File(rootDir, rel)
       if (!file.isFile || !file.canonicalPath.startsWith(rootDir.canonicalPath)) {
-        val msg = "Not found: $path".toByteArray(StandardCharsets.UTF_8)
-        exchange.responseHeaders.add("Content-Type", "text/plain; charset=utf-8")
-        exchange.sendResponseHeaders(404, msg.size.toLong())
-        exchange.responseBody.use { it.write(msg) }
+        sendError(exchange, 404, "Not found: $path")
         return
       }
-      val bytes = file.readBytes()
-      exchange.responseHeaders.add("Content-Type", contentType(rel))
-      exchange.responseHeaders.add("Cache-Control", "no-cache")
-      exchange.responseHeaders.add("Access-Control-Allow-Origin", "*")
+      // Size limit is checked before reading; the read itself is bounded so a file
+      // that grows between the check and the read cannot take all the memory
+      val maxBytes = maxBytesFor(rel)
+      if (file.length() > maxBytes) {
+        sendError(exchange, 413, "Too large: $path")
+        return
+      }
+      var bytes = file.inputStream().use { it.readNBytes(maxBytes + 1) }
+      if (bytes.size > maxBytes) {
+        sendError(exchange, 413, "Too large: $path")
+        return
+      }
+      // HTML is rebuilt per request: the CSP nonce goes into the meta tag and nonce=
+      var cspHeader: String? = null
+      if (rel.endsWith(".html")) {
+        val html = String(bytes, StandardCharsets.UTF_8)
+        if (html.contains(HarborWebviewHtml.NONCE_PLACEHOLDER)) {
+          val nonce = HarborWebviewHtml.newNonce()
+          cspHeader = HarborWebviewHtml.csp(nonce)
+          bytes = HarborWebviewHtml.replaceNonce(html, nonce).toByteArray(StandardCharsets.UTF_8)
+        }
+      }
+      val headers = exchange.responseHeaders
+      headers.add("Content-Type", contentType(rel))
+      headers.add("Cache-Control", "no-cache")
+      headers.add("X-Content-Type-Options", "nosniff")
+      headers.add("Referrer-Policy", "no-referrer")
+      if (cspHeader != null) {
+        headers.add("Content-Security-Policy", cspHeader)
+      }
+      // CORS — only the webview's own origin; other origins get no CORS header at all
+      val origin = exchange.requestHeaders.getFirst("Origin")
+      if (!origin.isNullOrBlank() && origin == selfOrigin()) {
+        headers.add("Access-Control-Allow-Origin", origin)
+        headers.add("Vary", "Origin")
+      }
       exchange.sendResponseHeaders(200, bytes.size.toLong())
       exchange.responseBody.use { it.write(bytes) }
     } catch (t: Throwable) {
@@ -72,6 +129,29 @@ class HarborUiServer(
       } catch (_: IOException) {
       }
       exchange.close()
+    } finally {
+      guard?.cancel(false)
+    }
+  }
+
+  private fun sendError(exchange: HttpExchange, code: Int, message: String) {
+    val msg = message.toByteArray(StandardCharsets.UTF_8)
+    exchange.responseHeaders.add("Content-Type", "text/plain; charset=utf-8")
+    exchange.responseHeaders.add("X-Content-Type-Options", "nosniff")
+    exchange.responseHeaders.add("Referrer-Policy", "no-referrer")
+    exchange.sendResponseHeaders(code, msg.size.toLong())
+    exchange.responseBody.use { it.write(msg) }
+  }
+
+  /** Origin of the webview page itself (it is loaded from this very server). */
+  private fun selfOrigin(): String = baseUrl.trimEnd('/')
+
+  private fun maxBytesFor(rel: String): Int {
+    // The JS bundle and fonts are inherently larger than text assets — own limit
+    return if (rel.endsWith(".js") || rel.endsWith(".ttf") || rel.endsWith(".woff2")) {
+      MAX_BUNDLE_BYTES
+    } else {
+      MAX_FILE_BYTES
     }
   }
 
@@ -94,9 +174,20 @@ class HarborUiServer(
     } catch (_: Throwable) {
     }
     server = null
+    try {
+      watchdog?.shutdownNow()
+    } catch (_: Throwable) {
+    }
+    watchdog = null
   }
 
   companion object {
+    private const val POOL_SIZE = 8
+    private const val REQUEST_TIMEOUT_MS = 15_000L
+    private const val MAX_REQUEST_BYTES = 32 * 1024L
+    private const val MAX_FILE_BYTES = 256 * 1024
+    private const val MAX_BUNDLE_BYTES = 8 * 1024 * 1024
+
     fun materializeRoot(): File {
       val version = HarborPluginInfo.version().replace(Regex("[^A-Za-z0-9._-]"), "_")
       val base = File(FileUtil.getTempDirectory(), "harbor-agents-ui-$version")

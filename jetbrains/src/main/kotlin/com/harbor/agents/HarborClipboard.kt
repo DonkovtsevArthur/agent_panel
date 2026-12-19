@@ -136,11 +136,14 @@ object HarborClipboard {
 
   private fun osascript(script: String): String {
     val proc = ProcessBuilder("osascript", "-e", script).redirectErrorStream(true).start()
-    val text = proc.inputStream.bufferedReader().readText()
+    // Wait before reading the output: a hung osascript would otherwise block the
+    // calling thread on readText() forever (thread leak). The output here is tiny
+    // (file paths or "ok"/"no"), so it always fits the pipe buffer.
     if (!proc.waitFor(5, TimeUnit.SECONDS)) {
       proc.destroyForcibly()
       return ""
     }
+    val text = proc.inputStream.bufferedReader().use { it.readText() }
     return if (proc.exitValue() == 0) text else ""
   }
 
@@ -198,8 +201,13 @@ object HarborClipboard {
       if (ext !in imageExt) {
         return null
       }
-      val bytes = file.readBytes()
-      if (bytes.isEmpty() || bytes.size > 12 * 1024 * 1024) {
+      val maxBytes = 12 * 1024 * 1024
+      // Size check before read: readBytes() would pull the whole file in
+      if (file.length() <= 0 || file.length() > maxBytes) {
+        return null
+      }
+      val bytes = file.inputStream().use { it.readNBytes(maxBytes + 1) }
+      if (bytes.isEmpty() || bytes.size > maxBytes) {
         return null
       }
       val mime =

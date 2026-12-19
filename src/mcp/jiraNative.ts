@@ -27,6 +27,8 @@ export interface JiraConn {
 }
 
 const REQUEST_TIMEOUT_MS = 30_000;
+/** Hard cap on buffered REST responses (DoS guard); attachments stream via `jiraDownload`. */
+const API_RESPONSE_MAX_BYTES = 20 * 1024 * 1024;
 
 export class JiraApiError extends Error {
   constructor(
@@ -75,9 +77,36 @@ export function jiraRequest(
         },
       },
       (res) => {
+        const tooBigError = () =>
+          new Error(
+            `Jira response is larger than ${Math.max(1, Math.round(API_RESPONSE_MAX_BYTES / 1024 / 1024))} MB`
+          );
+        if (Number(res.headers["content-length"]) > API_RESPONSE_MAX_BYTES) {
+          res.resume();
+          req.destroy();
+          reject(tooBigError());
+          return;
+        }
         const chunks: Buffer[] = [];
-        res.on("data", (c: Buffer) => chunks.push(c));
+        let size = 0;
+        let tooBig = false;
+        res.on("data", (c: Buffer) => {
+          if (tooBig) {
+            return;
+          }
+          size += c.length;
+          if (size > API_RESPONSE_MAX_BYTES) {
+            tooBig = true;
+            reject(tooBigError());
+            req.destroy();
+            return;
+          }
+          chunks.push(c);
+        });
         res.on("end", () => {
+          if (tooBig) {
+            return;
+          }
           const status = res.statusCode || 0;
           const text = Buffer.concat(chunks).toString("utf8");
           let data: unknown = undefined;

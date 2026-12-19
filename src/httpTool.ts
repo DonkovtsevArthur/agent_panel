@@ -26,6 +26,8 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_TIMEOUT_MS = 20_000;
 const MAX_REQUEST_BODY_CHARS = 32_000;
 const MAX_RESPONSE_CHARS = 64_000;
+/** Streaming byte cap on the response body (DoS guard); chars are cut after. */
+const MAX_RESPONSE_BYTES = 512 * 1024;
 const MAX_REDIRECTS = 3;
 
 export const HTTP_METHODS = [
@@ -93,9 +95,43 @@ function headerRecord(raw: unknown): Record<string, string> {
   return out;
 }
 
+/**
+ * Read at most `maxBytes` of a response body while streaming (DoS guard): the
+ * rest of the stream is dropped instead of buffering an unbounded download.
+ * Exported for tests.
+ */
+export async function readBodyCappedBytes(
+  response: Response,
+  maxBytes: number
+): Promise<Buffer> {
+  const body = response.body;
+  if (!body) {
+    // Non-streaming stub / environment: buffer once and cap afterwards.
+    return Buffer.from(await response.arrayBuffer()).subarray(0, maxBytes);
+  }
+  const reader = body.getReader();
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    const chunk = Buffer.from(value);
+    size += chunk.length;
+    if (size > maxBytes) {
+      chunks.push(chunk.subarray(0, chunk.length - (size - maxBytes)));
+      await reader.cancel().catch(() => undefined);
+      break;
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 async function readBodyCapped(response: Response): Promise<string> {
   try {
-    const text = await response.text();
+    const text = (await readBodyCappedBytes(response, MAX_RESPONSE_BYTES)).toString("utf8");
     if (text.length > MAX_RESPONSE_CHARS) {
       return `${text.slice(0, MAX_RESPONSE_CHARS)}\n… (response truncated at ${MAX_RESPONSE_CHARS} chars)`;
     }

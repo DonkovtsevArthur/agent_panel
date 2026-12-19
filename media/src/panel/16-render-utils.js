@@ -799,6 +799,28 @@
     return "variable";
   }
 
+  /**
+   * `/\.\s*$/` on the text before a token ⇔ the whitespace run in front of it
+   * plus the character before that — computed in place instead of copying the
+   * whole prefix per token (which made rendering O(n²)).
+   */
+  function dotContextBefore(source, index) {
+    let i = index;
+    while (i > 0 && /\s/.test(source[i - 1])) {
+      i -= 1;
+    }
+    return source.slice(i > 0 ? i - 1 : 0, index);
+  }
+
+  /** `/^\s*\(/` on the text after a token ⇔ its whitespace run + `(` if any. */
+  function parenContextAfter(source, index) {
+    let i = index;
+    while (i < source.length && /\s/.test(source[i])) {
+      i += 1;
+    }
+    return source.slice(index, source[i] === "(" ? i + 1 : i);
+  }
+
   function highlightCode(text, language) {
     const source = String(text || "");
     const commentPattern =
@@ -811,24 +833,29 @@
         "|'(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\"|`(?:\\\\.|[^`\\\\])*`|\\b\\d+(?:\\.\\d+)?\\b|\\b[A-Za-z_$][\\w$]*\\b)",
       "g"
     );
-    let html = "";
+    // Parts are accumulated and joined once: `html += slice(...)` per token
+    // re-copied the rendered output on every token (O(n²) on big blocks).
+    const parts = [];
     let cursor = 0;
     let match;
     while ((match = tokenRe.exec(source))) {
-      html += escapeHtml(source.slice(cursor, match.index));
+      parts.push(escapeHtml(source.slice(cursor, match.index)));
       const token = match[0];
       const kind = codeTokenClass(
         token,
         language,
-        source.slice(0, match.index),
-        source.slice(match.index + token.length)
+        dotContextBefore(source, match.index),
+        parenContextAfter(source, match.index + token.length)
       );
-      html += kind
-        ? `<span class="syntax-${kind}">${escapeHtml(token)}</span>`
-        : escapeHtml(token);
+      parts.push(
+        kind
+          ? `<span class="syntax-${kind}">${escapeHtml(token)}</span>`
+          : escapeHtml(token)
+      );
       cursor = match.index + token.length;
     }
-    return html + escapeHtml(source.slice(cursor));
+    parts.push(escapeHtml(source.slice(cursor)));
+    return parts.join("");
   }
 
   const MARKDOWN_FENCE_LANGS = new Set(["markdown", "md", "gfm", "mdx"]);

@@ -151,8 +151,13 @@
       const badges = card.querySelectorAll(".mcp-badge");
       if (badges[0]) badges[0].textContent = pluginSourceLabel(plugin.source);
       if (badges[1]) badges[1].textContent = `v${plugin.version || "0.0.0"}`;
+      const metaParts = [...contributes];
+      if (plugin.source === "workspace" && !plugin.enabled) {
+        // A repo-shipped plugin stays off until the user opts in.
+        metaParts.unshift(t("pluginsWorkspaceOptIn"));
+      }
       card.querySelector(".mcp-server-meta").textContent =
-        contributes.join(" · ");
+        metaParts.join(" · ");
       const errEl = /** @type {HTMLElement | null} */ (
         card.querySelector(".plugin-error")
       );

@@ -5931,7 +5931,9 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     if (!pluginName) {
       return;
     }
-    setPluginEnabled(pluginName, enabled);
+    setPluginEnabled(pluginName, enabled, {
+      cwd: this.workspaceCwdForSkills(),
+    });
     this.afterPluginChange();
   }
 

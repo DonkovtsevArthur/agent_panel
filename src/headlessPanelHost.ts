@@ -3597,7 +3597,9 @@ export class HeadlessPanelHost {
     if (!pluginName) {
       return { ok: false };
     }
-    setPluginEnabled(pluginName, enabled);
+    setPluginEnabled(pluginName, enabled, {
+      cwd: this.opts.workspaceRoot || process.cwd(),
+    });
     this.afterPluginChange();
     return { ok: true };
   }

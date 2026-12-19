@@ -28,6 +28,7 @@ import {
   type PluginToolContribution,
 } from "./manifest";
 import { expandOpenApiTool, type PluginToolWithOwner } from "./openapiTools";
+import { workspaceIsTrusted } from "../piInstructions";
 
 export type HarborPluginSource = "workspace" | "global";
 
@@ -82,6 +83,15 @@ export interface ListPluginsOptions {
   force?: boolean;
   /** Override the disabled-names state (tests). */
   disabled?: string[];
+  /** Override the explicitly-enabled workspace plugin names (tests). */
+  workspaceEnabled?: string[];
+  /**
+   * Workspace trust from the host (`vscode.workspace.isTrusted`). `false`
+   * drops `<workspace>/.harbor/plugins` entirely — an untrusted workspace must
+   * not contribute hooks / tools / rules (same rule as the project `.pi/`
+   * copy). Defaults to `workspaceIsTrusted()`; headless hosts count as trusted.
+   */
+  isTrusted?: boolean;
 }
 
 const STATE_FILE = path.join(os.homedir(), ".harbor", "plugins-state.json");
@@ -89,7 +99,13 @@ const CACHE_TTL_MS = 1500;
 
 const cache = new Map<
   string,
-  { at: number; disabled: string[]; plugins: HarborPluginInfo[] }
+  {
+    at: number;
+    disabled: string[];
+    workspaceEnabled: string[];
+    isTrusted: boolean;
+    plugins: HarborPluginInfo[];
+  }
 >();
 
 export function globalPluginsRoot(): string {
@@ -108,45 +124,112 @@ export function invalidatePluginsCache(): void {
   cache.clear();
 }
 
-/** Disabled plugin names (enable/disable state shared by both IDEs). */
-export function readPluginsState(): string[] {
+/** Enable/disable + opt-in state persisted in `~/.harbor/plugins-state.json`. */
+interface PluginStateFile {
+  disabled: string[];
+  workspaceEnabled: string[];
+}
+
+function cleanNameList(value: unknown): string[] {
+  return (Array.isArray(value) ? value : [])
+    .map((n: unknown) => String(n || "").trim())
+    .filter(Boolean)
+    .filter((n: string, i: number, all: string[]) => all.indexOf(n) === i);
+}
+
+function readPluginStateFile(): PluginStateFile {
   try {
     const raw = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
-    const disabled = raw && Array.isArray(raw.disabled) ? raw.disabled : [];
-    return disabled
-      .map((n: unknown) => String(n || "").trim())
-      .filter(Boolean)
-      .filter((n: string, i: number, all: string[]) => all.indexOf(n) === i);
+    return {
+      disabled: cleanNameList(raw?.disabled),
+      workspaceEnabled: cleanNameList(raw?.workspaceEnabled),
+    };
   } catch {
-    return [];
+    return { disabled: [], workspaceEnabled: [] };
   }
 }
 
-/** Toggle one plugin; returns the new disabled list. */
+function writePluginStateFile(state: PluginStateFile): void {
+  fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
+  fs.writeFileSync(
+    STATE_FILE,
+    `${JSON.stringify(
+      { disabled: state.disabled, workspaceEnabled: state.workspaceEnabled },
+      null,
+      2
+    )}\n`,
+    "utf8"
+  );
+}
+
+/** Disabled plugin names (enable/disable state shared by both IDEs). */
+export function readPluginsState(): string[] {
+  return readPluginStateFile().disabled;
+}
+
+/**
+ * Workspace plugins the user explicitly enabled. A plugin shipped inside
+ * `<workspace>/.harbor/plugins` starts **disabled**: checking out a repo must
+ * never be enough to run its hooks / tools (they execute without approval) —
+ * the user has to turn it on in Settings -> Plugins first.
+ */
+export function readWorkspacePluginsState(): string[] {
+  return readPluginStateFile().workspaceEnabled;
+}
+
+/**
+ * Toggle one plugin; returns the new disabled list. Workspace plugins need
+ * `opts.source: "workspace"` (or `opts.cwd`) so that enabling one records the
+ * explicit opt-in in `workspaceEnabled`.
+ */
 export function setPluginEnabled(
   name: string,
-  enabled: boolean
+  enabled: boolean,
+  opts: { source?: HarborPluginSource; cwd?: string } = {}
 ): string[] {
   const key = String(name || "").trim();
   if (!key) {
     return readPluginsState();
   }
-  const disabled = readPluginsState().filter((n) => n !== key);
+  const state = readPluginStateFile();
+  let source = opts.source;
+  if (!source && opts.cwd) {
+    source = findHarborPlugin(opts.cwd, key, { force: true })?.source;
+  }
+  const disabled = state.disabled.filter((n) => n !== key);
   if (!enabled) {
     disabled.push(key);
   }
+  const workspaceEnabled = state.workspaceEnabled.filter((n) => n !== key);
+  if (enabled && source === "workspace") {
+    workspaceEnabled.push(key);
+  }
   try {
-    fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
-    fs.writeFileSync(
-      STATE_FILE,
-      `${JSON.stringify({ disabled }, null, 2)}\n`,
-      "utf8"
-    );
+    writePluginStateFile({ disabled, workspaceEnabled });
   } catch {
     /* state stays in-memory for this call */
   }
   invalidatePluginsCache();
   return disabled;
+}
+
+/** Drop a workspace plugin's explicit opt-in (used when a plugin is removed). */
+export function clearWorkspacePluginConsent(name: string): void {
+  const key = String(name || "").trim();
+  if (!key) {
+    return;
+  }
+  const state = readPluginStateFile();
+  const workspaceEnabled = state.workspaceEnabled.filter((n) => n !== key);
+  if (workspaceEnabled.length === state.workspaceEnabled.length) {
+    return;
+  }
+  try {
+    writePluginStateFile({ ...state, workspaceEnabled });
+  } catch {
+    /* state stays in-memory for this call */
+  }
+  invalidatePluginsCache();
 }
 
 function isInside(parent: string, child: string): boolean {
@@ -192,7 +275,8 @@ function expandRuleEntry(rootDir: string, entry: string): string[] {
 function readPluginDir(
   dir: string,
   source: HarborPluginSource,
-  disabled: string[]
+  disabled: string[],
+  workspaceEnabled: string[]
 ): HarborPluginInfo | undefined {
   const manifestPath = path.join(dir, PLUGIN_MANIFEST_FILE);
   let raw: unknown;
@@ -355,7 +439,11 @@ function readPluginDir(
     version: manifest.version,
     rootDir: dir,
     source,
-    enabled: !disabled.includes(manifest.name),
+    // Global plugins are on unless disabled; workspace plugins are opt-in
+    // (`workspaceEnabled`) — see readWorkspacePluginsState().
+    enabled:
+      !disabled.includes(manifest.name) &&
+      (source === "global" || workspaceEnabled.includes(manifest.name)),
     contributions,
     errors: loadErrors,
   };
@@ -364,7 +452,8 @@ function readPluginDir(
 function scanRoot(
   root: string,
   source: HarborPluginSource,
-  disabled: string[]
+  disabled: string[],
+  workspaceEnabled: string[]
 ): HarborPluginInfo[] {
   let entries: fs.Dirent[];
   try {
@@ -377,7 +466,12 @@ function scanRoot(
     if (!entry.isDirectory() && !entry.isSymbolicLink()) {
       continue;
     }
-    const plugin = readPluginDir(path.join(root, entry.name), source, disabled);
+    const plugin = readPluginDir(
+      path.join(root, entry.name),
+      source,
+      disabled,
+      workspaceEnabled
+    );
     if (plugin) {
       out.push(plugin);
     }
@@ -388,38 +482,68 @@ function scanRoot(
 /**
  * All plugins found for `cwd` (workspace shadows global on name collision).
  * Broken manifests are included with `errors` so Settings can show them.
+ *
+ * Workspace plugins are ignored in an untrusted workspace and start disabled
+ * until the user opts in — a checked-out repo must not be able to run
+ * commands just by shipping `.harbor/plugins/`.
  */
 export function listHarborPlugins(
   cwd: string,
   opts: ListPluginsOptions = {}
 ): HarborPluginInfo[] {
   const disabled = opts.disabled ?? readPluginsState();
+  const workspaceEnabled = opts.workspaceEnabled ?? readWorkspacePluginsState();
+  const isTrusted = opts.isTrusted ?? workspaceIsTrusted();
   const cached = cache.get(cwd);
   if (
     !opts.force &&
     !opts.disabled &&
+    !opts.workspaceEnabled &&
+    opts.isTrusted === undefined &&
     cached &&
     Date.now() - cached.at < CACHE_TTL_MS &&
-    JSON.stringify(cached.disabled) === JSON.stringify(disabled)
+    JSON.stringify(cached.disabled) === JSON.stringify(disabled) &&
+    JSON.stringify(cached.workspaceEnabled) ===
+      JSON.stringify(workspaceEnabled) &&
+    cached.isTrusted === isTrusted
   ) {
     return cached.plugins;
   }
   const byName = new Map<string, HarborPluginInfo>();
   // Global first — workspace entries overwrite on collision.
-  for (const plugin of scanRoot(globalPluginsRoot(), "global", disabled)) {
-    byName.set(plugin.name, plugin);
-  }
   for (const plugin of scanRoot(
-    workspacePluginsRoot(cwd),
-    "workspace",
-    disabled
+    globalPluginsRoot(),
+    "global",
+    disabled,
+    workspaceEnabled
   )) {
     byName.set(plugin.name, plugin);
+  }
+  // When the workspace root *is* the home dir there is only one store — do not
+  // re-read the same plugins as workspace ones (that would shadow them and
+  // demand a workspace opt-in for the user's own global installs).
+  const workspaceRoot = path.resolve(workspacePluginsRoot(cwd));
+  const globalRoot = path.resolve(globalPluginsRoot());
+  if (isTrusted && workspaceRoot !== globalRoot) {
+    for (const plugin of scanRoot(
+      workspaceRoot,
+      "workspace",
+      disabled,
+      workspaceEnabled
+    )) {
+      byName.set(plugin.name, plugin);
+    }
   }
   const plugins = [...byName.values()].sort((a, b) =>
     a.name.localeCompare(b.name)
   );
-  cache.set(cwd, { at: Date.now(), disabled, plugins });
+  cache.set(cwd, {
+    at: Date.now(),
+    disabled,
+    workspaceEnabled,
+    isTrusted,
+    plugins,
+  });
   return plugins;
 }
 

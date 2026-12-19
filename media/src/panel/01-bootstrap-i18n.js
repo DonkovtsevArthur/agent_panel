@@ -152,6 +152,8 @@
       pluginsInstallPlaceholder: "Local folder, git URL, .tgz or npm package",
       pluginsScopeGlobal: "All workspaces",
       pluginsScopeWorkspace: "This workspace",
+      pluginsWorkspaceOptIn:
+        "Off until you turn it on — its hooks and tools run without approval",
       pluginsEmpty: "No plugins installed.",
       pluginsStateHint:
         "A disabled plugin contributes nothing. On/off state is shared between VS Code and WebStorm.",
@@ -821,6 +823,8 @@
       pluginsInstallPlaceholder: "Папка, git URL, .tgz или npm-пакет",
       pluginsScopeGlobal: "Все проекты",
       pluginsScopeWorkspace: "Этот проект",
+      pluginsWorkspaceOptIn:
+        "Выключен, пока вы не включите: хуки и инструменты работают без подтверждения",
       pluginsEmpty: "Плагины не установлены.",
       pluginsStateHint:
         "Выключенный плагин ничего не добавляет. Состояние вкл/выкл общее для VS Code и WebStorm.",

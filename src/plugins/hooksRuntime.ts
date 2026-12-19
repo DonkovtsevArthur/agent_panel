@@ -45,41 +45,69 @@ export function peekPluginAppendPrompts(): string[] {
 export function substitutePluginTemplate(
   template: string,
   pluginId: string,
-  input: unknown
+  input: unknown,
+  opts: { shellQuote?: boolean } = {}
 ): string {
   const settings = readPluginSettings(pluginId);
   const inputRow =
     input && typeof input === "object" && !Array.isArray(input)
       ? (input as Record<string, unknown>)
       : {};
+  // Values substituted into a shell command line come from tool input — i.e.
+  // from the model, and therefore from prompt injection. Quoting is the only
+  // thing keeping `x; rm -rf ~` from becoming a second command.
+  const out = (value: unknown): string => {
+    const text = String(value);
+    return opts.shellQuote ? shellQuoteValue(text) : text;
+  };
   return String(template).replace(
     /\$settings\.([a-z][a-z0-9_]*)|\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([a-z][a-z0-9_]*)/g,
     (match, settingsKey, envKey, inputKey) => {
       if (settingsKey) {
         const value = settings[settingsKey];
-        return value === undefined || value === null ? "" : String(value);
+        return value === undefined || value === null ? "" : out(value);
       }
       if (envKey) {
-        return process.env[envKey] ?? "";
+        return out(process.env[envKey] ?? "");
       }
       if (inputKey) {
         const value = inputRow[inputKey];
         if (value === undefined || value === null) {
           return match;
         }
-        return typeof value === "object"
-          ? JSON.stringify(value)
-          : String(value);
+        return out(
+          typeof value === "object" ? JSON.stringify(value) : value
+        );
       }
       return match;
     }
   );
 }
 
-/** Run a manifest-declared command; resolves to the (truncated) output. */
+/**
+ * Quote one substituted value for a shell command line. POSIX gets single
+ * quotes (only `'` needs escaping), Windows `cmd.exe` gets double quotes with
+ * the documented `""` escape for embedded quotes.
+ */
+export function shellQuoteValue(value: string): string {
+  const text = String(value ?? "");
+  if (process.platform === "win32") {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return `'${text.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * Run a manifest-declared command; resolves to the (truncated) output.
+ *
+ * Pass an argv array to run without a shell (the safe path: plugin tools),
+ * or a single string for a manifest shell line (`hooks[].actions[].runCommand`)
+ * — in that case every substituted placeholder must already be quoted via
+ * `substitutePluginTemplate(…, { shellQuote: true })`.
+ */
 export function execPluginCommand(
-  command: string,
-  opts: { cwd?: string; timeoutMs?: number } = {}
+  command: string | string[],
+  opts: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv } = {}
 ): Promise<{ output: string; code: number }> {
   return new Promise((resolve) => {
     let output = "";
@@ -92,12 +120,20 @@ export function execPluginCommand(
       resolve({ output: output.slice(-OUTPUT_LIMIT), code });
     };
     try {
-      const child = spawn(command, {
-        shell: true,
-        cwd: opts.cwd,
-        env: process.env,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      const argv = Array.isArray(command) ? command : undefined;
+      const child = argv
+        ? spawn(argv[0], argv.slice(1), {
+            shell: false,
+            cwd: opts.cwd,
+            env: opts.env ?? process.env,
+            stdio: ["ignore", "pipe", "pipe"],
+          })
+        : spawn(String(command), {
+            shell: true,
+            cwd: opts.cwd,
+            env: opts.env ?? process.env,
+            stdio: ["ignore", "pipe", "pipe"],
+          });
       const onChunk = (chunk: Buffer | string): void => {
         output += String(chunk);
         if (output.length > OUTPUT_LIMIT * 4) {
@@ -199,7 +235,14 @@ async function runHookAction(
       return {};
     }
     case "runCommand": {
-      const command = substitutePluginTemplate(action.command, ctx.pluginId, ctx.input);
+      // Shell line from the manifest; substituted values are quoted so tool
+      // input cannot inject a second command.
+      const command = substitutePluginTemplate(
+        action.command,
+        ctx.pluginId,
+        ctx.input,
+        { shellQuote: true }
+      );
       try {
         const { output, code } = await execPluginCommand(command, {
           cwd: ctx.cwd,

@@ -26,6 +26,12 @@ export const GEN_IMAGES_TOOL = "generate_images";
 export const GEN_IMAGES_STEP_ID = "generate-images";
 /** Thumbnail payload cap for the persisted step (base64 chars). */
 const THUMB_LIMIT = 300_000;
+/** Per-request socket timeout — the tool budget (`timeoutMs`) stays 120 s. */
+const REQUEST_TIMEOUT_MS = 110_000;
+const IMAGE_DOWNLOAD_TIMEOUT_MS = 60_000;
+/** Hard caps on buffered response bodies (DoS guard). */
+const API_MAX_BODY_BYTES = 10 * 1024 * 1024;
+const IMAGE_MAX_BODY_BYTES = 20 * 1024 * 1024;
 
 export interface GenerateImagesConfig {
   /** OpenAI-compatible endpoint (…/images/generations). */
@@ -68,6 +74,56 @@ function pickImageData(json: any): { base64?: string; url?: string } {
   };
 }
 
+function mb(bytes: number): string {
+  return `${Math.round(bytes / 1024 / 1024)} MB`;
+}
+
+/**
+ * Read a response body with a hard byte cap while streaming (DoS guard):
+ * Content-Length is honored when present and the stream is dropped as soon as
+ * the cap is exceeded. Exported for tests.
+ */
+export async function readBodyCapped(
+  response: Response,
+  maxBytes: number,
+  label: string
+): Promise<Buffer> {
+  const declared = Number(
+    response.headers && typeof response.headers.get === "function"
+      ? response.headers.get("content-length")
+      : NaN
+  );
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error(`${label} is larger than ${mb(maxBytes)}`);
+  }
+  const body = response.body;
+  if (!body) {
+    // Non-streaming stub / environment: buffer once and cap afterwards.
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > maxBytes) {
+      throw new Error(`${label} is larger than ${mb(maxBytes)}`);
+    }
+    return buffer;
+  }
+  const reader = body.getReader();
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    const chunk = Buffer.from(value);
+    size += chunk.length;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error(`${label} is larger than ${mb(maxBytes)}`);
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 function saveImage(
   workspaceRoot: string,
   prompt: string,
@@ -84,7 +140,19 @@ function saveImage(
       .slice(0, 40) || "image";
   const ext = bytes.length > 8 && bytes[0] === 0x89 ? "png" : "jpg";
   const file = path.join(dir, `${stamp}-${slug}.${ext}`);
-  fs.writeFileSync(file, bytes);
+  // Write-then-rename: a failed write never leaves a partial image behind.
+  const tmp = `${file}.part`;
+  try {
+    fs.writeFileSync(tmp, bytes);
+    fs.renameSync(tmp, file);
+  } catch (error) {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      // already gone
+    }
+    throw error;
+  }
   return file;
 }
 
@@ -112,8 +180,12 @@ export async function generateImage(
     method: "POST",
     headers,
     body: JSON.stringify(buildImageRequest({ ...input, prompt }, config)),
+    // Abort the socket too — a tool-level timeout alone never kills the request.
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
-  const raw = await response.text();
+  const raw = (
+    await readBodyCapped(response, API_MAX_BODY_BYTES, "generate_images: API response")
+  ).toString("utf8");
   if (!response.ok) {
     throw new Error(
       `generate_images: HTTP ${response.status} ${response.statusText}: ${raw.slice(0, 300)}`
@@ -130,13 +202,18 @@ export async function generateImage(
   if (base64) {
     bytes = Buffer.from(base64, "base64");
   } else if (url) {
-    const image = await fetchImpl(url);
+    const image = await fetchImpl(url, {
+      signal: AbortSignal.timeout(IMAGE_DOWNLOAD_TIMEOUT_MS),
+    });
     if (!image.ok) {
       throw new Error(`generate_images: image download failed (${image.status})`);
     }
-    bytes = Buffer.from(await image.arrayBuffer());
+    bytes = await readBodyCapped(image, IMAGE_MAX_BODY_BYTES, "generate_images: image download");
   } else {
     throw new Error("generate_images: no image in the response");
+  }
+  if (bytes.length > IMAGE_MAX_BODY_BYTES) {
+    throw new Error(`generate_images: image is larger than ${mb(IMAGE_MAX_BODY_BYTES)}`);
   }
   const file = saveImage(workspaceRoot, prompt, bytes);
   const dataUrl = base64 && base64.length <= THUMB_LIMIT

@@ -54,6 +54,40 @@ export function htmlToText(html: string): string {
     : text;
 }
 
+/**
+ * Read at most `maxBytes` of a response body while streaming (DoS guard): the
+ * rest of the stream is dropped instead of buffering an unbounded download.
+ * Exported for tests.
+ */
+export async function readBodyCappedBytes(
+  response: Response,
+  maxBytes: number
+): Promise<Buffer> {
+  const body = response.body;
+  if (!body) {
+    // Non-streaming stub / environment: buffer once and cap afterwards.
+    return Buffer.from(await response.arrayBuffer()).subarray(0, maxBytes);
+  }
+  const reader = body.getReader();
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    const chunk = Buffer.from(value);
+    size += chunk.length;
+    if (size > maxBytes) {
+      chunks.push(chunk.subarray(0, chunk.length - (size - maxBytes)));
+      await reader.cancel().catch(() => undefined);
+      break;
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 function validateWebUrl(raw: unknown): string | undefined {
   const value = String(raw || "").trim();
   if (!value) {
@@ -106,8 +140,8 @@ export function createFetchWebContentTool(createTool: CreateTool): unknown {
         if (!response.ok) {
           return `fetch_web_content: HTTP ${response.status} ${response.statusText}`;
         }
-        const buffer = Buffer.from(await response.arrayBuffer());
-        const body = buffer.subarray(0, MAX_BODY_BYTES).toString("utf8");
+        const buffer = await readBodyCappedBytes(response, MAX_BODY_BYTES);
+        const body = buffer.toString("utf8");
         const contentType = String(response.headers.get("content-type") || "");
         const text = /html|xml/.test(contentType) || /^\s*</.test(body)
           ? htmlToText(body)

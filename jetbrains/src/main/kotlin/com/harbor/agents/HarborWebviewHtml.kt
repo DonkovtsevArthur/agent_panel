@@ -5,6 +5,8 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.io.FileUtil
 import java.io.File
 import java.nio.charset.StandardCharsets
+import java.security.SecureRandom
+import java.util.Base64
 
 /**
  * Materializes the **same** VS Code panel assets (`media/panel.js/css/shell` + fonts)
@@ -14,6 +16,34 @@ import java.nio.charset.StandardCharsets
  */
 object HarborWebviewHtml {
   private val log = Logger.getInstance(HarborWebviewHtml::class.java)
+
+  /**
+   * Nonce marker in the HTML. `HarborUiServer` substitutes a random nonce here on
+   * every request (meta CSP + `nonce=` on script/style must match).
+   */
+  const val NONCE_PLACEHOLDER = "__HARBOR_CSP_NONCE__"
+
+  private val secureRandom = SecureRandom()
+
+  /**
+   * CSP equivalent to VS Code (`src/agentPanelProvider.ts`): everything is denied
+   * except nonced scripts, `'self'` styles/fonts and `data:`/`blob:` images.
+   * Used both in `<meta>` and in the response header — one policy string.
+   */
+  fun csp(nonce: String): String =
+    "default-src 'none'; script-src 'nonce-$nonce'; " +
+      "style-src 'self' 'nonce-$nonce'; font-src 'self'; img-src 'self' data: blob:; " +
+      "base-uri 'none'; form-action 'none';"
+
+  /** Replaces the nonce marker with a concrete value (HTML is rebuilt per request). */
+  fun replaceNonce(html: String, nonce: String): String = html.replace(NONCE_PLACEHOLDER, nonce)
+
+  /** Random CSP nonce — a fresh one per request. */
+  fun newNonce(): String {
+    val raw = ByteArray(16)
+    secureRandom.nextBytes(raw)
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(raw)
+  }
 
   /**
    * Writes `index.html` + copies `panel.css`, `panel.js`, `marked.js`, fonts, shell
@@ -45,13 +75,14 @@ object HarborWebviewHtml {
 <html lang="$lang" data-surface="$surfaceAttr" data-harbor-host="jetbrains" style="scrollbar-color: unset; scrollbar-width: unset">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="${csp(NONCE_PLACEHOLDER)}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>$pageTitle</title>
   <link rel="stylesheet" href="/panel.css?v=$assetVer" />
-  <style id="harbor-jb-theme">
+  <style id="harbor-jb-theme" nonce="$NONCE_PLACEHOLDER">
 $theme
   </style>
-  <style>
+  <style nonce="$NONCE_PLACEHOLDER">
     @font-face {
       font-family: "Material Symbols Outlined";
       font-style: normal;
@@ -130,7 +161,7 @@ $theme
 </head>
 <body>
 $shell
-  <script>
+  <script nonce="$NONCE_PLACEHOLDER">
     (function () {
       var state = null;
       var queue = [];
@@ -156,8 +187,8 @@ $shell
       };
     })();
   </script>
-  <script src="/marked.js?v=$assetVer"></script>
-  <script src="/panel.js?v=$assetVer"></script>
+  <script nonce="$NONCE_PLACEHOLDER" src="/marked.js?v=$assetVer"></script>
+  <script nonce="$NONCE_PLACEHOLDER" src="/panel.js?v=$assetVer"></script>
 </body>
 </html>
     """.trimIndent()
@@ -176,7 +207,8 @@ $shell
   fun buildInline(project: Project, surface: String = "panel"): String {
     val dir = HarborUiServer.materializeRoot()
     materialize(project, dir, surface)
-    return File(dir, "index.html").readText(StandardCharsets.UTF_8)
+    // Without the HTTP server substitute the nonce here, or the policy keeps the marker
+    return replaceNonce(File(dir, "index.html").readText(StandardCharsets.UTF_8), newNonce())
   }
 
   fun build(project: Project, surface: String = "panel"): String = buildInline(project, surface)

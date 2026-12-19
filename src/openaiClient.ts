@@ -54,6 +54,9 @@ export type {
  */
 const SOCKET_TIMEOUT_MS = 120_000; // 2 min idle with no socket activity
 const SSE_READ_TIMEOUT_MS = 90_000; // 90s — max silence between SSE chunks
+/** Hard caps on buffered response bodies (DoS guard). */
+const MAX_JSON_BODY_BYTES = 20 * 1024 * 1024;
+const MAX_ERROR_BODY_BYTES = 1024 * 1024;
 
 /** Kimi / Moonshot family — thinking on by default, special message rules. */
 export function isKimiFamilyModel(model: string): boolean {
@@ -416,6 +419,53 @@ export function resolveRequestMaxTokens(
   return resolveModelRequestMaxTokens(model, requested, kimiMinTokens);
 }
 
+/**
+ * Buffer a response body up to `maxBytes` (DoS guard): past the cap the
+ * request is destroyed and a clear error is raised instead of buffering an
+ * unbounded response.
+ */
+function readCappedBody(
+  req: http.ClientRequest,
+  res: http.IncomingMessage,
+  maxBytes: number,
+  label: string
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let settled = false;
+    res.on("data", (chunk: Buffer) => {
+      if (settled) {
+        return;
+      }
+      size += chunk.length;
+      if (size > maxBytes) {
+        settled = true;
+        reject(
+          new Error(`${label} too large: exceeds the ${Math.round(maxBytes / 1024 / 1024)} MB cap`)
+        );
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    res.on("end", () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    });
+    res.on("error", (error: Error) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(error);
+    });
+  });
+}
+
 function requestJson(
   url: string,
   init: {
@@ -442,14 +492,10 @@ function requestJson(
         agent: getOrCreateHttpAgent(parsed, init.tls),
       },
       (res) => {
-        const chunks: Buffer[] = [];
-        res.on("data", (chunk: Buffer) => chunks.push(chunk));
-        res.on("end", () => {
-          resolve({
-            status: res.statusCode ?? 0,
-            text: Buffer.concat(chunks).toString("utf8"),
-          });
-        });
+        readCappedBody(req, res, MAX_JSON_BODY_BYTES, "API response").then(
+          (text) => resolve({ status: res.statusCode ?? 0, text }),
+          reject
+        );
       }
     );
 
@@ -506,18 +552,10 @@ function requestSse(
       (res) => {
         const status = res.statusCode ?? 0;
         if (status < 200 || status >= 300) {
-          const chunks: Buffer[] = [];
-          res.on("data", (chunk: Buffer) => chunks.push(chunk));
-          res.on("end", () => {
-            reject(
-              new HttpStatusError(
-                status,
-                `API ${status}: ${Buffer.concat(chunks)
-                  .toString("utf8")
-                  .slice(0, 800)}`
-              )
-            );
-          });
+          readCappedBody(req, res, MAX_ERROR_BODY_BYTES, "API error").then(
+            (text) => reject(new HttpStatusError(status, `API ${status}: ${text.slice(0, 800)}`)),
+            reject
+          );
           return;
         }
 

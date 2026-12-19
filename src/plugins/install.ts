@@ -20,8 +20,10 @@ import * as path from "path";
 
 import { parsePluginManifest, PLUGIN_MANIFEST_FILE } from "./manifest";
 import {
+  clearWorkspacePluginConsent,
   globalPluginsRoot,
   invalidatePluginsCache,
+  setPluginEnabled,
   workspacePluginsRoot,
 } from "./loader";
 
@@ -237,6 +239,12 @@ export async function installPlugin(
     }
     fs.renameSync(tmpDest, dest);
     invalidatePluginsCache();
+    if (options.scope === "workspace") {
+      // Installing into the workspace is the user's explicit opt-in for a
+      // workspace plugin — without it such a plugin stays disabled (see
+      // readWorkspacePluginsState).
+      setPluginEnabled(manifest.name, true, { source: "workspace" });
+    }
     return {
       name: manifest.name,
       version: manifest.version,
@@ -277,6 +285,9 @@ export function uninstallPlugin(options: {
     }
   }
   if (removed) {
+    // Drop the workspace opt-in too: re-adding the directory later must not
+    // silently come back enabled.
+    clearWorkspacePluginConsent(name);
     invalidatePluginsCache();
   }
   return removed;
