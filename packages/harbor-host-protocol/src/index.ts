@@ -528,6 +528,15 @@ export type HostToWebview =
       stateFile?: string;
       [key: string]: unknown;
     }
+  | {
+      type: "pluginsInstallResult";
+      ok: boolean;
+      name?: string;
+      version?: string;
+      replaced?: boolean;
+      rootDir?: string;
+      error?: string;
+    }
   | { type: "figmaStatus"; status: unknown }
   | { type: "figmaNeedsConnect"; chatId?: string }
   | { type: "attachmentsAdded"; attachments: unknown[] }
@@ -542,6 +551,7 @@ export type HostToWebview =
       type: "providerAuthStatus";
       providerId: string;
       signedIn: boolean | null;
+      pending?: boolean;
       email?: string;
       expiresAt?: number;
       error?: string;

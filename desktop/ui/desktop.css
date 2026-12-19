@@ -1,0 +1,223 @@
+@font-face {
+  font-family: "Material Symbols Outlined";
+  src: url("fonts/MaterialSymbolsOutlined-24-400.ttf") format("truetype");
+  font-display: block;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/JetBrainsMono-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --vscode-editor-background: #fff;
+  --vscode-editor-foreground: #303238;
+  --vscode-foreground: #303238;
+  --vscode-sideBar-background: #f8f8f8;
+  --vscode-descriptionForeground: #62656d;
+  --vscode-input-background: #fff;
+  --vscode-input-foreground: #303238;
+  --vscode-input-border: #dedfe3;
+  --vscode-input-placeholderForeground: #62656d;
+  --vscode-editorWidget-background: #fff;
+  --vscode-editorWidget-border: #dedfe3;
+  --vscode-panel-border: #e1e2e5;
+  --vscode-focusBorder: #005fb8;
+  --vscode-button-background: #005fb8;
+  --vscode-button-foreground: #fff;
+  --vscode-button-hoverBackground: #004e99;
+  --vscode-textLink-foreground: #005fb8;
+  --vscode-errorForeground: #a1260d;
+  --vscode-toolbar-hoverBackground: #e9e9eb;
+  --vscode-list-inactiveSelectionBackground: #dadada99;
+  --vscode-list-hoverBackground: #00000014;
+}
+
+.desktop-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 42px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.desktop-project-controls {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+
+.desktop-project-menu {
+  position: relative;
+  flex: 0 0 auto;
+  z-index: 20;
+}
+
+.desktop-project-menu summary,
+.desktop-menu-row,
+.desktop-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.desktop-project-menu summary {
+  list-style: none;
+}
+
+.desktop-project-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.desktop-project-menu summary:hover,
+.desktop-project-menu[open] summary,
+.desktop-menu-row:hover,
+.desktop-folder-row:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.desktop-project-popup {
+  position: absolute;
+  top: calc(100% + 4px);
+  min-width: 210px;
+  width: max-content;
+  max-width: min(440px, 85vw);
+  max-height: 65vh;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 8px;
+  background: var(--vscode-editor-background);
+  box-shadow: 0 6px 18px #20242e24;
+}
+
+.desktop-menu-row {
+  width: 100%;
+  min-height: 29px;
+  text-align: left;
+}
+
+.desktop-menu-row[aria-current="true"] {
+  background: var(--vscode-list-inactiveSelectionBackground);
+}
+
+.desktop-project-label,
+.desktop-folder-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-project-label {
+  color: var(--vscode-descriptionForeground);
+}
+
+#agentsScreen > .agents-top {
+  display: none !important;
+}
+
+.desktop-tree-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 6px 10px 8px;
+}
+
+.desktop-tree {
+  min-height: 0;
+  padding: 0 6px 8px;
+  overflow: auto;
+}
+
+.desktop-project-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.desktop-folder-row {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.desktop-folder-row[aria-expanded="true"] > .material-symbols-outlined:first-child,
+.desktop-menu-row[aria-expanded="true"] > .material-symbols-outlined:first-child {
+  transform: rotate(90deg);
+}
+
+.desktop-menu-project-contents {
+  padding: 1px 0 4px 17px;
+}
+
+.desktop-menu-chats.agents-list.is-v2 {
+  padding: 0;
+}
+
+.desktop-folder-row[aria-current="true"] {
+  font-weight: 600;
+}
+
+.desktop-project-chats.agents-list.is-v2 {
+  padding: 1px 0 4px 19px;
+}
+
+.desktop-project-chats[hidden] {
+  display: none;
+}
+
+.desktop-project-empty {
+  margin: 0;
+  padding: 5px 8px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+}
+
+.desktop-status {
+  margin: 0;
+  padding: 10px 20px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.desktop-status.is-error {
+  color: var(--vscode-errorForeground);
+}
+
+html:not([data-desktop-ready]) #workspaceShell,
+html:not([data-desktop-ready]) #settingsScreen,
+html:not([data-desktop-ready]) #archiveScreen,
+#chatAgentName {
+  display: none !important;
+}
+
+#desktopApproval {
+  width: min(480px, 90vw);
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 12px;
+  color: inherit;
+}
+
+#desktopApprovalDetails {
+  max-height: 36vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.desktop-approval-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

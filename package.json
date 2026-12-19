@@ -2,7 +2,7 @@
   "name": "vscode-agent-panel",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "2.9.177",
+  "version": "2.9.182",
   "publisher": "DonkovtsevArthur",
   "license": "MIT",
   "repository": {
@@ -867,8 +867,7 @@
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "clean": "node scripts/clean-out.js",
-    "build:flags": "node scripts/gen-build-flags.js",
-    "compile": "npm run build:protocol && node scripts/gen-build-flags.js && node scripts/clean-out.js && tsc -p ./ && node scripts/sync-bundled-skills.js && node scripts/sync-bundled-plugins.js && node scripts/bundle-mcp.js && node scripts/bundle-sidecar.js && node scripts/bundle-figma-sidecar.js && node scripts/build-panel-esbuild.js && node scripts/bundle-pi.js",
+    "compile": "npm run build:protocol && node scripts/clean-out.js && tsc -p ./ && node scripts/sync-bundled-skills.js && node scripts/sync-bundled-plugins.js && node scripts/bundle-mcp.js && node scripts/bundle-sidecar.js && node scripts/bundle-figma-sidecar.js && node scripts/build-panel-esbuild.js && node scripts/bundle-pi.js",
     "build:protocol": "tsc -p packages/harbor-host-protocol/tsconfig.json",
     "build:core": "npm run build:protocol && tsc -p packages/harbor-core/tsconfig.json",
     "build:sidecar": "npm run compile",
@@ -883,10 +882,9 @@
     "figma:package": "node scripts/package-figma.js",
     "watch": "tsc -watch -p ./",
     "lint": "npm run build:protocol && tsc --noEmit && npm run lint:media",
-    "lint:media": "node scripts/gen-build-flags.js && node scripts/typecheck-panel.js",
-    "lint:media:update": "node scripts/gen-build-flags.js && node scripts/typecheck-panel.js --update",
-    "package": "HARBOR_CORPORATE=0 node scripts/gen-build-flags.js && HARBOR_CORPORATE=0 node scripts/build-panel-esbuild.js && HARBOR_CORPORATE=0 vsce package",
-    "package:corporate": "HARBOR_CORPORATE=1 node scripts/gen-build-flags.js && HARBOR_CORPORATE=1 node scripts/build-panel-esbuild.js && HARBOR_CORPORATE=1 vsce package",
+    "lint:media": "node scripts/typecheck-panel.js",
+    "lint:media:update": "node scripts/typecheck-panel.js --update",
+    "package": "node scripts/build-panel-esbuild.js && vsce package",
     "test": "npm run compile && node --test tests/*.test.js",
     "test:builds": "node scripts/verify-panel-builds.js",
     "build:pi": "node scripts/bundle-pi.js"

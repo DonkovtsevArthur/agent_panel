@@ -51,6 +51,7 @@ import {
   setToolApprovalHook,
   waitForToolApprovalResult,
 } from "./toolApproval";
+import { setPluginAuthLoginUrlOpener } from "./plugins/authRuntime";
 import { seedDefaultHarborSkills } from "./harborSkills";
 import { seedDefaultHarborPlugins } from "./plugins/seed";
 import { provisionPluginSettingsFile } from "./plugins/provision";
@@ -218,6 +219,9 @@ function main(): void {
   HarborHeadless.setOpenExternalHook(async (url) => {
     writeNotification("host.openExternal", { url });
   });
+  setPluginAuthLoginUrlOpener((url) => {
+    writeNotification("host.openExternal", { url });
+  });
   setToolApprovalHook(async (request) => {
     const requestId = `appr-${Date.now()}-${randomUUID().replace(/-/g, "").slice(0, 8)}`;
     writeNotification("host.requestToolApproval", {
@@ -292,6 +296,9 @@ function main(): void {
 
   const original = core.handleMethod.bind(core);
   core.handleMethod = async (method, params) => {
+    if (method === "webview.reveal") {
+      return panel.revealPanel();
+    }
     if (method === "webview.handle") {
       return panel.handleWebviewMessage(
         params as { type: string; [key: string]: unknown }

@@ -65,6 +65,40 @@
     );
   }
 
+  export function setPluginsInstallResult(result) {
+    const status = document.getElementById("pluginsInstallStatus");
+    if (!status) {
+      return;
+    }
+    const ok = !result || result.ok !== false;
+    if (ok) {
+      const name = String((result && result.name) || "");
+      const rootDir = String((result && result.rootDir) || "");
+      status.textContent = t(
+        result && result.replaced ? "pluginsUpdated" : "pluginsInstalled",
+        name,
+        rootDir
+      );
+    } else {
+      const error = String((result && result.error) || "");
+      status.textContent = t("pluginsInstallFailed", error);
+    }
+    status.dataset.state = ok ? "ok" : "error";
+    status.classList.toggle("is-error", !ok);
+    status.hidden = false;
+  }
+
+  function clearPluginsInstallResult() {
+    const status = document.getElementById("pluginsInstallStatus");
+    if (!status) {
+      return;
+    }
+    status.hidden = true;
+    status.textContent = "";
+    status.classList.remove("is-error");
+    delete status.dataset.state;
+  }
+
   export function renderPluginsSettings() {
     const list = document.getElementById("pluginsList");
     const empty = document.getElementById("pluginsEmpty");
@@ -204,6 +238,7 @@
       if (!spec) {
         return;
       }
+      clearPluginsInstallResult();
       host.postMessage({
         type: "pluginsInstall",
         spec,

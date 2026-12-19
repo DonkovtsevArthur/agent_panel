@@ -1,6 +1,5 @@
   import { panelState } from "./lib/panel-state.js";
   import { host, t } from "./01-bootstrap-i18n.js";
-  import { CORPORATE_BUILD, CORPORATE_PROVIDER_PRESETS } from "./corporate-config.js";
   import { fetchModelsAddBtn, fetchModelsList, fetchModelsModal, fetchModelsSearch, fetchModelsSearchWrap, fetchModelsSelectNewBtn, fetchModelsSelectWrap, fetchModelsStatus, fetchModelsTitle, modelEditApiList, modelEditApiPane, modelEditApiSearch, modelEditApiSearchWrap, modelEditApiSelectNewBtn, modelEditApiStatus, modelEditContext, modelEditDoneBtn, modelEditId, modelEditJsonPane, modelEditLabel, modelEditManualPane, modelEditModal, modelEditNewProvider, modelEditNewProviderId, modelEditNewProviderKey, modelEditNewProviderName, modelEditNewProviderUrl, modelEditOutput, modelEditProvider, modelEditTabs, modelEditTitle, modelEditVision, NEW_PROVIDER_VALUE, providerConnById, providerConnStatusEl, providerEditApiKey, providerEditBaseUrl, providerEditId, providerEditModal, providerEditName, providerEditPromptCache, providerEditProtocol, providerEditStatusUrl, providerEditTitle, settingsCommitModelList, settingsFigmaConnectBtn, settingsFigmaDisconnectBtn, settingsFigmaPatBlock, settingsFigmaPatConnectBtn, settingsFigmaStatus, settingsJsonHint, settingsModelsHint, settingsModelsJson, settingsModelsList, settingsProvidersHint, settingsProvidersList, settingsRejectUnauthorized, settingsSaveStatus, settingsVisionModelList } from "./02-dom-refs.js";
   import { CLOUD_DOWNLOAD_ICON, DELETE_ICON, DELETE_SWEEP_ICON, guessModelSupportsVision, HEART_ICON, INFO_ICON, resolveModelSupportsVision, SETTINGS_ICON } from "./04-i18n-apply.js";
   import { renderMcpServersList } from "./12-settings-mcp-skills.js";
@@ -325,10 +324,15 @@
     renderSettingsModels();
     fillModelProviderSelect(modelEditProvider?.value || "");
     schedulePersistSettings(0);
-    // Corporate Gennadiy gateway: open the login form as soon as the
-    // provider is saved — no need to hit 401 first.
-    if (looksLikeGennadiyProvider(next)) {
-      host.postMessage({ type: "gennadiyLogin" });
+    // Sign in as soon as the provider is saved — no need to hit 401 first.
+    // The host resolves the row's effective auth (a hand-made row on a plugin
+    // gateway inherits the plugin's `command` block, docs/plugins.md) and runs
+    // its `loginCommand`; a row without an interactive login is a no-op.
+    if (next.id) {
+      host.postMessage({
+        type: "gennadiyLogin",
+        providerId: String(next.id).trim(),
+      });
     }
   }
 
@@ -462,7 +466,10 @@
     const status = providerAuthStatus(String(provider.id || ""));
     let state = "unknown";
     let text = "";
-    if (status && status.signedIn === true) {
+    if (status && status.pending) {
+      state = "pending";
+      text = t("providerSigningIn");
+    } else if (status && status.signedIn === true) {
       state = "signed-in";
       text = t("providerSignedInAs", status.email || "");
     } else if (status && status.signedIn === false) {
@@ -499,26 +506,6 @@
           applyProviderAuthState(row, provider);
         }
       });
-  }
-
-  function looksLikeGennadiyProvider(provider) {
-    // A provider that declares the Keycloak CLI-store auth is Gennadiy by
-    // definition — that is how a Marketplace build (which ships no corporate
-    // hostnames at all) reaches the gateway through a plugin (docs/plugins.md).
-    if (String(provider?.auth?.kind || "") === "keycloak-cli") {
-      return true;
-    }
-    if (!CORPORATE_BUILD) {
-      return false;
-    }
-    const id = String(provider?.id || "").toLowerCase();
-    const name = String(provider?.name || "").toLowerCase();
-    const baseUrl = String(provider?.baseUrl || "").toLowerCase();
-    return (
-      id.includes("gennadiy") ||
-      name.includes("gennadiy") ||
-      baseUrl.includes("gennadiy")
-    );
   }
 
   function appendProviderHead(listEl, provider, index) {
@@ -933,7 +920,6 @@
    * пользователь, ничего не отправляется до сохранения.
    */
   const PROVIDER_ONBOARDING_PRESETS = [
-    ...CORPORATE_PROVIDER_PRESETS,
     { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1" },
     { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
     { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1" },

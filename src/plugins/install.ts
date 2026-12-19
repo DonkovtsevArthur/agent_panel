@@ -17,6 +17,7 @@ import * as fs from "fs";
 import * as https from "https";
 import * as os from "os";
 import * as path from "path";
+import * as zlib from "zlib";
 
 import { parsePluginManifest, PLUGIN_MANIFEST_FILE } from "./manifest";
 import {
@@ -104,18 +105,143 @@ function download(url: string, dest: string): Promise<void> {
   });
 }
 
-/** Extract a tarball into `dest`; npm tarballs wrap content in `package/`. */
+const TAR_BLOCK_SIZE = 512;
+
+function readTarString(buf: Buffer, start: number, length: number): string {
+  const slice = buf.subarray(start, start + length);
+  const zero = slice.indexOf(0);
+  return slice
+    .subarray(0, zero >= 0 ? zero : slice.length)
+    .toString("utf8");
+}
+
+function readTarNumber(buf: Buffer, start: number, length: number): number {
+  // GNU base-256 extension for very large sizes.
+  if (buf[start] & 0x80) {
+    let value = 0;
+    for (let i = start + 1; i < start + length; i++) {
+      value = value * 256 + buf[i];
+    }
+    return value;
+  }
+  const text = readTarString(buf, start, length).trim();
+  return text ? parseInt(text, 8) : 0;
+}
+
+function parsePaxRecords(data: Buffer): Record<string, string> {
+  const out: Record<string, string> = {};
+  const text = data.toString("utf8");
+  let offset = 0;
+  while (offset < text.length) {
+    const space = text.indexOf(" ", offset);
+    if (space < 0) break;
+    const length = parseInt(text.slice(offset, space), 10);
+    if (!Number.isFinite(length) || length <= 0) break;
+    const record = text.slice(space + 1, offset + length).replace(/\n$/, "");
+    const eq = record.indexOf("=");
+    if (eq >= 0) {
+      out[record.slice(0, eq)] = record.slice(eq + 1);
+    }
+    offset += length;
+  }
+  return out;
+}
+
+function safeTarPath(destRoot: string, entryName: string): string {
+  const normalized = path.posix.normalize(entryName.replace(/\\/g, "/"));
+  if (
+    !normalized ||
+    normalized === "." ||
+    normalized.startsWith("/") ||
+    normalized === ".." ||
+    normalized.startsWith("../") ||
+    /^[A-Za-z]:/.test(normalized)
+  ) {
+    throw new Error(`Unsafe path in plugin archive: "${entryName}"`);
+  }
+  const target = path.resolve(destRoot, ...normalized.split("/"));
+  const root = path.resolve(destRoot);
+  if (target !== root && !target.startsWith(root + path.sep)) {
+    throw new Error(`Unsafe path in plugin archive: "${entryName}"`);
+  }
+  return target;
+}
+
+/**
+ * Pure-Node tar.gz extraction for plugin archives. Windows may lack `tar.exe`
+ * on PATH (spawnSync tar ENOENT), so extraction must not depend on a system
+ * binary. Supports ustar, PAX extended headers and GNU long names.
+ */
 function extractTarball(tarball: string, dest: string): void {
   fs.mkdirSync(dest, { recursive: true });
-  run("tar", ["-xzf", tarball, "-C", dest], dest);
-  const pkgDir = path.join(dest, "package");
-  if (fs.existsSync(pkgDir) && fs.statSync(pkgDir).isDirectory()) {
-    // npm pack layout: move package/* up one level.
-    for (const entry of fs.readdirSync(pkgDir)) {
-      fs.renameSync(path.join(pkgDir, entry), path.join(dest, entry));
+  const archive = zlib.gunzipSync(fs.readFileSync(tarball));
+  let offset = 0;
+  let pendingName = "";
+  let pax: Record<string, string> = {};
+  let globalPax: Record<string, string> = {};
+
+  while (offset + TAR_BLOCK_SIZE <= archive.length) {
+    const header = archive.subarray(offset, offset + TAR_BLOCK_SIZE);
+    offset += TAR_BLOCK_SIZE;
+    if (header.every((byte) => byte === 0)) break;
+
+    const typeflag = String.fromCharCode(header[156] || 0x30);
+    const size = readTarNumber(header, 124, 12);
+    if (size < 0 || offset + size > archive.length) {
+      throw new Error(`Truncated tar archive: "${tarball}"`);
     }
-    fs.rmSync(pkgDir, { recursive: true, force: true });
+    const data = archive.subarray(offset, offset + size);
+    const padded = Math.ceil(size / TAR_BLOCK_SIZE) * TAR_BLOCK_SIZE;
+    offset += padded;
+
+    if (typeflag === "x") {
+      pax = { ...pax, ...parsePaxRecords(data) };
+      continue;
+    }
+    if (typeflag === "g") {
+      globalPax = { ...globalPax, ...parsePaxRecords(data) };
+      continue;
+    }
+    if (typeflag === "L") {
+      pendingName = readTarString(data, 0, data.length);
+      continue;
+    }
+    if (typeflag === "K") {
+      // GNU long link target — only symlinks/hardlinks use it; skip.
+      continue;
+    }
+
+    const nameField = readTarString(header, 0, 100);
+    const prefix = readTarString(header, 345, 155);
+    const fallbackName = prefix ? `${prefix}/${nameField}` : nameField;
+    const entryName =
+      pax.path || globalPax.path || pendingName || fallbackName;
+    pax = {};
+    pendingName = "";
+    if (!entryName) continue;
+
+    const target = safeTarPath(dest, entryName);
+    const mode = readTarNumber(header, 100, 8) & 0o777;
+    if (typeflag === "5") {
+      fs.mkdirSync(target, { recursive: true });
+      continue;
+    }
+    if (typeflag === "0" || typeflag === "\0" || typeflag === " ") {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, data);
+      if (mode && process.platform !== "win32") {
+        try {
+          fs.chmodSync(target, mode);
+        } catch {
+          /* best effort */
+        }
+      }
+      continue;
+    }
+    // Symlinks / hardlinks / devices are not needed by Harbor plugins and
+    // could escape the staging dir — skip them safely.
   }
+  globalPax = {};
 }
 
 /** Find the plugin root in a staged tree (manifest at top level or one down). */
@@ -135,11 +261,29 @@ function findManifestRoot(dir: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Windows "Copy as path" and pasted shell paths arrive wrapped in quotes.
+ * Strip matching outer quotes (repeatedly for nested pastes) so a local path
+ * is still recognized as a directory / tarball instead of falling through to
+ * `npm pack`.
+ */
+export function normalizePluginSpec(value: unknown): string {
+  let trimmed = String(value || "").trim();
+  while (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 async function stageSource(
   spec: string,
   staging: string
 ): Promise<string | undefined> {
-  const trimmed = String(spec || "").trim();
+  const trimmed = normalizePluginSpec(spec);
   if (!trimmed) {
     throw new Error("Plugin source is required");
   }
@@ -203,7 +347,7 @@ async function stageSource(
 export async function installPlugin(
   options: InstallPluginOptions
 ): Promise<InstallPluginResult> {
-  const spec = String(options.spec || "").trim();
+  const spec = normalizePluginSpec(options.spec);
   const cwd = options.cwd || process.cwd();
   const storeRoot =
     options.scope === "workspace"

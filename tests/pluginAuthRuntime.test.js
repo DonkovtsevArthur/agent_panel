@@ -10,6 +10,7 @@ const {
   resetPluginAuthCache,
   runPluginAuthScript,
   runPluginAuthStatus,
+  setPluginAuthLoginUrlOpener,
 } = require("../out/plugins/authRuntime.js");
 
 // Hermetic HOME: `pluginAuthDataDir` lives under `~/.harbor/auth` — a test must
@@ -159,6 +160,34 @@ test("runPluginAuthScript login mode needs loginCommand and ignores its output",
   );
   assert.equal(login.ok, true);
   assert.equal(login.token, "");
+});
+
+test("login mode asks the script not to open a browser and opens the printed URL via host", async () => {
+  const withLogin = fixture(
+    `process.stderr.write(
+  "[davinci-plugin] open this URL in a browser if it did not open automatically:\\n" +
+  "https://sso.example/realms/general/protocol/openid-connect/auth?client_id=DaVinci&state=1\\n"
+);
+process.stderr.write("NO_BROWSER=" + process.env.HARBOR_AUTH_NO_BROWSER + "\\n");\n`
+  );
+  withLogin.provider.auth.command.loginCommand =
+    withLogin.provider.auth.command.exec;
+  const opened = [];
+  setPluginAuthLoginUrlOpener((url) => opened.push(url));
+  try {
+    const login = await runPluginAuthScript(
+      withLogin.provider.id,
+      withLogin.provider.auth,
+      { login: true }
+    );
+    assert.equal(login.ok, true);
+    assert.match(login.output, /NO_BROWSER=1/);
+  } finally {
+    setPluginAuthLoginUrlOpener(undefined);
+  }
+  assert.deepEqual(opened, [
+    "https://sso.example/realms/general/protocol/openid-connect/auth?client_id=DaVinci&state=1",
+  ]);
 });
 
 test("runPluginAuthStatus runs statusCommand with --status and parses JSON", async () => {

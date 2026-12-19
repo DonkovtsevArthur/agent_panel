@@ -6,10 +6,8 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230ea5e9'/%3E%3Cpath d='M12 5.5a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Zm-4.6 5.2h9.2v1.4h-3.9v6.4h-1.4v-6.4H7.4Z' fill='%23fff'/%3E%3C/svg%3E" />
   <title data-i18n="meta.title">Harbor Agents — локальная панель агентов для VS Code</title>
   <meta name="description" data-i18n="meta.description" content="Локальная панель агентов для VS Code. Свой OpenAI-compatible API — чаты остаются у вас, без бэкенда, аналитики и телеметрии." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400,0,0&display=swap" rel="stylesheet" />
+  <!-- Fonts are served from landing/fonts/ — the page calls no external host -->
+  <link rel="stylesheet" href="fonts.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -28,7 +26,9 @@
         <a href="#features" data-i18n="nav.features">Возможности</a>
         <a href="#modes" data-i18n="nav.modes">Режимы</a>
         <a href="#privacy" data-i18n="nav.privacy">Приватность</a>
+        <a href="#demo" data-i18n="nav.demo">Демо</a>
         <a href="#quickstart" data-i18n="nav.quickstart">Быстрый старт</a>
+        <a href="#configure" data-i18n="nav.configure">Настройка</a>
         <a href="#plugins" data-i18n="nav.plugins">Плагины</a>
       </nav>
 
@@ -48,6 +48,8 @@
   <main>
     <!-- ================= Hero ================= -->
     <section class="hero">
+      <!-- Abstract 3D harbor backdrop (WebGL, decorative) -->
+      <canvas class="hero__scene" id="hero3d" aria-hidden="true"></canvas>
       <div class="container hero__inner">
         <div class="hero__copy">
           <p class="badge">
@@ -229,6 +231,139 @@
           </div>
         </div>
       </div>
+
+      <div class="container trust">
+        <div class="trust__col">
+          <h3 class="trust__title">
+            <span class="material-symbols-outlined">lan</span>
+            <span data-i18n="trust.map.title">Где физически живут данные</span>
+          </h3>
+          <div class="datamap">
+            <div class="datamap__zone">
+              <span class="datamap__label" data-i18n="trust.map.local">Ваша машина</span>
+              <ul>
+                <li data-i18n="trust.map.local1">История чатов, агенты, ветки ответов</li>
+                <li data-i18n="trust.map.local2">API-ключи в ваших settings</li>
+                <li data-i18n="trust.map.local3">Код, файлы и терминал проекта</li>
+              </ul>
+            </div>
+            <div class="datamap__wire" aria-hidden="true">
+              <span class="datamap__wire-label" data-i18n="trust.map.wire">только ваш endpoint</span>
+              <span class="datamap__pulse"></span>
+            </div>
+            <div class="datamap__zone datamap__zone--net">
+              <span class="datamap__label" data-i18n="trust.map.net">Интернет</span>
+              <ul>
+                <li data-i18n="trust.map.net1">Ваш LLM endpoint (baseUrl)</li>
+                <li data-i18n="trust.map.net2">Ваши MCP-серверы</li>
+                <li class="is-off" data-i18n="trust.map.net3">Серверов Harbor — не существует</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="trust__col">
+          <h3 class="trust__title">
+            <span class="material-symbols-outlined">public</span>
+            <span data-i18n="trust.net.title">Сетевые запросы этой страницы</span>
+          </h3>
+          <div class="netmon">
+            <div class="netmon__score">
+              <strong id="netmon-external">0</strong>
+              <span data-i18n="trust.net.external">внешних доменов</span>
+            </div>
+            <ul class="netmon__list" id="netmon-list">
+              <li class="netmon__empty" data-i18n="trust.net.empty">Собираем список запросов…</li>
+            </ul>
+            <p class="netmon__hint">
+              <span class="material-symbols-outlined">info</span>
+              <span data-i18n="trust.net.hint">Откройте вкладку Network в DevTools и обновите страницу — увидите тот же список. Шрифты и сцена лежат рядом со страницей: наружу не уходит ничего.</span>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Live sandbox ================= -->
+    <section class="section" id="demo">
+      <div class="container">
+        <h2 class="section__title" data-i18n="demo.title">Попробуйте агента до установки</h2>
+        <p class="section__lead" data-i18n="demo.lead">Здесь живёт мини-репозиторий, а агент работает по-настоящему: читает файлы, ищет по коду, правит и показывает diff. Запросы идут только на ваш endpoint.</p>
+
+        <div class="sandbox">
+          <form class="sandbox__setup" id="sb-form">
+            <div class="sandbox__grid">
+              <label class="field">
+                <span class="field__label">baseUrl</span>
+                <input type="text" id="sb-baseurl" value="https://api.openai.com/v1" spellcheck="false" autocomplete="off" />
+              </label>
+              <label class="field">
+                <span class="field__label">apiKey</span>
+                <input type="password" id="sb-apikey" placeholder="sk-..." autocomplete="off" />
+              </label>
+              <label class="field">
+                <span class="field__label" data-i18n="demo.model">Модель</span>
+                <input type="text" id="sb-model" value="gpt-4o-mini" spellcheck="false" autocomplete="off" />
+              </label>
+            </div>
+
+            <label class="field">
+              <span class="field__label" data-i18n="demo.task">Задача для агента</span>
+              <textarea id="sb-task" rows="3">Добавь пагинацию в /api/items: query-параметры limit и offset, проверка limit (максимум 100) и поле total в ответе</textarea>
+            </label>
+
+            <div class="sandbox__actions">
+              <button type="submit" class="btn btn--primary" id="sb-run">
+                <span class="material-symbols-outlined">play_arrow</span>
+                <span data-i18n="demo.run">Запустить агента</span>
+              </button>
+              <button type="button" class="btn btn--ghost" id="sb-stop" disabled>
+                <span class="material-symbols-outlined">stop_circle</span>
+                <span data-i18n="demo.stop">Остановить</span>
+              </button>
+              <button type="button" class="btn btn--ghost" id="sb-reset">
+                <span class="material-symbols-outlined">restart_alt</span>
+                <span data-i18n="demo.reset">Сбросить файлы</span>
+              </button>
+            </div>
+
+            <p class="sandbox__note">
+              <span class="material-symbols-outlined">lock</span>
+              <span data-i18n="demo.note">Ключ живёт только в памяти этой вкладки (не в localStorage) и уходит исключительно на указанный вами endpoint. Если endpoint запретит запросы из браузера (CORS) — попробуйте локальную модель, например Ollama.</span>
+            </p>
+          </form>
+
+          <div class="sandbox__run">
+            <div class="sandbox__pane">
+              <div class="sandbox__pane-title">
+                <span class="material-symbols-outlined">folder_open</span>
+                <span data-i18n="demo.files">Файлы песочницы</span>
+              </div>
+              <ul class="filetree" id="sb-files"></ul>
+            </div>
+
+            <div class="sandbox__pane">
+              <div class="sandbox__pane-title">
+                <span class="material-symbols-outlined">terminal</span>
+                <span data-i18n="demo.log">Ход агента</span>
+              </div>
+              <div class="log" id="sb-log">
+                <p class="log__empty" data-i18n="demo.idle">Задача ещё не запущена. В песочнице три файла маленького API-сервера — их можно вернуть кнопкой «Сбросить файлы».</p>
+              </div>
+            </div>
+
+            <div class="sandbox__pane">
+              <div class="sandbox__pane-title">
+                <span class="material-symbols-outlined">difference</span>
+                <span data-i18n="demo.diff">Изменения</span>
+              </div>
+              <div class="diff" id="sb-diff">
+                <p class="diff__empty" data-i18n="demo.diffEmpty">Правки появятся здесь.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- ================= Quick start ================= -->
@@ -274,6 +409,88 @@
             <span data-i18n="hero.ctaInstall">Установить из Marketplace</span>
           </a>
           <span class="quickstart__note" data-i18n="quickstart.note">Требования: VS Code 1.101+ и OpenAI-compatible API</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Config builder ================= -->
+    <section class="section" id="configure">
+      <div class="container">
+        <h2 class="section__title" data-i18n="cfg.title">Соберите свой settings.json</h2>
+        <p class="section__lead" data-i18n="cfg.lead">Выберите провайдера, модель и режимы — конфиг соберётся сам и его можно сразу скопировать. Ключ попадает в файл как есть; если не хотите видеть его в буфере обмена, оставьте поле пустым — встанет заглушка.</p>
+
+        <div class="cfg">
+          <div class="cfg__controls">
+            <div class="cfg__group">
+              <span class="cfg__label" data-i18n="cfg.provider">Провайдер</span>
+              <div class="chips" id="cfg-provider">
+                <button type="button" class="chip is-active" data-value="openai">OpenAI</button>
+                <button type="button" class="chip" data-value="azure">Azure OpenAI</button>
+                <button type="button" class="chip" data-value="local" data-i18n="cfg.provider.local">Локальная модель</button>
+                <button type="button" class="chip" data-value="custom" data-i18n="cfg.provider.custom">Свой gateway</button>
+              </div>
+            </div>
+
+            <label class="field">
+              <span class="field__label">baseUrl</span>
+              <input type="text" id="cfg-baseurl" spellcheck="false" autocomplete="off" />
+            </label>
+
+            <label class="field">
+              <span class="field__label">apiKey</span>
+              <input type="password" id="cfg-apikey" placeholder="sk-..." autocomplete="off" />
+            </label>
+
+            <label class="field">
+              <span class="field__label" data-i18n="cfg.models">Модели через запятую</span>
+              <input type="text" id="cfg-models" spellcheck="false" autocomplete="off" />
+            </label>
+
+            <div class="cfg__group">
+              <span class="cfg__label" data-i18n="cfg.mode">Режим</span>
+              <div class="chips" id="cfg-mode">
+                <button type="button" class="chip is-active" data-value="agent">Agent</button>
+                <button type="button" class="chip" data-value="plan">Plan</button>
+                <button type="button" class="chip" data-value="ask">Ask</button>
+              </div>
+            </div>
+
+            <div class="cfg__group">
+              <span class="cfg__label" data-i18n="cfg.tools">Инструменты</span>
+              <div class="switches">
+                <label class="switch"><input type="checkbox" id="cfg-subagents" checked /><span data-i18n="cfg.subagents">Подагенты</span></label>
+                <label class="switch"><input type="checkbox" id="cfg-ondemand" /><span data-i18n="cfg.ondemand">Инструменты по требованию</span></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="cfg__output">
+            <div class="code-window">
+              <div class="code-window__bar">
+                <span class="dot dot--r"></span><span class="dot dot--y"></span><span class="dot dot--g"></span>
+                <span>settings.json</span>
+                <button type="button" class="copy-btn" id="cfg-copy">
+                  <span class="material-symbols-outlined">content_copy</span>
+                  <span data-i18n="cfg.copy">Скопировать</span>
+                </button>
+              </div>
+              <pre><code id="cfg-json"></code></pre>
+            </div>
+
+            <div class="cfg__preview">
+              <div class="preview-card">
+                <div class="preview-card__row"><span data-i18n="cfg.preview.provider">Провайдер</span><strong id="pv-provider">openai</strong></div>
+                <div class="preview-card__row"><span data-i18n="cfg.preview.baseUrl">Endpoint</span><strong id="pv-baseurl">https://api.openai.com/v1</strong></div>
+                <div class="preview-card__row"><span data-i18n="cfg.preview.model">Модель</span><strong id="pv-model">gpt-4o-mini</strong></div>
+                <div class="preview-card__row"><span data-i18n="cfg.preview.mode">Режим</span><strong id="pv-mode">Agent</strong></div>
+                <div class="preview-card__row"><span data-i18n="cfg.preview.tools">Инструменты</span><strong id="pv-tools">read · grep · ls · edit · write · bash</strong></div>
+              </div>
+              <p class="cfg__hint">
+                <span class="material-symbols-outlined">info</span>
+                <span data-i18n="cfg.hint">Режим выбирается в панели и сохраняется в чате — здесь видно, какие инструменты он даёт. Свои режимы описываются в agentPanel.modes.</span>
+              </p>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -345,6 +562,11 @@
     </div>
   </footer>
 
+  <script src="vendor/three.min.js"></script>
+  <script src="harbor3d.js"></script>
   <script src="app.js"></script>
+  <script src="privacy.js"></script>
+  <script src="configurator.js"></script>
+  <script src="sandbox.js"></script>
 </body>
 </html>

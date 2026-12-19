@@ -502,6 +502,32 @@ test("the panel requests provider auth statuses in the expected scenarios", (t) 
   );
 });
 
+test("plugin install failures are shown in Settings -> Plugins", (t) => {
+  const { window } = bootPanel(t);
+  const status = window.document.getElementById("pluginsInstallStatus");
+  assert.ok(status, "shell has #pluginsInstallStatus");
+
+  hostSays(window, {
+    type: "pluginsInstallResult",
+    ok: false,
+    error: "Plugin install failed: boom",
+  });
+  assert.equal(status.hidden, false);
+  assert.ok(status.classList.contains("is-error"));
+  assert.match(status.textContent, /boom/);
+
+  hostSays(window, {
+    type: "pluginsInstallResult",
+    ok: true,
+    name: "davinci-provider",
+    replaced: false,
+    rootDir: "/tmp/harbor/plugins/davinci-provider",
+  });
+  assert.equal(status.hidden, false);
+  assert.equal(status.classList.contains("is-error"), false);
+  assert.match(status.textContent, /davinci-provider/);
+});
+
 // FR-MOD-07: the popover lifecycle is wired through the document-level
 // handlers — unused helpers must not ship in the bundle.
 test("unused popover lifecycle helpers stay out of the bundle", () => {

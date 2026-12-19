@@ -92,6 +92,7 @@ import {
   resolveProviderApiKey,
 } from "./providerAuth";
 import {
+  describePluginAuthFailure,
   resetPluginAuthCache,
   runPluginAuthScript,
   runPluginAuthStatus,
@@ -100,6 +101,7 @@ import {
   isGennadiyProvider,
   readGennadiyAccessToken,
   writeGennadiyKeycloakEntry,
+  type ProviderAuthDeclaration,
 } from "./gennadiyAuth";
 import {
   gennadiyKeycloakConfig,
@@ -218,6 +220,7 @@ export class HeadlessPanelHost {
   >();
   /** Live turn per chat — parallel chats may run simultaneously (VS Code parity). */
   private readonly chatRuns = new Map<string, AbortController>();
+  private readonly streamingAssistantText = new Map<string, string>();
   /**
    * Wall-clock start of the in-flight run per chat. Sent on init/showChat so
    * the live stopwatch restores after a JCEF remount instead of restarting.
@@ -838,11 +841,42 @@ export class HeadlessPanelHost {
     }
   }
 
+  private readonly providerAuthLoginsInFlight = new Set<string>();
+
   /**
    * Generic sign-in for a provider card: plugin `command.loginCommand` or the
    * Gennadiy Keycloak device flow (VS Code parity).
    */
   private async runProviderAuthLogin(providerId = ""): Promise<void> {
+    const loginKey = String(providerId || "").trim() || "__default__";
+    if (this.providerAuthLoginsInFlight.has(loginKey)) {
+      const lang = resolveUiLanguage(getConfig().language);
+      this.post({
+        type: "status",
+        text:
+          lang === "ru"
+            ? "Вход уже выполняется — завершите его в открытом окне браузера."
+            : "Sign-in is already in progress — finish it in the open browser window.",
+      });
+      return;
+    }
+    this.providerAuthLoginsInFlight.add(loginKey);
+    if (String(providerId || "").trim()) {
+      this.post({
+        type: "providerAuthStatus",
+        providerId: String(providerId).trim(),
+        signedIn: null,
+        pending: true,
+      });
+    }
+    try {
+      await this.runProviderAuthLoginInner(providerId);
+    } finally {
+      this.providerAuthLoginsInFlight.delete(loginKey);
+    }
+  }
+
+  private async runProviderAuthLoginInner(providerId = ""): Promise<void> {
     const provider = getConfig().providers.find(
       (p) => p.id === String(providerId || "").trim()
     );
@@ -876,7 +910,7 @@ export class HeadlessPanelHost {
         return;
       }
       const cancelled = /cancel/i.test(String(result.error || ""));
-      const detail = result.error || result.output || "";
+      const detail = describePluginAuthFailure(result);
       const message =
         lang === "ru"
           ? cancelled
@@ -922,9 +956,23 @@ export class HeadlessPanelHost {
   private async runGennadiyDeviceLogin(
     keycloak?: KeycloakDeviceConfig
   ): Promise<void> {
-    // FR-AUT-05: the row's own SSO endpoint; the synced global (which falls
-    // back to the build default) is only for rows without one.
+    // FR-AUT-05: the row's own SSO endpoint; the synced global is only for
+    // rows without one.
     const endpoint = keycloak?.url ? keycloak : gennadiyKeycloakConfig();
+    if (!endpoint.url) {
+      // Nowhere to go — fail soft like VS Code (openGennadiyAuthLoginNative)
+      // instead of building a relative URL and letting fetch throw
+      // "Invalid URL".
+      const lang = resolveUiLanguage(getConfig().language);
+      this.post({
+        type: "status",
+        text:
+          lang === "ru"
+            ? "Gennadiy: не задан endpoint Keycloak — установите плагин с провайдером (auth.keycloak) или войдите через gennadiy auth login."
+            : "Gennadiy: no Keycloak endpoint configured — install the provider plugin (auth.keycloak) or sign in with gennadiy auth login.",
+      });
+      return;
+    }
     try {
       const start = await startKeycloakDeviceFlow(endpoint);
       // Same Keycloak form as VS Code — IDE opens the system browser
@@ -1020,6 +1068,8 @@ export class HeadlessPanelHost {
           id: String(r?.id || ""),
           name: String(r?.name || ""),
           baseUrl: String(r?.baseUrl || ""),
+          // The declared `auth` is what decides — same as the VS Code probe.
+          auth: r?.auth as ProviderAuthDeclaration | undefined,
         })
       ) {
         return row;
@@ -1394,13 +1444,18 @@ export class HeadlessPanelHost {
   /** Chat id last fully painted by onReady — debounce only same-chat repeats. */
   private lastReadyChatId = "";
 
-  private async onReady(surface: string): Promise<unknown> {
+  revealPanel(): Promise<unknown> {
+    return this.onReady("panel", true);
+  }
+
+  private async onReady(surface: string, force = false): Promise<unknown> {
     // JetBrains JCEF may emit ready several times (load + host timer + panel retry).
     // Do NOT suppress when the active chat changed — otherwise switching agents
     // within 1.5s skips showChat and the webview keeps the previous (often empty) transcript.
     const now = Date.now();
     const activeChatId = this.store.activeChatId || "";
     if (
+      !force &&
       now - this.lastReadyAt < 1500 &&
       surface !== "settings" &&
       activeChatId &&
@@ -1425,21 +1480,26 @@ export class HeadlessPanelHost {
       return { ok: true };
     }
 
-    this.acknowledgeViewedChatRunState(this.store.activeChatId);
+    // Reopen the current transcript even when a turn finished during attachment
+    // hydration. A newer navigation owns the panel if the chat changed.
+    const activeUi = (): UiMessage[] => getActiveChat(this.store)?.uiMessages || this.uiMessages;
+    let sourceUi: UiMessage[];
+    let paintUi: UiMessage[];
+    do {
+      sourceUi = activeUi();
+      paintUi = await this.enrichUiMessages(sourceUi.slice());
+      if (seq !== this.readySeq || activeChatId !== (this.store.activeChatId || "")) {
+        return { ok: true, deduped: true };
+      }
+    } while (sourceUi !== activeUi());
+
+    this.acknowledgeViewedChatRunState(activeChatId);
     const models = this.modelsForUi();
     if (!this.selectedModel && models[0]) {
       this.selectedModel = models[0].id;
     }
     const meta = this.agentMeta();
-    const busy =
-      this.chatRunState.get(this.store.activeChatId || "") === "running";
-    // Prefer store transcript for paint — live this.uiMessages can lag after a
-    // rapid agent switch if hydrate and a background sync raced.
-    const paintUi = await this.enrichUiMessages(
-      (
-        getActiveChat(this.store)?.uiMessages || this.uiMessages || []
-      ).slice()
-    );
+    const busy = this.chatRunState.get(activeChatId) === "running";
     this.post({
       type: "init",
       models,
@@ -1499,6 +1559,10 @@ export class HeadlessPanelHost {
       providerConnStatus: this.getProviderConnStatusForModel(this.selectedModel),
       fontSize: getConfig().fontSize,
     });
+    const streamedText = this.streamingAssistantText.get(activeChatId);
+    if (busy && streamedText) {
+      this.post({ type: "assistantDelta", chatId: activeChatId, text: streamedText });
+    }
     this.ensureAllProvidersProbed();
     this.scheduleScmRefresh([200, 800]);
     return { ok: true };
@@ -2348,6 +2412,7 @@ export class HeadlessPanelHost {
     if (controller) {
       this.chatRuns.delete(chatId);
       this.chatRunStartedAt.delete(chatId);
+      this.streamingAssistantText.delete(chatId);
       controller.abort(reason);
     }
     // Clear the rail loader immediately — do not wait for the async turn catch.
@@ -3163,6 +3228,7 @@ export class HeadlessPanelHost {
           onAssistantDelta: (delta) => {
             if (!runActive()) return;
             assistantText += delta;
+            this.streamingAssistantText.set(runChatId, assistantText);
             postToRun({
               type: "assistantDelta",
               text: delta,
@@ -3171,10 +3237,12 @@ export class HeadlessPanelHost {
           onAssistantStreamClear: () => {
             if (!runActive()) return;
             assistantText = "";
+            this.streamingAssistantText.delete(runChatId);
             postToRun({ type: "assistantStreamClear" });
           },
           onAssistant: (full, meta) => {
             if (!runActive()) return;
+            this.streamingAssistantText.delete(runChatId);
             const raw = full || assistantText;
             const displayText = assistantFinaleDisplayText(raw, {
               modeId: runModeId,
@@ -3485,6 +3553,7 @@ export class HeadlessPanelHost {
         if (runActive()) {
           this.chatRuns.delete(runChatId);
           this.chatRunStartedAt.delete(runChatId);
+          this.streamingAssistantText.delete(runChatId);
           this.setStatusForChat(runChatId, "", true);
           postToRun({ type: "idle" });
         }
@@ -3584,9 +3653,18 @@ export class HeadlessPanelHost {
           result.replaced ? "updated" : "installed"
         } → ${result.rootDir}`,
       });
+      this.post({
+        type: "pluginsInstallResult",
+        ok: true,
+        name: result.name,
+        version: result.version,
+        replaced: result.replaced,
+        rootDir: result.rootDir,
+      });
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       this.post({ type: "status", text: `Plugin install failed: ${text}` });
+      this.post({ type: "pluginsInstallResult", ok: false, error: text });
     }
     this.afterPluginChange();
     return { ok: true };

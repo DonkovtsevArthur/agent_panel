@@ -57,3 +57,4 @@ landing/**
 
 # Type-check build of the panel (scripts/typecheck-panel.js) — never ships
 media/.typecheck/**
+desktop/**

@@ -1,0 +1,4 @@
+/dist/
+/src-tauri/runtime/
+/src-tauri/target/
+/src-tauri/gen/

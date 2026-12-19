@@ -15,7 +15,7 @@
  * JetBrains sidecar use exactly the same logic.
  */
 import {
-  isGennadiyProvider,
+  looksLikeGennadiyGateway,
   providerAuthKind,
   readGennadiyAccessToken,
   type ProviderAuthDeclaration,
@@ -72,7 +72,11 @@ export function providerAuthRecovery(
   if (kind === "keycloak-cli") {
     return "keycloak-login";
   }
-  return isGennadiyProvider(provider) ? "install-plugin" : "";
+  // A bare row that merely *looks like* the gateway: point at the provider
+  // plugin instead of a bare API-key field. This is the complement of
+  // `inheritPluginAuth` — when a plugin is installed the row inherits its
+  // `command` auth and gets a real `command-login` from the branch above.
+  return looksLikeGennadiyGateway(provider) ? "install-plugin" : "";
 }
 
 /**

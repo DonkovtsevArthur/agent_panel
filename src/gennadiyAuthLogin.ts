@@ -37,7 +37,7 @@ import {
   providerAuthRecovery,
   providerAuthRecoveryForId,
 } from "./providerAuth";
-import { resetPluginAuthCache, runPluginAuthScript } from "./plugins/authRuntime";
+import { describePluginAuthFailure, resetPluginAuthCache, runPluginAuthScript } from "./plugins/authRuntime";
 import { setOpenAIApiKeyResolver } from "./openaiClient";
 
 export interface PluginCommandLoginResult {
@@ -52,22 +52,38 @@ export interface PluginCommandLoginResult {
  * Settings «Войти» and the 401 prompt). Clears the token cache afterwards so
  * the next request picks up the fresh session.
  */
+const pluginCommandLoginsInFlight = new Set<string>();
+
 export async function runPluginCommandLogin(
   provider: AgentProvider,
   options: { signal?: AbortSignal } = {}
 ): Promise<PluginCommandLoginResult> {
-  const result = await runPluginAuthScript(
-    provider.id,
-    provider.auth || {},
-    { login: true, signal: options.signal }
-  );
-  resetPluginAuthCache();
-  return {
-    ok: result.ok,
-    error: result.error,
-    output: result.output,
-    cancelled: !result.ok && /cancel/i.test(String(result.error || "")),
-  };
+  const key = String(provider.id || "").trim() || "__default__";
+  if (pluginCommandLoginsInFlight.has(key)) {
+    return {
+      ok: false,
+      error: "sign-in is already in progress",
+      output: "",
+      cancelled: false,
+    };
+  }
+  pluginCommandLoginsInFlight.add(key);
+  try {
+    const result = await runPluginAuthScript(
+      provider.id,
+      provider.auth || {},
+      { login: true, signal: options.signal }
+    );
+    resetPluginAuthCache();
+    return {
+      ok: result.ok,
+      error: result.error,
+      output: result.output,
+      cancelled: !result.ok && /cancel/i.test(String(result.error || "")),
+    };
+  } finally {
+    pluginCommandLoginsInFlight.delete(key);
+  }
 }
 
 /**
@@ -114,14 +130,13 @@ export async function openProviderAuthLogin(
           : `Provider “${label}”: sign-in cancelled.`
       );
     } else {
+      const detail =
+        describePluginAuthFailure(result) ||
+        (lang === "ru" ? "нет вывода скрипта" : "the script printed nothing");
       void vscode.window.showWarningMessage(
         lang === "ru"
-          ? `Провайдер «${label}»: вход не удался — ${
-              result.error || result.output || "нет вывода скрипта"
-            }`
-          : `Provider “${label}”: sign-in failed — ${
-              result.error || result.output || "the script printed nothing"
-            }`
+          ? `Провайдер «${label}»: вход не удался — ${detail}`
+          : `Provider “${label}”: sign-in failed — ${detail}`
       );
     }
     return true;
@@ -483,10 +498,13 @@ async function promptPluginCommandLogin(
   if (result.cancelled) {
     return false;
   }
+  const detail =
+    describePluginAuthFailure(result) ||
+    (lang === "ru" ? "нет вывода скрипта" : "the script printed nothing");
   void vscode.window.showWarningMessage(
     lang === "ru"
-      ? `Провайдер «${label}»: вход не удался — ${result.error || result.output || "нет вывода скрипта"}`
-      : `Provider “${label}”: sign-in failed — ${result.error || result.output || "the script printed nothing"}`
+      ? `Провайдер «${label}»: вход не удался — ${detail}`
+      : `Provider “${label}”: sign-in failed — ${detail}`
   );
   return false;
 }

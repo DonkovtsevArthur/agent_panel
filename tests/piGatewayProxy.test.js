@@ -231,6 +231,36 @@ test("a persistent 401 is surfaced after the single retry", async () => {
   );
 });
 
+test("closing the client stream cancels the upstream response", async () => {
+  let upstreamClosed;
+  const cancelled = new Promise((resolve) => { upstreamClosed = resolve; });
+  await withTarget(
+    (_req, res) => {
+      res.once("close", () => upstreamClosed(!res.writableEnded));
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write("data: first\n\n");
+    },
+    async (target) => {
+      const { proxy } = await startProxy(target.baseUrl);
+      const controller = new AbortController();
+      try {
+        const response = await fetch(`${proxy.baseUrl}/chat/completions`, {
+          method: "POST",
+          body: BODY,
+          signal: controller.signal,
+        });
+        const first = await response.body.getReader().read();
+        assert.match(Buffer.from(first.value).toString(), /data: first/);
+        controller.abort();
+        assert.equal(await Promise.race([cancelled, sleep(2000).then(() => false)]), true);
+      } finally {
+        controller.abort();
+        await closeProxy(proxy);
+      }
+    }
+  );
+});
+
 test("an unreachable upstream fails fast with 502", async () => {
   // Reserve a port, then drop the listener: nothing answers there anymore.
   const probe = http.createServer();

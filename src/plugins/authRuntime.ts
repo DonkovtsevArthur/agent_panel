@@ -137,6 +137,38 @@ export function setPluginAuthCaBundlePath(file: string | undefined): void {
   caBundleOverride = String(file || "").trim();
 }
 
+/**
+ * Optional host opener for the sign-in URL printed by a login script. The IDE
+ * shell (`BrowserUtil.browse` in JetBrains, `vscode.env.openExternal` in
+ * VS Code) opens the browser reliably on Windows/macOS/Linux instead of the
+ * script guessing a platform command. When set, the script is told not to
+ * launch the browser itself (`HARBOR_AUTH_NO_BROWSER=1`) and the host opens
+ * the first URL streamed to stderr.
+ */
+let authLoginUrlOpener: ((url: string) => void) | undefined;
+
+export function setPluginAuthLoginUrlOpener(
+  opener: ((url: string) => void) | undefined
+): void {
+  authLoginUrlOpener = opener;
+}
+
+function openLoginUrlFromStderr(stderr: string): boolean {
+  if (!authLoginUrlOpener) {
+    return false;
+  }
+  const match = /https?:\/\/[^\s"'<>]+/i.exec(stderr);
+  if (!match) {
+    return false;
+  }
+  try {
+    authLoginUrlOpener(match[0]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function resolveCaBundle(): string {
   const candidates = [
     caBundleOverride,
@@ -183,6 +215,9 @@ function scriptEnv(
     HARBOR_AUTH_LOGIN: flags.login ? "1" : "0",
     HARBOR_AUTH_STATUS: flags.status ? "1" : "0",
   };
+  if (flags.login && authLoginUrlOpener) {
+    env.HARBOR_AUTH_NO_BROWSER = "1";
+  }
   const caBundle = resolveCaBundle();
   if (caBundle) {
     env.HARBOR_CA_BUNDLE = caBundle;
@@ -379,6 +414,7 @@ function runPluginAuthScriptRaw(
     let stdout = "";
     let stderr = "";
     let settled = false;
+    let loginUrlOpened = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let onAbort: (() => void) | undefined;
     const diagnosticsTail = (): string =>
@@ -442,6 +478,9 @@ function runPluginAuthScriptRaw(
           stderr += text;
           if (stderr.length > OUTPUT_TAIL * 4) {
             stderr = stderr.slice(-OUTPUT_TAIL * 2);
+          }
+          if (login && !loginUrlOpened) {
+            loginUrlOpened = openLoginUrlFromStderr(stderr);
           }
         }
       };
@@ -521,6 +560,35 @@ function runPluginAuthScriptRaw(
       finish({ ok: true, token: parsed.token, expiresAt: parsed.expiresAt, output: "" });
     });
   });
+}
+
+/**
+ * Human-readable failure detail for a non-zero auth script run. `error` is
+ * only the generic exit reason ("auth script exited with code 1"); the actual
+ * cause is the script's sanitized stderr (`output`). Drop the always-printed
+ * "open this URL" banner so the toast/tooltip shows the real error line.
+ */
+export function describePluginAuthFailure(result: {
+  error?: string;
+  output?: string;
+  ok?: boolean;
+}): string {
+  const error = String(result?.error || "").trim();
+  const lines = sanitizeAuthDiagnostics(String(result?.output || ""))
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .filter((line) => !/^https?:\/\//i.test(line))
+    .filter((line) => !/open this URL/i.test(line))
+    .filter((line) => !/^\[davinci-plugin\]\s*$/i.test(line));
+  const detail = lines.slice(-3).join(" | ");
+  if (!detail) {
+    return error;
+  }
+  if (!error || detail.includes(error)) {
+    return detail;
+  }
+  return `${error}: ${detail}`;
 }
 
 /**

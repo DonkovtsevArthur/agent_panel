@@ -91,8 +91,6 @@
   перевести их в ESM — это `media/src/panel/package.json` с `"type": "module"`
   либо переименование в `.mjs`, и тогда надо проверить, что `require()` в тестах
   проходит через `require(esm)` (нужен Node ≥ 22.12).
-- **`corporate-config.js` генерируется** `scripts/gen-build-flags.js` — маркеры
-  `export` добавлены в сам генератор, файл руками не правится.
 
 ---
 
@@ -138,7 +136,7 @@ load-time код вынесен из тел модулей в явные init-ф
 
 ### Shipping-путь переключён
 
-`npm run compile`, `npm run package` и `npm run package:corporate` собирают панель
+`npm run compile` и `npm run package` собирают панель
 через esbuild (`scripts/build-panel-esbuild.js`) — это `media/panel.js`, который
 грузят VS Code и WebStorm.
 

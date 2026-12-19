@@ -159,6 +159,7 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
       try {
         key = await options.getKey(isRetry);
       } catch (error) {
+        if (res.destroyed) return;
         res.writeHead(502, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
@@ -167,6 +168,7 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
         );
         return;
       }
+      if (res.destroyed) return;
       if (!key) {
         res.writeHead(401, { "content-type": "application/json" });
         res.end(JSON.stringify({ error: { message: "Нет API-ключа провайдера" } }));
@@ -177,6 +179,7 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
       let retriedWithoutCa = false;
 
       const sendAttempt = (useCustomCa: boolean): void => {
+        if (res.destroyed) return;
         const t0 = Date.now();
         let ttfb: number | undefined;
         let status = 0;
@@ -224,9 +227,14 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
             res.writeHead(upstreamRes.statusCode || 502, headers);
             res.on("finish", () => emit());
             res.on("close", () => emit("closed"));
+            upstreamRes.on("error", () => res.destroy());
             upstreamRes.pipe(res);
           }
         );
+        const abortUpstream = (): void => {
+          if (!res.writableFinished) upstream.destroy();
+        };
+        res.once("close", abortUpstream);
         upstream.on("timeout", () => upstream.destroy(new Error("gateway timeout")));
         const connectTimer = setTimeout(() => {
           const error = new Error("connect timeout") as Error & { code?: string };
@@ -239,8 +247,12 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
           if (socket.connecting) socket.once("connect", connected);
           else connected();
         });
-        upstream.on("close", () => clearTimeout(connectTimer));
+        upstream.on("close", () => {
+          clearTimeout(connectTimer);
+          res.off("close", abortUpstream);
+        });
         upstream.on("error", (error) => {
+          if (res.destroyed) return;
           // A chain that does not cover this host must not fail a request the
           // default trust store would accept — retry once without our CA.
           if (useCustomCa && ca && !retriedWithoutCa && isTrustChainError(error)) {

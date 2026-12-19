@@ -351,6 +351,11 @@ class HarborSidecarProcess(private val project: Project) : Disposable {
         val piOut = File(piDir, "pi.mjs")
         piStream.use { input -> piOut.outputStream().use { input.copyTo(it) } }
       }
+      // The sidecar seeds bundled skills/plugins from directories next to
+      // harborSidecar.js. Packaged plugins ship them inside the jar, so they
+      // must be extracted here — otherwise seeding silently finds nothing.
+      extractSidecarResourceTree(dir, "bundled-plugins")
+      extractSidecarResourceTree(dir, "bundled-skills")
       return out
     }
 
@@ -363,6 +368,91 @@ class HarborSidecarProcess(private val project: Project) : Disposable {
       if (c.exists()) return c.canonicalFile
     }
     return null
+  }
+
+  /**
+   * Materialize the packaged `harbor/sidecar/<tree>` directory next to the extracted sidecar.
+   * Looks first for real classpath directories (dev), then walks the plugin
+   * jar entries (packaged build).
+   */
+  private fun extractSidecarResourceTree(destDir: File, tree: String) {
+    val targetRoot = File(destDir, tree)
+    targetRoot.deleteRecursively()
+
+    for (resourceRoot in listOf("harbor/sidecar/$tree", "sidecar/$tree")) {
+      val url = try {
+        javaClass.classLoader.getResource(resourceRoot)
+      } catch (_: Throwable) {
+        null
+      } ?: continue
+      if (url.protocol != "file") continue
+      val sourceDir = try {
+        File(url.toURI())
+      } catch (_: Throwable) {
+        null
+      } ?: continue
+      if (!sourceDir.isDirectory) continue
+      try {
+        sourceDir.walkTopDown().forEach { src ->
+          val rel = src.relativeTo(sourceDir).path
+          if (rel.isEmpty()) return@forEach
+          val target = File(targetRoot, rel)
+          if (src.isDirectory) {
+            target.mkdirs()
+          } else {
+            target.parentFile?.mkdirs()
+            src.inputStream().use { input ->
+              target.outputStream().use { output -> input.copyTo(output) }
+            }
+          }
+        }
+        log.info("Harbor: extracted $tree from ${sourceDir.absolutePath} → ${targetRoot.absolutePath}")
+        return
+      } catch (t: Throwable) {
+        log.warn("Harbor: failed to copy $tree from ${sourceDir.absolutePath}", t)
+      }
+    }
+
+    val location = try {
+      javaClass.protectionDomain?.codeSource?.location?.toURI()?.let { File(it) }
+    } catch (_: Throwable) {
+      null
+    } ?: return
+    if (!location.isFile) return
+
+    var copied = false
+    try {
+      java.util.jar.JarFile(location).use { jar ->
+        val entries = jar.entries()
+        while (entries.hasMoreElements()) {
+          val entry = entries.nextElement()
+          val rel = when {
+            entry.name.startsWith("harbor/sidecar/$tree/") ->
+              entry.name.removePrefix("harbor/sidecar/$tree/")
+            entry.name.startsWith("sidecar/$tree/") ->
+              entry.name.removePrefix("sidecar/$tree/")
+            else -> continue
+          }
+          if (rel.isEmpty()) continue
+          val target = File(targetRoot, rel)
+          if (entry.isDirectory) {
+            target.mkdirs()
+            continue
+          }
+          target.parentFile?.mkdirs()
+          jar.getInputStream(entry).use { input ->
+            target.outputStream().use { output -> input.copyTo(output) }
+          }
+          copied = true
+        }
+      }
+    } catch (t: Throwable) {
+      log.warn("Harbor: failed to extract packaged $tree from ${location.absolutePath}", t)
+      return
+    }
+    if (copied) {
+      log.info("Harbor: extracted packaged $tree → ${targetRoot.absolutePath}")
+    }
   }
 
   private fun notify(message: String) {

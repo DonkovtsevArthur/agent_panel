@@ -2,12 +2,18 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
-  GENNADIY_KEYCLOAK_DEFAULT,
   startKeycloakDeviceFlow,
   pollKeycloakDeviceToken,
   refreshKeycloakToken,
   gennadiyAuthStorePath,
 } = require("../out/keycloakDeviceAuth.js");
+
+/** The extension ships no SSO endpoint of its own — tests declare their own. */
+const TEST_KEYCLOAK = {
+  url: "https://sso.example.com",
+  realm: "common",
+  clientId: "test-client",
+};
 
 test("startKeycloakDeviceFlow builds PKCE device request", async () => {
   let captured;
@@ -25,13 +31,13 @@ test("startKeycloakDeviceFlow builds PKCE device request", async () => {
       { status: 200, headers: { "Content-Type": "application/json" } }
     );
   };
-  const start = await startKeycloakDeviceFlow(GENNADIY_KEYCLOAK_DEFAULT, fetchFn);
+  const start = await startKeycloakDeviceFlow(TEST_KEYCLOAK, fetchFn);
   assert.equal(start.deviceCode, "dev-1");
   assert.equal(start.userCode, "ABCD-EFGH");
   assert.ok(start.verificationUriComplete.includes("user_code=ABCD-EFGH"));
   assert.ok(start.codeVerifier.length > 20);
   assert.match(String(captured.init.body), /code_challenge_method=S256/);
-  assert.match(String(captured.init.body), /client_id=gennadiy-df/);
+  assert.match(String(captured.init.body), /client_id=test-client/);
   assert.match(captured.url, /protocol\/openid-connect\/auth\/device$/);
 });
 
@@ -63,7 +69,7 @@ test("pollKeycloakDeviceToken waits pending then returns tokens", async () => {
       interval: 0,
       codeVerifier: "verifier",
     },
-    GENNADIY_KEYCLOAK_DEFAULT,
+    TEST_KEYCLOAK,
     { fetchFn }
   );
   assert.equal(tokens.access, "hdr.payload.sig");
@@ -90,7 +96,7 @@ test("refreshKeycloakToken exchanges offline refresh token", async () => {
   };
   const tokens = await refreshKeycloakToken(
     "refresh-old",
-    GENNADIY_KEYCLOAK_DEFAULT,
+    TEST_KEYCLOAK,
     fetchFn
   );
   assert.equal(tokens.access, "a.b.c");

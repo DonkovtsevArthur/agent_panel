@@ -140,14 +140,13 @@ test("seedDefaultHarborPlugins does not overwrite a different manual install", (
   assert.equal(fs.readFileSync(path.join(manual, "auth.mjs"), "utf8"), "manual");
 });
 
-test("BUNDLED ships both provider plugins so refresh arrives with the install", () => {
-  // The copy list in scripts/sync-bundled-plugins.js is what actually ships
-  // in out/bundled-plugins (corporate build) — gennadiy-provider must be
-  // there, or its `command` auth (auth.mjs refresh) never reaches the user's
-  // gateway rows and they die with a 401 once the pasted token expires.
+test("BUNDLED stays empty — provider plugins install via the plugin system", () => {
+  // Provider plugins carry corporate SSO / gateway hosts, so they are never
+  // bundled with the extension (docs/plugins.md). The copy list in
+  // scripts/sync-bundled-plugins.js is what would ship in out/bundled-plugins,
+  // and it must stay empty.
   const { BUNDLED } = require("../scripts/sync-bundled-plugins.js");
-  assert.ok(BUNDLED.includes("davinci-provider"));
-  assert.ok(BUNDLED.includes("gennadiy-provider"));
+  assert.deepEqual(BUNDLED, []);
 });
 
 // FR-PLG-03: a stale seed record must catch up when the copy already matches

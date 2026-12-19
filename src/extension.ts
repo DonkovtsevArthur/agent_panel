@@ -25,8 +25,12 @@ import {
 } from "./gennadiyAuthLogin";
 import { warmUpAgentRuntime } from "./runtimeWarmup";
 import { registerHarborLanguageModelProvider } from "./lmProvider";
+import { setPluginAuthLoginUrlOpener } from "./plugins/authRuntime";
 
 export function activate(context: vscode.ExtensionContext): void {
+  setPluginAuthLoginUrlOpener((url) => {
+    void vscode.env.openExternal(vscode.Uri.parse(url));
+  });
   applyFigmaTlsCaFromSettings();
   applyHarborTlsPolicy();
   setHarborTlsTrustPrompt(handleTlsTrustPrompt);

@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const zlib = require("node:zlib");
 
 // Isolate the plugin store: os.homedir() reads $HOME on POSIX (USERPROFILE on
 // Windows), so the loader/installer never touch the developer's real ~/.harbor.
@@ -69,6 +70,37 @@ function writePlugin(root, name, manifest, files = {}) {
     fs.writeFileSync(target, content, "utf8");
   }
   return dir;
+}
+
+/** Minimal ustar tar.gz builder — keeps the extractor test hermetic. */
+function tarEntry(name, content) {
+  const data = Buffer.from(content);
+  const header = Buffer.alloc(512);
+  header.write(name, 0, 100, "utf8");
+  header.write("0000644\0", 100, 8, "utf8");
+  header.write("0000000\0", 108, 8, "utf8");
+  header.write("0000000\0", 116, 8, "utf8");
+  header.write(`${data.length.toString(8).padStart(11, "0")}\0`, 124, 12, "utf8");
+  header.write("00000000000\0", 136, 12, "utf8");
+  header.write("        ", 148, 8, "utf8");
+  header.write("0", 156, 1, "utf8");
+  header.write("ustar\0", 257, 6, "utf8");
+  header.write("00", 263, 2, "utf8");
+  let sum = 0;
+  for (const byte of header) sum += byte;
+  header.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148, 8, "utf8");
+  return Buffer.concat([
+    header,
+    data,
+    Buffer.alloc((512 - (data.length % 512)) % 512),
+  ]);
+}
+
+function makeTarGz(files) {
+  const entries = Object.entries(files).map(([name, content]) =>
+    tarEntry(name, content)
+  );
+  return zlib.gzipSync(Buffer.concat([...entries, Buffer.alloc(1024)]));
 }
 
 function setup() {
@@ -277,6 +309,57 @@ test("installPlugin installs from a local dir, replaces on re-install and uninst
     uninstallPlugin({ name: "my-plugin", cwd, scope: "workspace" }),
     false
   );
+});
+
+test("installPlugin strips wrapping quotes around a local plugin path", async () => {
+  const cwd = setup();
+  const source = fs.mkdtempSync(path.join(os.tmpdir(), "harbor-plugin-quoted-"));
+  const pluginSrc = path.join(source, "quoted-plugin");
+  fs.mkdirSync(pluginSrc, { recursive: true });
+  fs.writeFileSync(
+    path.join(pluginSrc, "harbor-plugin.json"),
+    JSON.stringify({ name: "quoted-plugin", version: "1.0.0" }),
+    "utf8"
+  );
+
+  const result = await installPlugin({
+    spec: `"${pluginSrc}"`,
+    scope: "global",
+    cwd,
+  });
+  assert.equal(result.name, "quoted-plugin");
+  assert.equal(
+    fs.existsSync(path.join(globalPluginsRoot(), "quoted-plugin", "harbor-plugin.json")),
+    true
+  );
+});
+
+test("installPlugin extracts a .tgz without relying on system tar", async () => {
+  const cwd = setup();
+  const source = fs.mkdtempSync(path.join(os.tmpdir(), "harbor-plugin-tgz-"));
+  const tgz = path.join(source, "synthetic-plugin.tgz");
+  fs.writeFileSync(
+    tgz,
+    makeTarGz({
+      "synthetic-plugin/harbor-plugin.json": JSON.stringify({
+        name: "synthetic-plugin",
+        version: "1.2.3",
+      }),
+      "synthetic-plugin/auth.mjs": "process.stdout.write('{}');\n",
+      "synthetic-plugin/certs/ca.pem": "-----BEGIN CERTIFICATE-----\n",
+    })
+  );
+  const result = await installPlugin({
+    spec: tgz,
+    scope: "global",
+    cwd,
+  });
+  assert.equal(result.name, "synthetic-plugin");
+  assert.equal(result.version, "1.2.3");
+  const dest = path.join(globalPluginsRoot(), "synthetic-plugin");
+  assert.equal(fs.existsSync(path.join(dest, "harbor-plugin.json")), true);
+  assert.equal(fs.existsSync(path.join(dest, "auth.mjs")), true);
+  assert.equal(fs.existsSync(path.join(dest, "certs", "ca.pem")), true);
 });
 
 test("installPlugin rejects sources without a valid manifest", async () => {

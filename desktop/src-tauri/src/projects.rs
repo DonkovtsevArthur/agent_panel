@@ -1,0 +1,252 @@
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    fs::{self, File, OpenOptions},
+    io::{BufReader, ErrorKind},
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+};
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct Projects {
+    pub active: Option<String>,
+    pub folders: Vec<Project>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct Project {
+    pub path: String,
+    pub expanded: bool,
+}
+
+impl Projects {
+    pub fn load(data: &Path) -> Result<Self, String> {
+        match File::open(data.join("projects.json")) {
+            Ok(file) => serde_json::from_reader(BufReader::new(file))
+                .map_err(|error| format!("Не удалось прочитать список проектов: {error}")),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(format!("Не удалось открыть список проектов: {error}")),
+        }
+    }
+
+    pub fn save(&self, data: &Path) -> Result<(), String> {
+        let temp = data.join(format!("projects.{}.tmp", std::process::id()));
+        let target = data.join("projects.json");
+        let result = (|| {
+            let file = OpenOptions::new()
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .mode(0o600)
+                .open(&temp)?;
+            serde_json::to_writer(&file, self)?;
+            file.sync_all()?;
+            fs::rename(&temp, target)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(temp);
+        }
+        result.map_err(|error| format!("Не удалось сохранить список проектов: {error}"))
+    }
+
+    pub fn contains(&self, path: &str) -> bool {
+        self.folders.iter().any(|folder| folder.path == path)
+    }
+
+    pub fn add(&mut self, path: &str, reveal: bool) {
+        if let Some(folder) = self.folders.iter_mut().find(|folder| folder.path == path) {
+            if reveal {
+                folder.expanded = true;
+            }
+        } else {
+            self.folders.push(Project {
+                path: path.into(),
+                expanded: true,
+            });
+        }
+    }
+
+    pub fn activate(&mut self, path: &str, reveal: bool) {
+        self.add(path, reveal);
+        self.active = Some(path.into());
+    }
+}
+
+pub fn project_key(path: &str) -> String {
+    format!("{:x}", Sha256::digest(path.as_bytes()))
+}
+
+pub fn session_path(data: &Path, path: &str) -> PathBuf {
+    data.join("sessions").join(format!("{}.json", project_key(path)))
+}
+
+#[derive(Deserialize)]
+struct SavedSession {
+    #[serde(default)]
+    agents: Vec<SavedAgent>,
+    #[serde(default)]
+    chats: HashMap<String, SavedThread>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedAgent {
+    id: String,
+    name: String,
+    chat_id: String,
+    archived_at: Option<u64>,
+    pinned_at: Option<u64>,
+    #[serde(default)]
+    created_at: u64,
+    #[serde(default)]
+    updated_at: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedThread {
+    archived_at: Option<u64>,
+    title: Option<String>,
+    #[serde(default)]
+    created_at: u64,
+    #[serde(default)]
+    updated_at: u64,
+}
+
+#[derive(Serialize)]
+pub struct SavedChat {
+    id: String,
+    name: String,
+    pinned: bool,
+}
+
+pub fn saved_chats(data: &Path, path: &str) -> Result<Vec<SavedChat>, String> {
+    let session = match File::open(session_path(data, path)) {
+        Ok(file) => serde_json::from_reader::<_, SavedSession>(BufReader::new(file))
+            .map_err(|error| format!("Не удалось прочитать чаты проекта: {error}"))?,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("Не удалось открыть чаты проекта: {error}")),
+    };
+    let mut chats: Vec<_> = session
+        .agents
+        .into_iter()
+        .filter_map(|agent| {
+            let thread = session.chats.get(&agent.chat_id)?;
+            if agent.archived_at.unwrap_or(0) != 0 || thread.archived_at.unwrap_or(0) != 0 {
+                return None;
+            }
+            let timestamp = [
+                thread.created_at,
+                agent.created_at,
+                thread.updated_at,
+                agent.updated_at,
+            ]
+            .into_iter()
+            .find(|time| *time != 0)
+            .unwrap_or(0);
+            let name = if agent.name.contains("```") {
+                thread.title.clone().unwrap_or(agent.name)
+            } else {
+                agent.name
+            };
+            Some((
+                timestamp,
+                SavedChat {
+                    id: agent.id,
+                    name,
+                    pinned: agent.pinned_at.unwrap_or(0) != 0,
+                },
+            ))
+        })
+        .collect();
+    chats.sort_by_key(|(timestamp, chat)| std::cmp::Reverse((chat.pinned, *timestamp)));
+    Ok(chats.into_iter().map(|(_, chat)| chat).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    struct TestData(PathBuf);
+
+    impl TestData {
+        fn new() -> Self {
+            let timestamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let directory = std::env::temp_dir().join(format!("harbor-projects-{timestamp}"));
+            fs::create_dir(&directory).unwrap();
+            Self(directory)
+        }
+    }
+
+    impl Drop for TestData {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn restores_active_project_and_each_expansion_state() {
+        let data = TestData::new();
+        let mut projects = Projects::load(&data.0).unwrap();
+        projects.activate("/tmp/alpha", true);
+        projects.activate("/tmp/beta", true);
+        projects.folders[1].expanded = false;
+        projects.activate("/tmp/beta", false);
+        projects.save(&data.0).unwrap();
+
+        let loaded = Projects::load(&data.0).unwrap();
+        assert_eq!(loaded.active.as_deref(), Some("/tmp/beta"));
+        assert_eq!(loaded.folders.len(), 2);
+        assert!(loaded.folders[0].expanded);
+        assert!(!loaded.folders[1].expanded);
+    }
+
+    #[test]
+    fn adding_a_folder_keeps_the_current_project() {
+        let data = TestData::new();
+        let mut projects = Projects::default();
+        projects.activate("/tmp/alpha", true);
+        projects.add("/tmp/beta", true);
+        projects.add("/tmp/beta", true);
+        projects.save(&data.0).unwrap();
+        let loaded = Projects::load(&data.0).unwrap();
+        assert_eq!(loaded.active.as_deref(), Some("/tmp/alpha"));
+        assert_eq!(loaded.folders.len(), 2);
+        assert!(loaded.folders[1].expanded);
+    }
+
+    #[test]
+    fn reads_only_open_chats_from_the_requested_folder() {
+        let data = TestData::new();
+        fs::create_dir(data.0.join("sessions")).unwrap();
+        let session = json!({
+            "agents": [
+                { "id": "old", "chatId": "c1", "name": "Older" },
+                { "id": "pinned", "chatId": "c2", "name": "Pinned", "pinnedAt": 3 },
+                { "id": "archived", "chatId": "c3", "name": "Archived" },
+                { "id": "missing", "chatId": "c4", "name": "Missing" }
+            ],
+            "chats": {
+                "c1": { "createdAt": 2 },
+                "c2": { "createdAt": 1 },
+                "c3": { "archivedAt": 4 }
+            }
+        });
+        fs::write(session_path(&data.0, "/tmp/alpha"), session.to_string()).unwrap();
+
+        let chats = saved_chats(&data.0, "/tmp/alpha").unwrap();
+        assert_eq!(
+            chats
+                .iter()
+                .map(|chat| chat.id.as_str())
+                .collect::<Vec<_>>(),
+            ["pinned", "old"]
+        );
+        assert!(saved_chats(&data.0, "/tmp/beta").unwrap().is_empty());
+    }
+}

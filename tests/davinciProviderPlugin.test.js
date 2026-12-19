@@ -17,6 +17,9 @@ const manifestFile = path.join(pluginDir, "harbor-plugin.json");
 const hasPlugin =
   fs.existsSync(path.join(pluginDir, "auth.mjs")) &&
   fs.existsSync(path.join(pluginDir, "login.mjs"));
+const {
+  describePluginAuthFailure,
+} = require("../out/plugins/authRuntime.js");
 // Scratch HOME: plugin scripts must never write to the developer's ~/.harbor.
 const SCRATCH_HOME = fs.mkdtempSync(
   path.join(os.tmpdir(), "davinci-plugin-home-")
@@ -193,6 +196,19 @@ function startLogin(env) {
       }),
   };
 }
+
+test("describePluginAuthFailure surfaces script stderr instead of generic exit code", () => {
+  const detail = describePluginAuthFailure({
+    error: "auth script exited with code 1",
+    output:
+      "[davinci-plugin] open this URL in a browser if it did not open automatically:\n" +
+      "https://sso.example/auth?client_id=DaVinci&state=1\n" +
+      "[davinci-plugin] listen EACCES: permission denied 127.0.0.1:3000\n",
+  });
+  assert.match(detail, /auth script exited with code 1/);
+  assert.match(detail, /listen EACCES/);
+  assert.doesNotMatch(detail, /https:\/\/sso\.example/);
+});
 
 test("davinci plugin manifest declares provider, auth scripts and models", { skip: !hasPlugin }, () => {
   const { parsePluginManifest } = require("../out/plugins/manifest.js");
@@ -449,6 +465,17 @@ test("davinci login.mjs runs authorization code + PKCE and writes the session", 
     );
     const state = parsed.searchParams.get("state");
     assert.ok(state);
+
+    // A second login attempt with the same store must not spawn a parallel
+    // loopback listener and eat another whitelisted port.
+    const second = startLogin({
+      DAVINCI_AUTH_STORE: store.file,
+      DAVINCI_SSO_URL: sso.url,
+      DAVINCI_REDIRECT_PORTS: String(port),
+    });
+    const secondDone = await second.exited;
+    assert.notEqual(secondDone.code, 0);
+    assert.match(secondDone.stderr, /Вход уже выполняется/);
 
     // favicon/prefetch-like request without code/state must not abort the attempt.
     const stray = await httpGet(`http://127.0.0.1:${port}/davinci/auth/callback`);

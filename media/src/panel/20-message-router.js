@@ -10,7 +10,7 @@
   import { chatSearchOpen, chatSearchPendingRequestId, highlightMessageByIndex, openChatSearch, renderChatSearchResults, showScreen, showSettingsCategory } from "./10-navigation-search.js";
   import { onProviderAuthStatus, onProviderModelsListed, renderFigmaStatus, renderProviderConnStatus, showSettingsSaveResult } from "./11-settings-providers-models.js";
   import { renderMcpServersList, renderSkillsSettings } from "./12-settings-mcp-skills.js";
-  import { renderPluginsSettings } from "./12b-settings-plugins.js";
+  import { renderPluginsSettings, setPluginsInstallResult } from "./12b-settings-plugins.js";
   import { applyModes, fillSettings } from "./13-settings-persist-modes.js";
   import { renamingAgentId, renderAgentsList, renderArchiveList, syncActiveAgentHighlight } from "./14-agents-archive.js";
   import { appendReview, applyLivePlanStatus, applyScmButtons, insertComposerMentions, insertComposerText, presentProposedPlan, sendImplementPlanWithText, setComposerPlanBuild, stripPlanImplementWrapper, syncComposerPlanFromCache } from "./15-plan-build-scm.js";
@@ -288,6 +288,9 @@
         // FR-HYG-01: a plugin install/uninstall changes which providers have
         // auth status — ask the host for the fresh statuses.
         host.postMessage({ type: "providerAuthStatusRequest" });
+        break;
+      case "pluginsInstallResult":
+        setPluginsInstallResult(msg);
         break;
       case "slashCommandsList":
         userSlashCommands = Array.isArray(msg.commands) ? msg.commands : [];

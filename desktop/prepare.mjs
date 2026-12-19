@@ -1,0 +1,43 @@
+import { execFileSync } from "node:child_process";
+import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const desktop = path.dirname(fileURLToPath(import.meta.url));
+const root = path.dirname(desktop);
+const out = path.join(root, "out");
+const media = path.join(root, "media");
+const dist = path.join(desktop, "dist");
+const runtime = path.join(desktop, "src-tauri", "runtime");
+const [major, minor] = process.versions.node.split(".").map(Number);
+
+if (major < 22 || (major === 22 && minor < 19)) {
+  throw new Error("Harbor Desktop requires Node.js 22.19 or later.");
+}
+
+await Promise.all([mkdir(dist, { recursive: true }), mkdir(runtime, { recursive: true })]);
+const shell = await readFile(path.join(media, "panel.shell.html"), "utf8");
+const index = await readFile(path.join(desktop, "ui", "index.html"), "utf8");
+execFileSync(process.execPath, [
+  path.join(root, "scripts", "build-panel-esbuild.js"),
+  "--out",
+  path.join(dist, "panel.js"),
+], { stdio: "inherit" });
+
+try {
+  await Promise.all([
+    writeFile(path.join(dist, "index.html"), index.replace("<!-- PANEL -->", () => shell)),
+    copyFile(path.join(desktop, "ui", "desktop.js"), path.join(dist, "desktop.js")),
+    copyFile(path.join(desktop, "ui", "desktop.css"), path.join(dist, "desktop.css")),
+    ...["panel.css", "marked.js"].map((file) => copyFile(path.join(media, file), path.join(dist, file))),
+    cp(path.join(media, "fonts"), path.join(dist, "fonts"), { recursive: true }),
+    copyFile(path.join(out, "harborSidecar.js"), path.join(runtime, "harborSidecar.js")),
+    cp(path.join(out, "pi"), path.join(runtime, "pi"), { recursive: true, filter: (file) => !file.endsWith(".map") }),
+    copyFile(process.execPath, path.join(runtime, "node")),
+  ]);
+} catch (error) {
+  if (error.code === "ENOENT") {
+    throw new Error("Run npm run compile from the repository root before preparing Harbor Desktop.", { cause: error });
+  }
+  throw error;
+}

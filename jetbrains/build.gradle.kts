@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.harbor.agents"
-version = "2.1.116"
+version = "2.1.121"
 
 repositories {
     mavenCentral()
@@ -200,7 +200,12 @@ java {
     }
 }
 
-tasks.register<Copy>("prepareHarborResources") {
+// `Sync`, not `Copy`: the destination must mirror the task's sources exactly.
+// A `Copy` would keep whatever an older build left behind — notably
+// `sidecar/bundled-plugins`, which the extension no longer ships at all
+// (provider plugins come from the plugin system, docs/plugins.md) and which
+// would otherwise ride into the jar with its corporate hosts.
+tasks.register<Sync>("prepareHarborResources") {
     description = "Copy shared webview media (+ sidecar + pi chunk) into build resources"
     into(layout.buildDirectory.dir("resources/main/harbor"))
     from(rootProject.projectDir.resolve("../media")) {

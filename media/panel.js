@@ -785,10 +785,6 @@
   }
   __name(init02DomRefs, "init02DomRefs");
 
-  // media/src/panel/corporate-config.js
-  var CORPORATE_BUILD = false;
-  var CORPORATE_PROVIDER_PRESETS = [];
-
   // media/src/panel/03-notifications.js
   var notificationAudioContext = null;
   function ensureNotificationAudioContext() {
@@ -894,6 +890,40 @@
     return `<label class="plugin-setting-row"><span>${(0, import_markdown_prep.escapeHtml)(label)}</span><input type="${type}" class="plugin-setting-input" data-field="${(0, import_markdown_prep.escapeHtml)(name)}" value="${(0, import_markdown_prep.escapeHtml)(shown)}" /></label>`;
   }
   __name(pluginSettingFieldHtml, "pluginSettingFieldHtml");
+  function setPluginsInstallResult(result) {
+    const status = document.getElementById("pluginsInstallStatus");
+    if (!status) {
+      return;
+    }
+    const ok = !result || result.ok !== false;
+    if (ok) {
+      const name = String(result && result.name || "");
+      const rootDir = String(result && result.rootDir || "");
+      status.textContent = t(
+        result && result.replaced ? "pluginsUpdated" : "pluginsInstalled",
+        name,
+        rootDir
+      );
+    } else {
+      const error = String(result && result.error || "");
+      status.textContent = t("pluginsInstallFailed", error);
+    }
+    status.dataset.state = ok ? "ok" : "error";
+    status.classList.toggle("is-error", !ok);
+    status.hidden = false;
+  }
+  __name(setPluginsInstallResult, "setPluginsInstallResult");
+  function clearPluginsInstallResult() {
+    const status = document.getElementById("pluginsInstallStatus");
+    if (!status) {
+      return;
+    }
+    status.hidden = true;
+    status.textContent = "";
+    status.classList.remove("is-error");
+    delete status.dataset.state;
+  }
+  __name(clearPluginsInstallResult, "clearPluginsInstallResult");
   function renderPluginsSettings() {
     const list = document.getElementById("pluginsList");
     const empty = document.getElementById("pluginsEmpty");
@@ -943,7 +973,11 @@
       const badges = card.querySelectorAll(".mcp-badge");
       if (badges[0]) badges[0].textContent = pluginSourceLabel(plugin.source);
       if (badges[1]) badges[1].textContent = `v${plugin.version || "0.0.0"}`;
-      card.querySelector(".mcp-server-meta").textContent = contributes.join(" \xB7 ");
+      const metaParts = [...contributes];
+      if (plugin.source === "workspace" && !plugin.enabled) {
+        metaParts.unshift(t("pluginsWorkspaceOptIn"));
+      }
+      card.querySelector(".mcp-server-meta").textContent = metaParts.join(" \xB7 ");
       const errEl = (
         /** @type {HTMLElement | null} */
         card.querySelector(".plugin-error")
@@ -987,6 +1021,7 @@
       if (!spec) {
         return;
       }
+      clearPluginsInstallResult();
       host.postMessage({
         type: "pluginsInstall",
         spec,
@@ -4095,6 +4130,8 @@
   var pluginsCache = { plugins: [], stateFile: "" };
   var agentsArchivedCount = 0;
   var settingsShownAt = 0;
+  var STREAM_RENDER_MIN_INTERVAL_MS = 100;
+  var streamingLastRenderAt = 0;
   function settingsSwitchSuppressed() {
     if (typeof harborHostAvailable !== "function" || !harborHostAvailable() || !settingsScreen || settingsScreen.hidden) {
       return false;
@@ -4305,6 +4342,9 @@
           };
           renderPluginsSettings();
           host.postMessage({ type: "providerAuthStatusRequest" });
+          break;
+        case "pluginsInstallResult":
+          setPluginsInstallResult(msg);
           break;
         case "slashCommandsList":
           userSlashCommands = Array.isArray(msg.commands) ? msg.commands : [];
@@ -4636,9 +4676,14 @@
           import_panel_state4.panelState.streamingEl.dataset.raw = (import_panel_state4.panelState.streamingEl.dataset.raw || "") + msg.text;
           if (!import_panel_state4.panelState.streamingRenderScheduled) {
             import_panel_state4.panelState.streamingRenderScheduled = true;
-            requestAnimationFrame(() => {
+            const delay = Math.max(
+              0,
+              streamingLastRenderAt + STREAM_RENDER_MIN_INTERVAL_MS - Date.now()
+            );
+            setTimeout(() => {
               import_panel_state4.panelState.streamingRenderScheduled = false;
               if (import_panel_state4.panelState.streamingEl && import_panel_state4.panelState.streamingEl.isConnected) {
+                streamingLastRenderAt = Date.now();
                 setMessageContent(
                   import_panel_state4.panelState.streamingEl,
                   "assistant",
@@ -4646,7 +4691,7 @@
                 );
                 scrollToBottom();
               }
-            });
+            }, delay);
           }
           break;
         case "assistantStreamClear":
@@ -8198,8 +8243,11 @@ ${a.preview || ""}`.toLowerCase();
     renderSettingsModels();
     fillModelProviderSelect(modelEditProvider?.value || "");
     schedulePersistSettings(0);
-    if (looksLikeGennadiyProvider(next)) {
-      host.postMessage({ type: "gennadiyLogin" });
+    if (next.id) {
+      host.postMessage({
+        type: "gennadiyLogin",
+        providerId: String(next.id).trim()
+      });
     }
   }
   __name(applyProviderEditModal, "applyProviderEditModal");
@@ -8314,7 +8362,10 @@ ${a.preview || ""}`.toLowerCase();
     const status = providerAuthStatus(String(provider.id || ""));
     let state2 = "unknown";
     let text = "";
-    if (status && status.signedIn === true) {
+    if (status && status.pending) {
+      state2 = "pending";
+      text = t("providerSigningIn");
+    } else if (status && status.signedIn === true) {
       state2 = "signed-in";
       text = t("providerSignedInAs", status.email || "");
     } else if (status && status.signedIn === false) {
@@ -8349,19 +8400,6 @@ ${a.preview || ""}`.toLowerCase();
     });
   }
   __name(onProviderAuthStatus, "onProviderAuthStatus");
-  function looksLikeGennadiyProvider(provider) {
-    if (String(provider?.auth?.kind || "") === "keycloak-cli") {
-      return true;
-    }
-    if (!CORPORATE_BUILD) {
-      return false;
-    }
-    const id = String(provider?.id || "").toLowerCase();
-    const name = String(provider?.name || "").toLowerCase();
-    const baseUrl = String(provider?.baseUrl || "").toLowerCase();
-    return id.includes("gennadiy") || name.includes("gennadiy") || baseUrl.includes("gennadiy");
-  }
-  __name(looksLikeGennadiyProvider, "looksLikeGennadiyProvider");
   function appendProviderHead(listEl, provider, index) {
     const row = document.createElement("div");
     const providerId = String(provider.id || "").trim();
@@ -8640,7 +8678,6 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(appendOrphanProviderHead, "appendOrphanProviderHead");
   var PROVIDER_ONBOARDING_PRESETS = [
-    ...CORPORATE_PROVIDER_PRESETS,
     { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1" },
     { id: "openrouter", name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
     { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1" },
@@ -12744,6 +12781,22 @@ ${text}`;
     return "variable";
   }
   __name(codeTokenClass, "codeTokenClass");
+  function dotContextBefore(source, index) {
+    let i = index;
+    while (i > 0 && /\s/.test(source[i - 1])) {
+      i -= 1;
+    }
+    return source.slice(i > 0 ? i - 1 : 0, index);
+  }
+  __name(dotContextBefore, "dotContextBefore");
+  function parenContextAfter(source, index) {
+    let i = index;
+    while (i < source.length && /\s/.test(source[i])) {
+      i += 1;
+    }
+    return source.slice(index, source[i] === "(" ? i + 1 : i);
+  }
+  __name(parenContextAfter, "parenContextAfter");
   function highlightCode(text, language) {
     const source = String(text || "");
     const commentPattern = language === "python" || language === "ruby" || language === "shell" ? "#[^\\n]*" : "\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/";
@@ -12751,22 +12804,25 @@ ${text}`;
       "(" + commentPattern + "|'(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\"|`(?:\\\\.|[^`\\\\])*`|\\b\\d+(?:\\.\\d+)?\\b|\\b[A-Za-z_$][\\w$]*\\b)",
       "g"
     );
-    let html = "";
+    const parts = [];
     let cursor = 0;
     let match;
     while (match = tokenRe.exec(source)) {
-      html += (0, import_markdown_prep9.escapeHtml)(source.slice(cursor, match.index));
+      parts.push((0, import_markdown_prep9.escapeHtml)(source.slice(cursor, match.index)));
       const token = match[0];
       const kind = codeTokenClass(
         token,
         language,
-        source.slice(0, match.index),
-        source.slice(match.index + token.length)
+        dotContextBefore(source, match.index),
+        parenContextAfter(source, match.index + token.length)
       );
-      html += kind ? `<span class="syntax-${kind}">${(0, import_markdown_prep9.escapeHtml)(token)}</span>` : (0, import_markdown_prep9.escapeHtml)(token);
+      parts.push(
+        kind ? `<span class="syntax-${kind}">${(0, import_markdown_prep9.escapeHtml)(token)}</span>` : (0, import_markdown_prep9.escapeHtml)(token)
+      );
       cursor = match.index + token.length;
     }
-    return html + (0, import_markdown_prep9.escapeHtml)(source.slice(cursor));
+    parts.push((0, import_markdown_prep9.escapeHtml)(source.slice(cursor)));
+    return parts.join("");
   }
   __name(highlightCode, "highlightCode");
   var MARKDOWN_FENCE_LANGS = /* @__PURE__ */ new Set(["markdown", "md", "gfm", "mdx"]);
@@ -20732,6 +20788,7 @@ ${text}`;
       pluginsInstallPlaceholder: "Local folder, git URL, .tgz or npm package",
       pluginsScopeGlobal: "All workspaces",
       pluginsScopeWorkspace: "This workspace",
+      pluginsWorkspaceOptIn: "Off until you turn it on \u2014 its hooks and tools run without approval",
       pluginsEmpty: "No plugins installed.",
       pluginsStateHint: "A disabled plugin contributes nothing. On/off state is shared between VS Code and WebStorm.",
       pluginsUninstall: "Remove",
@@ -20739,6 +20796,9 @@ ${text}`;
       pluginsSettings: "Plugin settings",
       pluginsSave: "Save",
       pluginsProblems: "Problems",
+      pluginsInstalled: /* @__PURE__ */ __name((name, path) => `Plugin "${name}" installed${path ? ` \u2192 ${path}` : ""}`, "pluginsInstalled"),
+      pluginsUpdated: /* @__PURE__ */ __name((name, path) => `Plugin "${name}" updated${path ? ` \u2192 ${path}` : ""}`, "pluginsUpdated"),
+      pluginsInstallFailed: /* @__PURE__ */ __name((error) => `Plugin install failed${error ? `: ${error}` : ""}`, "pluginsInstallFailed"),
       pluginsLabelSkills: "skills",
       pluginsLabelCommands: "commands",
       pluginsLabelRules: "rules",
@@ -21340,6 +21400,7 @@ ${text}`;
       pluginsInstallPlaceholder: "\u041F\u0430\u043F\u043A\u0430, git URL, .tgz \u0438\u043B\u0438 npm-\u043F\u0430\u043A\u0435\u0442",
       pluginsScopeGlobal: "\u0412\u0441\u0435 \u043F\u0440\u043E\u0435\u043A\u0442\u044B",
       pluginsScopeWorkspace: "\u042D\u0442\u043E\u0442 \u043F\u0440\u043E\u0435\u043A\u0442",
+      pluginsWorkspaceOptIn: "\u0412\u044B\u043A\u043B\u044E\u0447\u0435\u043D, \u043F\u043E\u043A\u0430 \u0432\u044B \u043D\u0435 \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u0435: \u0445\u0443\u043A\u0438 \u0438 \u0438\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u044B \u0440\u0430\u0431\u043E\u0442\u0430\u044E\u0442 \u0431\u0435\u0437 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F",
       pluginsEmpty: "\u041F\u043B\u0430\u0433\u0438\u043D\u044B \u043D\u0435 \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u044B.",
       pluginsStateHint: "\u0412\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044B\u0439 \u043F\u043B\u0430\u0433\u0438\u043D \u043D\u0438\u0447\u0435\u0433\u043E \u043D\u0435 \u0434\u043E\u0431\u0430\u0432\u043B\u044F\u0435\u0442. \u0421\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u0432\u043A\u043B/\u0432\u044B\u043A\u043B \u043E\u0431\u0449\u0435\u0435 \u0434\u043B\u044F VS Code \u0438 WebStorm.",
       pluginsUninstall: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C",
@@ -21347,6 +21408,9 @@ ${text}`;
       pluginsSettings: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u043F\u043B\u0430\u0433\u0438\u043D\u0430",
       pluginsSave: "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C",
       pluginsProblems: "\u041F\u0440\u043E\u0431\u043B\u0435\u043C\u044B",
+      pluginsInstalled: /* @__PURE__ */ __name((name, path) => `\u041F\u043B\u0430\u0433\u0438\u043D \xAB${name}\xBB \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D${path ? ` \u2192 ${path}` : ""}`, "pluginsInstalled"),
+      pluginsUpdated: /* @__PURE__ */ __name((name, path) => `\u041F\u043B\u0430\u0433\u0438\u043D \xAB${name}\xBB \u043E\u0431\u043D\u043E\u0432\u043B\u0451\u043D${path ? ` \u2192 ${path}` : ""}`, "pluginsUpdated"),
+      pluginsInstallFailed: /* @__PURE__ */ __name((error) => `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0443\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u043F\u043B\u0430\u0433\u0438\u043D${error ? `: ${error}` : ""}`, "pluginsInstallFailed"),
       pluginsLabelSkills: "\u0441\u043A\u0438\u043B\u043B\u043E\u0432",
       pluginsLabelCommands: "\u043A\u043E\u043C\u0430\u043D\u0434",
       pluginsLabelRules: "\u043F\u0440\u0430\u0432\u0438\u043B",

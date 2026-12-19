@@ -644,7 +644,7 @@ async function createContext(): Promise<PiContext> {
   if (!cfg.providers.length) {
     throw new Error("Pi runtime: не настроен ни один провайдер (Settings → Models).");
   }
-  const agentDir = harborPiAgentDir();
+  const agentDir = process.env.HARBOR_PI_RUNTIME_DIR || harborPiAgentDir();
   fs.mkdirSync(agentDir, { recursive: true });
 
   const providers: Record<string, unknown> = {};

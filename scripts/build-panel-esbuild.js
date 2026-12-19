@@ -24,9 +24,9 @@
 //   node scripts/build-panel-esbuild.js --out <file>   # any other target
 //   node scripts/verify-panel-builds.js                # tests on both bundles
 //
-// This is the shipping build: `npm run compile`, `npm run package` and
-// `npm run package:corporate` all run it. The concatenating build
-// (scripts/build-panel.js) stays as the type gate's reference.
+// This is the shipping build: `npm run compile` and `npm run package` both run
+// it. The concatenating build (scripts/build-panel.js) stays as the type
+// gate's reference.
 
 const path = require("path");
 const esbuild = require("esbuild");

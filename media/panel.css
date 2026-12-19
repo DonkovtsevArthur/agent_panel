@@ -9104,6 +9104,20 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   font-family: var(--harbor-font-family);
   font-size: 12px;
 }
+.plugin-install-status {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.35;
+  opacity: 0.85;
+  word-break: break-word;
+}
+.plugin-install-status[hidden] {
+  display: none;
+}
+.plugin-install-status.is-error {
+  color: var(--vscode-errorForeground, #f44747);
+  opacity: 1;
+}
 .plugins-list {
   display: flex;
   flex-direction: column;

@@ -18,7 +18,7 @@ import {
   type ProviderAuthDeclaration,
 } from "./gennadiyAuth";
 import {
-  GENNADIY_KEYCLOAK_DEFAULT,
+  EMPTY_KEYCLOAK_CONFIG,
   type KeycloakDeviceConfig,
   type KeycloakTokenSuccess,
   KeycloakRefreshError,
@@ -54,8 +54,8 @@ let refreshInFlight: Promise<string> | undefined;
  *
  * A provider that declares `auth.keycloak` (plugin manifest) supplies its own
  * SSO endpoint — that is the Marketplace story: those builds ship no
- * Gennadiy/Keycloak hostnames at all. Corporate builds keep the baked default
- * (build flags), so nothing changes for them.
+ * Gennadiy/Keycloak hostnames at all, and neither do the hosts — the endpoint
+ * only ever comes from that declaration.
  */
 let keycloakOverride: KeycloakDeviceConfig | undefined;
 
@@ -66,9 +66,9 @@ export function setGennadiyKeycloakConfig(
   keycloakOverride = config?.url ? config : undefined;
 }
 
-/** Endpoint for refresh grants: provider-declared, else the build default. */
+/** Endpoint for refresh grants: provider-declared, else the empty sentinel. */
 export function gennadiyKeycloakConfig(): KeycloakDeviceConfig {
-  return keycloakOverride ?? GENNADIY_KEYCLOAK_DEFAULT;
+  return keycloakOverride ?? EMPTY_KEYCLOAK_CONFIG;
 }
 
 /**

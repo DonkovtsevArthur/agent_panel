@@ -11,22 +11,41 @@ const {
   resolveGennadiyApiKey,
 } = require("../out/gennadiyAuth.js");
 
-test("isGennadiyProvider matches id / name / baseUrl on a corporate build", () => {
-  // Marketplace builds carry no corporate hostnames, so only the explicit
-  // `auth` declaration (covered below) can turn the Gennadiy path on there.
-  const { CORPORATE_BUILD } = require("../out/buildFlags.generated.js");
-  assert.equal(isGennadiyProvider({ id: "gennadiy" }), CORPORATE_BUILD);
+test("isGennadiyProvider is driven by the declared auth only", () => {
+  // No guessing from id / name / baseUrl: a row that merely mentions the
+  // gateway is not Gennadiy. Hand-made rows on a plugin gateway are covered by
+  // `inheritPluginAuth` (src/plugins/manifest.ts), which hands them the
+  // plugin's `command` auth and therefore its `loginCommand`.
+  assert.equal(isGennadiyProvider({ id: "gennadiy" }), false);
   assert.equal(
     isGennadiyProvider({
-      baseUrl: "https://gennadiy-test.kube.severstal.severstalgroup.com/gennadiy/v1",
+      baseUrl: "https://llm.example.com/gennadiy/v1",
     }),
-    CORPORATE_BUILD
+    false
   );
-  assert.equal(isGennadiyProvider({ name: "Gennadiy Gateway" }), CORPORATE_BUILD);
+  assert.equal(isGennadiyProvider({ name: "Gennadiy Gateway" }), false);
   assert.equal(
     isGennadiyProvider({
       id: "default",
       baseUrl: "https://api.openai.com/v1",
+    }),
+    false
+  );
+});
+
+test("a plugin `command` row is not Gennadiy even when named like one", () => {
+  // The shipped gennadiy-provider plugin is exactly this shape. It resolves
+  // its own token through `loginCommand` / `auth.mjs`, so the CLI-store
+  // Keycloak path must never take over its key.
+  assert.equal(
+    isGennadiyProvider({
+      id: "gennadiy",
+      name: "Gennadiy",
+      baseUrl: "https://llm.example.com/gennadiy/v1",
+      auth: {
+        kind: "command",
+        command: { exec: "auth.mjs", loginCommand: "login.mjs" },
+      },
     }),
     false
   );
@@ -79,7 +98,7 @@ test("readGennadiyAccessToken uses CLI auth store", () => {
   }
 });
 
-test("a provider declaring keycloak-cli auth is Gennadiy on every build", () => {
+test("only the explicit keycloak-cli auth turns the Gennadiy path on", () => {
   // No id / name / baseUrl hint at all — only the explicit auth block matches.
   assert.equal(
     isGennadiyProvider({
@@ -108,12 +127,12 @@ test("a provider declaring keycloak-cli auth is Gennadiy on every build", () => 
   );
 });
 
-test("gennadiyKeycloakConfig follows the configured provider, else the build default", () => {
+test("gennadiyKeycloakConfig follows the configured provider, else stays empty", () => {
   const {
     gennadiyKeycloakConfig,
     setGennadiyKeycloakConfig,
   } = require("../out/gennadiyTokenRefresh.js");
-  const { GENNADIY_KEYCLOAK_DEFAULT } = require("../out/keycloakDeviceAuth.js");
+  const { EMPTY_KEYCLOAK_CONFIG } = require("../out/keycloakDeviceAuth.js");
   try {
     setGennadiyKeycloakConfig({
       url: "https://sso.example.com",
@@ -121,12 +140,12 @@ test("gennadiyKeycloakConfig follows the configured provider, else the build def
       clientId: "df",
     });
     assert.equal(gennadiyKeycloakConfig().url, "https://sso.example.com");
-    // No declared provider -> the endpoint baked into the build (corporate)
-    // or empty (Marketplace) is used again.
+    // No declared provider -> no endpoint at all; callers fail soft instead of
+    // talking to a host the extension guessed.
     setGennadiyKeycloakConfig(undefined);
-    assert.equal(gennadiyKeycloakConfig(), GENNADIY_KEYCLOAK_DEFAULT);
+    assert.equal(gennadiyKeycloakConfig(), EMPTY_KEYCLOAK_CONFIG);
     setGennadiyKeycloakConfig({ url: "", realm: "common", clientId: "df" });
-    assert.equal(gennadiyKeycloakConfig(), GENNADIY_KEYCLOAK_DEFAULT);
+    assert.equal(gennadiyKeycloakConfig(), EMPTY_KEYCLOAK_CONFIG);
   } finally {
     setGennadiyKeycloakConfig(undefined);
   }

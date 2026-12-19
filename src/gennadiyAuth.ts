@@ -8,7 +8,6 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { CORPORATE_BUILD } from "./buildFlags.generated";
 
 export interface GennadiyAuthEntry {
   type?: string;
@@ -69,30 +68,20 @@ export interface GennadiyProviderProbe {
   auth?: ProviderAuthDeclaration;
 }
 
+/**
+ * Word-match probe used **only** to pick the "install the provider plugin"
+ * hint on a 401. The row merely *looks like* the Gennadiy gateway (id / name /
+ * baseUrl mention it) and declares no auth at all.
+ *
+ * This must never route tokens, login or keep-alive — those need the explicit
+ * `auth` block, see {@link isGennadiyProvider}. Keeping the two apart is the
+ * whole point: the hint is harmless UX, taking over a row's key is not.
+ */
 const GATEWAY_HINT = /gennadiy/i;
 
-/** Declared non-static auth kind of a provider row ("" = plain static key). */
-export function providerAuthKind(provider: GennadiyProviderProbe): string {
-  return String(provider?.auth?.kind || "").trim();
-}
-
-/**
- * Provider id / name / baseUrl looks like the corporate Gennadiy gateway, or
- * the row explicitly declares the Gennadiy (Keycloak CLI-store) auth.
- *
- * The explicit `auth` block is what makes a **Marketplace** build usable: those
- * packages ship no Gennadiy/Keycloak hostnames at all (`HARBOR_CORPORATE=0`),
- * so the hostname-based probe can never match there — a plugin manifest
- * declares the provider *and* its auth, and the host runs the same key/refresh
- * path for it. See docs/plugins.md → `providers[].auth`.
- */
-export function isGennadiyProvider(provider: GennadiyProviderProbe): boolean {
-  if (provider?.auth?.kind === "keycloak-cli") {
-    return true;
-  }
-  if (!CORPORATE_BUILD) {
-    return false;
-  }
+export function looksLikeGennadiyGateway(
+  provider: GennadiyProviderProbe
+): boolean {
   const id = String(provider?.id || "").trim();
   const name = String(provider?.name || "").trim();
   const baseUrl = String(provider?.baseUrl || "").trim();
@@ -101,6 +90,26 @@ export function isGennadiyProvider(provider: GennadiyProviderProbe): boolean {
     GATEWAY_HINT.test(name) ||
     GATEWAY_HINT.test(baseUrl)
   );
+}
+
+/** Declared non-static auth kind of a provider row ("" = plain static key). */
+export function providerAuthKind(provider: GennadiyProviderProbe): string {
+  return String(provider?.auth?.kind || "").trim();
+}
+
+/**
+ * The row declares the Gennadiy (Keycloak CLI-store) auth — and nothing else.
+ *
+ * Only the explicit `auth` block counts. Guessing from the id / name / baseUrl
+ * used to be a corporate-build shortcut and turned out to be wrong twice over:
+ * it matched plugin `command` rows that resolve their own token, and it fired
+ * the global device flow for any row that merely mentioned "gennadiy". A
+ * hand-made row on a plugin gateway is covered by `inheritPluginAuth`
+ * (`src/plugins/manifest.ts`) instead, which hands it the plugin's `auth` and
+ * therefore its `loginCommand` / refresh scripts. See docs/plugins.md.
+ */
+export function isGennadiyProvider(provider: GennadiyProviderProbe): boolean {
+  return provider?.auth?.kind === "keycloak-cli";
 }
 
 /** CLI auth store path (XDG data dir, same as gennadiy). */

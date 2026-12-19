@@ -162,6 +162,12 @@
       pluginsSettings: "Plugin settings",
       pluginsSave: "Save",
       pluginsProblems: "Problems",
+      pluginsInstalled: (name, path) =>
+        `Plugin "${name}" installed${path ? ` → ${path}` : ""}`,
+      pluginsUpdated: (name, path) =>
+        `Plugin "${name}" updated${path ? ` → ${path}` : ""}`,
+      pluginsInstallFailed: (error) =>
+        `Plugin install failed${error ? `: ${error}` : ""}`,
       pluginsLabelSkills: "skills",
       pluginsLabelCommands: "commands",
       pluginsLabelRules: "rules",
@@ -833,6 +839,12 @@
       pluginsSettings: "Настройки плагина",
       pluginsSave: "Сохранить",
       pluginsProblems: "Проблемы",
+      pluginsInstalled: (name, path) =>
+        `Плагин «${name}» установлен${path ? ` → ${path}` : ""}`,
+      pluginsUpdated: (name, path) =>
+        `Плагин «${name}» обновлён${path ? ` → ${path}` : ""}`,
+      pluginsInstallFailed: (error) =>
+        `Не удалось установить плагин${error ? `: ${error}` : ""}`,
       pluginsLabelSkills: "скиллов",
       pluginsLabelCommands: "команд",
       pluginsLabelRules: "правил",

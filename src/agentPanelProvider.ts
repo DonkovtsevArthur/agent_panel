@@ -5781,6 +5781,19 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         p.auth?.kind === "command" &&
         Boolean(p.auth?.command?.statusCommand)
     );
+    if (wanted && providers.length === 0) {
+      // Nothing reports a status for this row (Keycloak CLI auth, `command`
+      // without a statusCommand, …). Still emit one so the `pending` state left
+      // by a sign-in attempt is cleared instead of sticking on «Вход…» forever.
+      const message: HostToWebview = {
+        type: "providerAuthStatus",
+        providerId: wanted,
+        signedIn: null,
+      };
+      this.settingsPanel?.webview.postMessage(message);
+      this.postChat(message);
+      return;
+    }
     for (const provider of providers) {
       void runPluginAuthStatus(provider.id, provider.auth || {})
         .then((status) => {
@@ -5801,11 +5814,25 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   }
 
   private async handleProviderAuthLogin(providerId: string): Promise<void> {
-    const handled = await openProviderAuthLogin(String(providerId || "").trim());
-    if (!handled) {
+    const id = String(providerId || "").trim();
+    if (!id) {
       return;
     }
-    this.postProviderAuthStatuses(providerId);
+    const pending = {
+      type: "providerAuthStatus" as const,
+      providerId: id,
+      signedIn: null,
+      pending: true,
+    };
+    this.settingsPanel?.webview.postMessage(pending);
+    this.postChat(pending);
+    try {
+      await openProviderAuthLogin(id);
+    } finally {
+      // Always resolve the pending state — also when the row has no
+      // interactive login at all, or the login threw.
+      this.postProviderAuthStatuses(id);
+    }
   }
 
   private postSettings(): void {
@@ -5916,11 +5943,32 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           result.replaced ? "updated" : "installed"
         } → ${result.rootDir}`
       );
+      this.postPluginsInstallResult({
+        ok: true,
+        name: result.name,
+        version: result.version,
+        replaced: result.replaced,
+        rootDir: result.rootDir,
+      });
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       void vscode.window.showWarningMessage(`Plugin install failed: ${text}`);
+      this.postPluginsInstallResult({ ok: false, error: text });
     }
     this.afterPluginChange();
+  }
+
+  private postPluginsInstallResult(result: {
+    ok: boolean;
+    name?: string;
+    version?: string;
+    replaced?: boolean;
+    rootDir?: string;
+    error?: string;
+  }): void {
+    const message = { type: "pluginsInstallResult" as const, ...result };
+    this.settingsPanel?.webview.postMessage(message);
+    this.postChat(message);
   }
 
   private async handlePluginsSetEnabled(
@@ -7314,6 +7362,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
               <span id="pluginsRefreshLabel">Refresh</span>
             </button>
           </div>
+          <p class="skills-folders-hint plugin-install-status" id="pluginsInstallStatus" hidden></p>
           <div id="pluginsList" class="plugins-list"></div>
           <div id="pluginsEmpty" class="mcp-empty" hidden>No plugins installed.</div>
           <p class="skills-folders-hint" id="pluginsStateHint"></p>
