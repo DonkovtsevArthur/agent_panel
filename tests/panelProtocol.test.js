@@ -21,19 +21,6 @@ const PROTOCOL = path.join(root, "packages", "harbor-host-protocol", "src", "ind
 const PANEL_SRC = path.join(root, "media", "src", "panel");
 const ROUTER = path.join(PANEL_SRC, "20-message-router.js");
 
-/**
- * Host -> webview messages the IDE panel deliberately does not route. They
- * belong to the Figma cut (media/src/panel-figma/), a separate bundle that is
- * out of scope for the UI module plan. Listing them here keeps the
- * "every declared message is routed" check honest instead of dropping it.
- */
-const FIGMA_SURFACE_MESSAGES = [
-  "figmaSelectionChanged",
-  "figmaToolResult",
-  "figmaClientStorageValue",
-  "figmaClientStorageSaved",
-];
-
 /** Skip string literals and comments so brace/paren counting stays exact. */
 function scanCode(text) {
   // Returns a mask array: true when the character at that index is real code.
@@ -179,18 +166,12 @@ test("every message the panel routes is declared in HostToWebview", () => {
   );
 });
 
-test("every declared host message is routed, except the Figma cut", () => {
-  const unrouted = new Set(FIGMA_SURFACE_MESSAGES);
+test("every declared host message is routed", () => {
   assert.deepEqual(
-    diff(hostToWebview, new Set([...routed, ...unrouted])),
+    diff(hostToWebview, routed),
     [],
     "HostToWebview declares a message the panel silently drops — " +
-      "add a case to 20-message-router.js, or record it in FIGMA_SURFACE_MESSAGES"
-  );
-  assert.deepEqual(
-    diff(unrouted, hostToWebview),
-    [],
-    "FIGMA_SURFACE_MESSAGES names a message that is not in HostToWebview"
+      "add a case to 20-message-router.js"
   );
 });
 

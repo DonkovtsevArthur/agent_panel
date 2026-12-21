@@ -15,7 +15,6 @@ jetbrains-opencode/.gradle/
 jetbrains-opencode/.intellijPlatform/
 
 .tmp-harbor-qa/
-.harbor-figma-dev/
 media/.typecheck/
 
 # Плагины и AI-конфиги агентов — локальные, в репозиторий не входят

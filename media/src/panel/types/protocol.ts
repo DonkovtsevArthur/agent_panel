@@ -65,18 +65,10 @@ export type PanelMessageOfType<T extends PanelMessageType> = Extract<
 /**
  * Host -> webview messages this IDE panel router handles.
  *
- * The four Figma-cut messages are delivered only to media/src/panel-figma/, a
- * separate bundle, so this router never sees them and must not be forced to
- * handle them. tests/panelProtocol.test.js records the same split in
- * FIGMA_SURFACE_MESSAGES and fails if the two lists drift apart.
+ * The Figma plugin bundle (media/src/panel-figma/) is gone; the contract no
+ * longer declares surface messages this router would have to exclude.
  */
-export type PanelHostMessage = Exclude<
-  HostMessage,
-  | { type: "figmaSelectionChanged" }
-  | { type: "figmaToolResult" }
-  | { type: "figmaClientStorageValue" }
-  | { type: "figmaClientStorageSaved" }
->;
+export type PanelHostMessage = HostMessage;
 
 /**
  * Exhaustiveness for `switch (msg.type)` — type-level only.

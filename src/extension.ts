@@ -16,7 +16,6 @@ import {
 import { getConfig } from "./config";
 import { resolveUiLanguage } from "./i18n";
 import { registerSelectionCodeLens } from "./selectionCodeLens";
-import { registerFigmaHostAutoStart } from "./figmaHostEnsure";
 import { seedDefaultHarborSkills } from "./harborSkills";
 import { seedDefaultHarborPlugins } from "./plugins/seed";
 import {
@@ -54,7 +53,6 @@ export function activate(context: vscode.ExtensionContext): void {
     // did not reach the user's gateway rows.
     console.error("[harbor] bundled plugin seeding failed:", error);
   }
-  registerFigmaHostAutoStart(context);
   // Harbor providers/models → VS Code language model picker (chat + agent
   // sessions can use Harbor gateways as BYOK-style models).
   context.subscriptions.push(registerHarborLanguageModelProvider());

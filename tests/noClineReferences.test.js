@@ -13,11 +13,10 @@ const path = require("node:path");
 //    substring (`declined`, `decline` in tlsPolicy/piTools/promptSuggestion)
 //    and camelCase identifiers like `toolMetricLines` (i18n key: "cLines");
 //  * `(?<![A-Z])Cline` still catches standalone `Cline`, `@cline/sdk`,
-//    `clineBundle`, `.clinerules`, `CLINE_DIR` and camelCase embeds such as
-//    `figmaClineTurn`.
+//    `clineBundle`, `.clinerules`, `CLINE_DIR` and camelCase embeds.
 // Docs (docs/, AGENTS.md, README.md, CHANGELOG.md, THIRD-PARTY-NOTICES) are
 // allowed to mention Cline historically, and vendor/, node_modules/, out/,
-// figma/share/, figma/dist/, jetbrains/build/, .harbor/ are out of scope
+// jetbrains/build/, .harbor/ are out of scope
 // (deleted, generated, or historical snapshots).
 const CLINE_RE = /(?<![a-z])(?:cline|CLINE)|(?<![A-Z])Cline/;
 
@@ -27,7 +26,6 @@ const ROOTS = [
   "media/src",
   "scripts",
   "jetbrains/src",
-  "figma/src",
   "tests",
   // packages/*/src — resolve the glob at runtime.
   ...fs

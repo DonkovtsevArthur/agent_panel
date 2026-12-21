@@ -811,11 +811,6 @@
           "default": false,
           "description": "%config.figma.enabled.description%"
         },
-        "agentPanel.figma.hostAutoStart": {
-          "type": "boolean",
-          "default": false,
-          "description": "%config.figma.hostAutoStart.description%"
-        },
         "agentPanel.mcp.agentRules.enabled": {
           "type": "boolean",
           "default": true,
@@ -895,19 +890,10 @@
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "clean": "node scripts/clean-out.js",
-    "compile": "npm run build:protocol && node scripts/clean-out.js && tsc -p ./ && node scripts/sync-bundled-skills.js && node scripts/sync-bundled-plugins.js && node scripts/bundle-mcp.js && node scripts/bundle-sidecar.js && node scripts/bundle-figma-sidecar.js && node scripts/build-panel-esbuild.js && node scripts/bundle-pi.js",
+    "compile": "npm run build:protocol && node scripts/clean-out.js && tsc -p ./ && node scripts/sync-bundled-skills.js && node scripts/sync-bundled-plugins.js && node scripts/bundle-mcp.js && node scripts/bundle-sidecar.js && node scripts/build-panel-esbuild.js && node scripts/bundle-pi.js",
     "build:protocol": "tsc -p packages/harbor-host-protocol/tsconfig.json",
     "build:core": "npm run build:protocol && tsc -p packages/harbor-core/tsconfig.json",
     "build:sidecar": "npm run compile",
-    "build:figma": "node scripts/build-figma.js",
-    "build:panel:figma": "node scripts/build-panel-figma.js",
-    "build:figma-sidecar": "node scripts/bundle-figma-sidecar.js",
-    "figma:host": "node out/figmaSidecar.js",
-    "figma:host:install": "node scripts/figma-host-install.js",
-    "figma:host:uninstall": "node scripts/figma-host-uninstall.js",
-    "figma:host:ensure": "node scripts/figma-host-ensure.js",
-    "figma:dev": "npm run build:figma && npm run figma:host:ensure",
-    "figma:package": "node scripts/package-figma.js",
     "watch": "tsc -watch -p ./",
     "lint": "npm run build:protocol && tsc --noEmit && npm run lint:media",
     "lint:media": "node scripts/typecheck-panel.js",
@@ -929,8 +915,6 @@
     "@earendil-works/pi-coding-agent": "^1.5.2",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "animejs": "^5.1.0",
-    "marked": "^15.0.12",
-    "playwright-core": "^1.62.1",
     "zod": "^4.4.3"
   }
 }

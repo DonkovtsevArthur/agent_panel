@@ -7,7 +7,7 @@ on:
 
 jobs:
   vscode:
-    name: VS Code compile + test
+    name: VS Code compile + lint + test + package
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,7 +17,18 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run compile
+      - name: Lint (tsc + panel type gate)
+        run: npm run lint
       - run: node --test tests/*.test.js
+      - name: Verify panel bundles (esbuild vs reference concat)
+        run: npm run test:builds
+      - name: Package VSIX
+        run: npx vsce package --out vscode-agent-panel-ci.vsix
+      - name: Subpackage tests (vscode-opencode-deploy)
+        working-directory: vscode-opencode-deploy
+        run: |
+          npm ci
+          npm test
       - name: Sidecar smoke ping
         run: |
           node -e "
@@ -38,7 +49,6 @@ jobs:
   jetbrains:
     name: JetBrains plugin compile
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
