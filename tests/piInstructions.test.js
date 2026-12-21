@@ -194,9 +194,12 @@ test("append prompt: spawn_agent rules are gated by the setting AND spawnDepth",
   const src = read("src/runtime/piTurnRunner.ts");
   assert.match(
     src,
-    /enableSpawnAgent\s*=\s*config\.subagents\?\.enabled\s*!==\s*false\s*&&\s*spawnDepth\s*===\s*0/
+    /const enableSpawnAgent = subagentSpawnEnabled\(\{\s*enabled:\s*config\.subagents\?\.enabled\s*!==\s*false,\s*spawnDepth,\s*maxDepth:\s*subagentMaxDepth,\s*\}\)/
   );
-  assert.match(src, /enableSpawnAgent\s*\?\s*harborSubagentsRulesForLanguage\(lang\)/);
+  assert.match(
+    src,
+    /enableSpawnAgent\s*\n?\s*\?\s*harborSubagentsRulesForLanguage\(lang,\s*\{/
+  );
   // The session builder passes its own depth (child sessions get no rules);
   // the session fingerprint must stay root-depth so reuse is unaffected.
   assert.match(
@@ -218,11 +221,12 @@ test("append prompt: rule gates stay in sync with tool registration", () => {
   );
   assert.match(src, /verifyRulesEnabled\s*\?\s*harborVerifyRulesForLanguage\(lang\)/);
   assert.match(src, /verifyRulesEnabled\s*\?\s*harborEvidenceRulesForLanguage\(lang\)/);
-  // update_todo rules ride the same gate as the update_todo tool.
-  const todoGates = src.match(/const enableTodoTool = harborModeId !== "ask";/g);
-  assert.ok(
-    (todoGates || []).length >= 2,
-    "todo rules and enableTodoTool must share one expression"
+  // update_todo rules ride the same gate as the update_todo tool: root uses
+  // the mode gate, spawned children use the isolated child tool profile.
+  assert.match(src, /const enableTodoTool = harborModeId !== "ask";/);
+  assert.match(
+    src,
+    /const enableTodoTool = childProfile\s*\n\s*\? childProfile\.enableTodo\s*\n\s*: harborModeId !== "ask"/
   );
   assert.match(src, /enableTodoTool\s*\?\s*harborTodoRulesForLanguage\(lang,\s*harborModeId\)/);
 });

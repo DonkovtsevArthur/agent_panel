@@ -117,7 +117,10 @@ fn start_workspace(
         .env("HARBOR_LANG", "ru")
         .env("HARBOR_SETTINGS_PATH", data.join("settings.json"))
         .env("HARBOR_SESSION_PATH", session_path(&data, folder_str))
-        .env("HARBOR_PI_RUNTIME_DIR", data.join("pi").join(project_key(folder_str)))
+        .env(
+            "HARBOR_PI_RUNTIME_DIR",
+            data.join("pi").join(project_key(folder_str)),
+        )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -125,7 +128,12 @@ fn start_workspace(
         .map_err(|error| format!("Не удалось запустить Pi: {error}"))?;
     let input = child.stdin.take().expect("piped sidecar stdin");
     let output = child.stdout.take().expect("piped sidecar stdout");
-    let sidecar = Sidecar { child, input, generation, request_id: 0 };
+    let sidecar = Sidecar {
+        child,
+        input,
+        generation,
+        request_id: 0,
+    };
     projects.save(&data)?;
     state.sidecars.insert(folder_str.into(), sidecar);
     state.next_generation = generation;
@@ -170,7 +178,10 @@ async fn choose_workspace(
             let mut workspace = state.lock().map_err(|error| error.to_string())?;
             let data = data_directory(&window)?;
             let mut projects = Projects::load(&data)?;
-            let active = projects.active.as_ref().and_then(|path| workspace.sidecars.get_mut(path));
+            let active = projects
+                .active
+                .as_ref()
+                .and_then(|path| workspace.sidecars.get_mut(path));
             if let Some(sidecar) = active {
                 if matches!(sidecar.child.try_wait(), Ok(None)) {
                     projects.add(path, true);
@@ -256,7 +267,9 @@ fn panel_message(
         return Err("Неизвестный формат сообщения панели.".into());
     }
     let mut state = state.lock().map_err(|error| error.to_string())?;
-    let sidecar = state.sidecars.values_mut()
+    let sidecar = state
+        .sidecars
+        .values_mut()
         .find(|sidecar| sidecar.generation == generation)
         .ok_or("Процесс Pi для проекта недоступен.")?;
     sidecar.request_id += 1;

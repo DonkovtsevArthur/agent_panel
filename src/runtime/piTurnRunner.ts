@@ -145,6 +145,21 @@ import {
   type ToolLoadoutState,
 } from "../toolLoadout";
 import { subagentRolePolicy, subagentRoleSchemaEnum } from "../subagentRoles";
+import {
+  childToolProfile,
+  clampResultText,
+  normalizeSubagentName,
+  subagentSpawnEnabled,
+} from "../subagentOrchestration";
+import { withChildTurnScope } from "../childTurnScope";
+import {
+  subagentCoordinator,
+  type SubagentCoordinator,
+} from "../subagentCoordinator";
+import {
+  acquireWorkspaceLocks,
+  extractWritePaths,
+} from "../workspaceFileLocks";
 import { TurnTiming } from "../turnTiming";
 import { logTimingLine, logTurnRequestParams, logTurnTiming } from "../turnTimingLog";
 import { createTurnScopedValue } from "../turnScopedValue";
@@ -1138,10 +1153,16 @@ function buildPiAppendPrompt(
   const modeDef = getModeById(options.agentMode);
   const harborModeId = String(options.agentMode || "agent").toLowerCase();
   const custom = String(config.systemPrompt || "").trim();
-  // `spawn_agent` is registered only at spawnDepth 0 (one level deep) — a
-  // child session must not be told the tool exists in its turn.
-  const enableSpawnAgent =
-    config.subagents?.enabled !== false && spawnDepth === 0;
+  // `spawn_agent` is registered while the session's depth is below
+  // `agentPanel.subagents.maxDepth` (default 1 — one level deep); a child at
+  // the cap must not be told the tool exists. Depth in the rules payload also
+  // makes maxDepth part of the session instruction fingerprint.
+  const subagentMaxDepth = config.subagents?.maxDepth ?? 1;
+  const enableSpawnAgent = subagentSpawnEnabled({
+    enabled: config.subagents?.enabled !== false,
+    spawnDepth,
+    maxDepth: subagentMaxDepth,
+  });
   const enableTodoTool = harborModeId !== "ask";
   const verifyRulesEnabled =
     harborModeId !== "ask" && harborModeId !== "plan" && !readonlyMode;
@@ -1171,8 +1192,14 @@ function buildPiAppendPrompt(
     verifyRulesEnabled ? harborEvidenceRulesForLanguage(lang) : "",
     // Composer TDD toggle: red-green-refactor before any behavior change.
     tddRulesEnabled ? harborTddModeRulesForLanguage(lang) : "",
-    // When Parallel agents is on: rules nudge to actually use spawn_agent.
-    enableSpawnAgent ? harborSubagentsRulesForLanguage(lang) : "",
+    // When Parallel agents is on: rules nudge to actually use spawn_agent and
+    // carry the current depth/limit (fingerprinted with the instruction hash).
+    enableSpawnAgent
+      ? harborSubagentsRulesForLanguage(lang, {
+          maxDepth: subagentMaxDepth,
+          spawnDepth,
+        })
+      : "",
     // update_todo plan card — Agent/Plan only (see enableTodoTool).
     enableTodoTool ? harborTodoRulesForLanguage(lang, harborModeId) : "",
     resolveModelNeedsVisionHelper(options.model)
@@ -1327,13 +1354,28 @@ function createPiActivateTool(
  * (Plan/Ask → read-only tools) and the connected MCP servers, and stays one
  * level deep — it cannot spawn further agents.
  */
+export interface PiSpawnAgentDeps {
+  /** Test seam: fake child session factory (defaults to `createLiveSession`). */
+  createChildSession?: typeof createLiveSession;
+  /** Test seam: isolated coordinator (defaults to the runtime singleton). */
+  coordinator?: SubagentCoordinator;
+  /** Test seam: clock (defaults to `Date.now`). */
+  now?: () => number;
+}
+
 export function createPiSpawnAgentTool(
   ctx: PiContext,
   options: AgentTurnOptions,
   providerId: string,
   apiId: string,
   model: any,
-  policy: { readonlyMode: boolean; spawnDepth: number }
+  policy: {
+    readonlyMode: boolean;
+    spawnDepth: number;
+    /** Step sink for child tool steps / spawn completion (root onStep). */
+    emitStep?: (event: AgentStepEvent) => void;
+  },
+  deps?: PiSpawnAgentDeps
 ): any {
   return {
     name: TOOL_SPAWN_AGENT,
@@ -1343,7 +1385,9 @@ export function createPiSpawnAgentTool(
       (policy.readonlyMode
         ? " (read-only: no edits, shell or writes)"
         : " (file edits and shell, under the same Harbor approvals)") +
-      " and the connected MCP tools. One level deep: sub-agents cannot spawn more." +
+      " and the connected MCP tools. Nesting depth is capped by " +
+      "agentPanel.subagents.maxDepth (default 1: one level deep, sub-agents " +
+      "cannot spawn more)." +
       " Describe the goal, the context it needs and what to report back." +
       " Keep `task` compact: summarize the goal, key paths/constraints and the " +
       "expected report instead of pasting long chat history, file bodies or code blocks.",
@@ -1361,6 +1405,12 @@ export function createPiSpawnAgentTool(
             "Optional delegation role: pins the sub-agent's tool policy and brief " +
             "(explorer / code-reviewer = read-only, test-runner = read-only + shell, " +
             "fixer / ui-designer = edits + shell). Omit for the plain sub-agent.",
+        },
+        name: {
+          type: "string",
+          description:
+            "Optional short agent name (1-40 chars, shown in the timeline/registry). " +
+            "Omit for an auto-generated <role|subagent>#<n> name.",
         },
       },
       required: ["task"],
@@ -1391,50 +1441,322 @@ export function createPiSpawnAgentTool(
         attachments: undefined,
         subagentRole: rolePolicy ? roleInput : undefined,
       };
-      const child = await createLiveSession(
-        ctx,
-        childOptions,
-        providerId,
-        apiId,
-        model,
-        policy.spawnDepth + 1
-      );
+      const config = getConfig();
+      const subCfg = config.subagents;
+      const lang = resolveUiLanguage(config.language);
+      const chatId = String(options.chatId || "default");
+      const coordinator = deps?.coordinator ?? subagentCoordinator;
+      const createChild = deps?.createChildSession ?? createLiveSession;
+      const now = deps?.now ?? (() => Date.now());
+      const startedAt = now();
+      const childDepth = policy.spawnDepth + 1;
+      const rawName = (params as { name?: unknown })?.name;
+      let child: LiveSession | undefined;
+      let releaseSlot: (() => void) | undefined;
+      let off: (() => void) | undefined;
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      let abortReason: "aborted" | "timeout" | null = null;
+      const localAbort = new AbortController();
       let text = "";
-      const off = child.session.subscribe((event: any) => {
-        if (
-          event.type === "message_update" &&
-          event.message?.role === "assistant"
-        ) {
-          text = textOfPiMessage(event.message) || text;
+      let outputTokens = 0;
+      const abortChild = (reason: "aborted" | "timeout" = "aborted") => {
+        if (!abortReason) abortReason = reason;
+        try {
+          void child?.session?.abort?.();
+        } catch {
+          /* ignore */
         }
-      });
-      const onAbort = () => {
-        void child.session.abort?.();
+        if (!localAbort.signal.aborted) {
+          localAbort.abort();
+        }
       };
-      signal?.addEventListener("abort", onAbort);
-      try {
-      applyThinkingLevel(
-        child.session,
-        toPiThinkingLevel(
-          resolveReasoningEffortForRun(options.model, options.reasoningEffort)
-        )
+      const entry = coordinator.register({
+        chatId,
+        name: roleInput || "subagent",
+        role: rolePolicy ? roleInput : undefined,
+        depth: childDepth,
+        abort: () => abortChild("aborted"),
+        status: "queued",
+      });
+      const seq = Number(entry.agentId.replace(/^sub-/, "")) || 1;
+      const name = normalizeSubagentName(
+        rawName,
+        rolePolicy ? roleInput : undefined,
+        seq
       );
-        await child.session.prompt(task);
+      coordinator.update(entry.agentId, { name });
+      childOptions.subagentId = entry.agentId;
+      childOptions.subagentName = name;
+      childOptions.subagentDepth = childDepth;
+      const emitStep: (event: AgentStepEvent) => void =
+        policy.emitStep ??
+        ((event) => options.callbacks.onStep?.(event));
+      const parentToolCallId = String(_toolCallId || "");
+      const agentFields = {
+        agentId: entry.agentId,
+        agentName: name,
+        ...(rolePolicy ? { agentRole: roleInput } : {}),
+        agentDepth: childDepth,
+      };
+      const spawnArgsPreview = previewText(
+        JSON.stringify({
+          task,
+          ...(rolePolicy ? { role: roleInput } : {}),
+          ...(rawName !== undefined && String(rawName || "").trim()
+            ? { name: rawName }
+            : {}),
+        }),
+        400
+      );
+      // Running spawn card carries identity immediately (cancel button lives
+      // on active agent cards — FR-COORD-03).
+      emitStep({
+        stepId: toolStepId(parentToolCallId || entry.agentId),
+        kind: "tool",
+        ...(parentToolCallId ? { toolCallId: parentToolCallId } : {}),
+        name: TOOL_SPAWN_AGENT,
+        argsPreview: spawnArgsPreview,
+        status: "running",
+        ...agentFields,
+      } as AgentStepEvent);
+      const childToolArgs = new Map<
+        string,
+        { raw: Record<string, unknown>; preview: string }
+      >();
+      const emitChildToolStart = (event: any) => {
+        const rawName = String(event?.toolName || "tool");
+        const cardName = PI_TO_CARD_NAME[rawName] || rawName;
+        const rawArgs = (event?.args ?? {}) as Record<string, unknown>;
+        const argsPreview = previewText(
+          JSON.stringify(cardArgs(rawName, rawArgs)),
+          400
+        );
+        const callId = String(event?.toolCallId || "unknown");
+        childToolArgs.set(callId, { raw: rawArgs, preview: argsPreview });
+        emitStep({
+          stepId: `subagent:${entry.agentId}:tool:${callId}`,
+          kind: "tool",
+          toolCallId: callId,
+          name: cardName,
+          argsPreview,
+          status: "running",
+          ...(parentToolCallId ? { parentToolCallId } : {}),
+          ...agentFields,
+        } as AgentStepEvent);
+      };
+      const emitChildToolEnd = (event: any) => {
+        const rawName = String(event?.toolName || "tool");
+        const cardName = PI_TO_CARD_NAME[rawName] || rawName;
+        const callId = String(event?.toolCallId || "unknown");
+        const kept = childToolArgs.get(callId);
+        const rawArgs =
+          kept?.raw ?? ((event?.args ?? {}) as Record<string, unknown>);
+        const argsPreview =
+          kept?.preview ??
+          previewText(JSON.stringify(cardArgs(rawName, rawArgs)), 400);
+        const resultText = toolResultText(event?.result);
+        emitStep({
+          stepId: `subagent:${entry.agentId}:tool:${callId}`,
+          kind: "tool",
+          toolCallId: callId,
+          name: cardName,
+          argsPreview,
+          status: event?.isError ? "error" : "done",
+          resultPreview: previewText(resultText, 240),
+          ...(typeof event?.durationMs === "number"
+            ? { durationMs: event.durationMs }
+            : {}),
+          ...(parentToolCallId ? { parentToolCallId } : {}),
+          ...agentFields,
+        } as AgentStepEvent);
+        childToolArgs.delete(callId);
+      };
+      const onParentAbort = () => abortChild("aborted");
+      if (signal?.aborted) {
+        abortChild("aborted");
+      } else {
+        signal?.addEventListener("abort", onParentAbort);
+      }
+      const ru = lang === "ru";
+      const errorPrefix = ru ? "Субагент ошибка:" : "Sub-agent error:";
+      const timeoutMessage = () =>
+        ru
+          ? `превышен таймаут ${subCfg.timeoutMs} мс`
+          : `timed out after ${subCfg.timeoutMs} ms`;
+      const cancelledMessage = () => (ru ? "отменён" : "cancelled");
+      let resultText = "";
+      let failureMessage = "";
+      let status: "done" | "error" | "aborted" = "done";
+      try {
+        releaseSlot = await coordinator.acquireSlot(
+          chatId,
+          subCfg.maxConcurrent,
+          localAbort.signal
+        );
+        if (abortReason) {
+          status = abortReason === "timeout" ? "error" : "aborted";
+          failureMessage =
+            abortReason === "timeout" ? timeoutMessage() : cancelledMessage();
+        } else {
+          if (subCfg.timeoutMs > 0) {
+            timeoutId = setTimeout(
+              () => abortChild("timeout"),
+              subCfg.timeoutMs
+            );
+          }
+          coordinator.update(entry.agentId, { status: "running" });
+          child = await createChild(
+            ctx,
+            childOptions,
+            providerId,
+            apiId,
+            model,
+            childDepth
+          );
+          if (abortReason) {
+            try {
+              void child.session.abort?.();
+            } catch {
+              /* ignore */
+            }
+            status = abortReason === "timeout" ? "error" : "aborted";
+            failureMessage =
+              abortReason === "timeout" ? timeoutMessage() : cancelledMessage();
+          } else {
+            off = child.session.subscribe((event: any) => {
+              if (
+                event.type === "message_update" &&
+                event.message?.role === "assistant"
+              ) {
+                text = textOfPiMessage(event.message) || text;
+              } else if (
+                event.type === "message_end" &&
+                event.message?.role === "assistant"
+              ) {
+                outputTokens += Math.max(
+                  0,
+                  Number(event.message?.usage?.output) || 0
+                );
+              } else if (event.type === "tool_execution_start") {
+                emitChildToolStart(event);
+              } else if (event.type === "tool_execution_end") {
+                emitChildToolEnd(event);
+              }
+            });
+            applyThinkingLevel(
+              child.session,
+              toPiThinkingLevel(
+                resolveReasoningEffortForRun(options.model, options.reasoningEffort)
+              )
+            );
+            // Child tools run in their own ALS scopes: no writes to the
+            // parent's plan card / suggestions / edited-paths set (FR-ISO-02).
+            // Child step routing lands in Phase 4 (FR-OBS-01).
+            await withChildTurnScope(
+              entry.agentId,
+              () => {},
+              () => child!.session.prompt(task)
+            );
+            if (abortReason === "timeout") {
+              status = "error";
+              failureMessage = timeoutMessage();
+            } else if (abortReason === "aborted" || signal?.aborted) {
+              status = "aborted";
+              failureMessage = cancelledMessage();
+            } else if (!text) {
+              resultText = "(sub-agent returned no text)";
+            } else {
+              resultText = text;
+            }
+          }
+        }
+      } catch (error) {
+        if (abortReason === "timeout") {
+          status = "error";
+          failureMessage = timeoutMessage();
+        } else if (abortReason === "aborted" || signal?.aborted) {
+          status = "aborted";
+          failureMessage = cancelledMessage();
+        } else {
+          status = "error";
+          const detail = String(
+            (error as Error)?.message || error || "unknown error"
+          ).trim();
+          failureMessage = detail || "unknown error";
+        }
       } finally {
-        signal?.removeEventListener("abort", onAbort);
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+        signal?.removeEventListener("abort", onParentAbort);
         try {
           off?.();
         } catch {
           /* ignore */
         }
+        coordinator.unregister(entry.agentId);
         try {
-          await child.session.dispose?.();
+          releaseSlot?.();
+        } catch {
+          /* ignore */
+        }
+        try {
+          await child?.session?.dispose?.();
         } catch {
           /* ignore */
         }
       }
-      const finalText = text || "(sub-agent returned no text)";
-      return { content: [{ type: "text", text: finalText }], details: finalText };
+      // Close the child's own plan card (no longer "active" for the dock) and
+      // drop its board entry — the main card stays separate.
+      const childPlan = coordinator.getOwnerSteps(chatId, entry.agentId);
+      if (childPlan.length) {
+        const doneInPlan = childPlan.filter((s) => s.status === "done").length;
+        emitStep({
+          stepId: `todo-plan:${entry.agentId}`,
+          kind: "todo",
+          name: TODO_TOOL,
+          status: status === "done" ? "done" : "error",
+          steps: childPlan,
+          argsPreview: `${doneInPlan}/${childPlan.length}`,
+          agentId: entry.agentId,
+          agentName: name,
+          ...(rolePolicy ? { agentRole: roleInput } : {}),
+          agentDepth: childDepth,
+          ...(failureMessage ? { resultPreview: resultText } : {}),
+        } as AgentStepEvent);
+        coordinator.clearOwner(chatId, entry.agentId);
+      }
+      if (failureMessage) {
+        resultText = `${errorPrefix} ${failureMessage}`;
+      }
+      const durationMs = Math.max(0, now() - startedAt);
+      const clippedText = clampResultText(resultText, subCfg.maxResultChars);
+      const details = {
+        agentId: entry.agentId,
+        name,
+        ...(rolePolicy ? { role: roleInput } : {}),
+        depth: childDepth,
+        status,
+        durationMs,
+        outputTokens,
+        text: clippedText,
+      };
+      // Update the spawn card (same stepId as the root tool card so the host
+      // upserts in place) with identity, usage and status.
+      emitStep({
+        stepId: toolStepId(parentToolCallId || entry.agentId),
+        kind: "tool",
+        ...(parentToolCallId ? { toolCallId: parentToolCallId } : {}),
+        name: TOOL_SPAWN_AGENT,
+        argsPreview: spawnArgsPreview,
+        status: status === "done" ? "done" : "error",
+        resultPreview: previewText(clippedText, 240),
+        durationMs,
+        ...agentFields,
+        agentUsage: { outputTokens, durationMs },
+      } as AgentStepEvent);
+      return {
+        content: [{ type: "text", text: clippedText }],
+        details,
+      };
     },
   };
 }
@@ -1468,8 +1790,23 @@ async function createLiveSession(
   // Sub-agent role (spawn_agent `role`) narrows the child's tool policy on top
   // of the inherited mode: read-only roles never edit.
   const rolePolicy = subagentRolePolicy(options.subagentRole);
-  const readonlyMode =
-    isReadonlyPolicy(modeDef.tools) || Boolean(rolePolicy?.readonly);
+  const harborModeId = String(options.agentMode || "agent").toLowerCase();
+  // Spawned children get an explicit tool profile instead of inheriting the
+  // root UX/finish tools (docs/sdd/agent-orchestration, FR-ISO-01/03).
+  const childProfile =
+    spawnDepth > 0
+      ? childToolProfile({
+          parentReadonly: isReadonlyPolicy(modeDef.tools),
+          modeId: harborModeId,
+          role: options.subagentRole,
+          spawnDepth,
+          // Shared owner-scoped task board is available to children (FR-COORD-02).
+          boardEnabled: true,
+        })
+      : undefined;
+  const readonlyMode = childProfile
+    ? childProfile.readonly
+    : isReadonlyPolicy(modeDef.tools) || Boolean(rolePolicy?.readonly);
   // Tool loadout (agentPanel.tools.onDemand): optional registry tools (find /
   // powershell) are registered but stay undeclared until `tools_activate` turns
   // them on — the catalog rides in the meta tool's description.
@@ -1478,10 +1815,13 @@ async function createLiveSession(
   // (`agentPanel.tools.toolSearch`, default off) — see metaActivationToolName.
   const toolSearchEnabled = loadoutEnabled && config.tools.toolSearch === true;
   const metaToolName = metaActivationToolName(toolSearchEnabled);
-  // Sub-agents (`spawn_agent`): one level deep — a child
-  // session never spawns grandchildren.
-  const spawnAgentEnabled =
-    spawnDepth === 0 && config.subagents?.enabled !== false;
+  // Sub-agents (`spawn_agent`): allowed while depth < maxDepth (default 1 —
+  // one level deep, children never spawn grandchildren).
+  const spawnAgentEnabled = subagentSpawnEnabled({
+    enabled: config.subagents?.enabled !== false,
+    spawnDepth,
+    maxDepth: config.subagents?.maxDepth ?? 1,
+  });
   const loadoutState = loadoutEnabled
     ? createToolLoadoutState("pi", process.platform, {
         readonly: readonlyMode,
@@ -1503,24 +1843,58 @@ async function createLiveSession(
   const loadoutOptionalNames = loadoutState
     ? loadoutState.optional.map((tool) => tool.name)
     : [];
+  const allowShellForChild =
+    childProfile?.allowShell ?? Boolean(rolePolicy?.allowShell);
   const coreToolNames = !readonlyMode
     ? AGENT_TOOLS
-    : rolePolicy?.allowShell
+    : allowShellForChild
       ? [...READ_ONLY_TOOLS, "bash"]
       : READ_ONLY_TOOLS;
   // Harbor extra tools: plan card, verify
   // edits, http_request, project memory, code intelligence, vision inspect.
   // Implementations are registered below — here only the names join the list.
-  const harborModeId = String(options.agentMode || "agent").toLowerCase();
-  const enableTodoTool = harborModeId !== "ask";
-  const enableVerifyEdits =
-    harborModeId !== "ask" && harborModeId !== "plan" && !readonlyMode;
+  const enableTodoTool = childProfile
+    ? childProfile.enableTodo
+    : harborModeId !== "ask";
+  const enableVerifyEdits = childProfile
+    ? childProfile.enableVerifyEdits
+    : harborModeId !== "ask" && harborModeId !== "plan" && !readonlyMode;
   // suggest_next_steps buttons (PI-Desktop parity): Agent only — never in
-  // Plan / Ask or any read-only policy.
-  const enableSuggestSteps = enableTodoTool && !readonlyMode;
+  // Plan / Ask or any read-only policy; never in spawned children.
+  const enableSuggestSteps = childProfile
+    ? childProfile.enableSuggestSteps
+    : enableTodoTool && !readonlyMode;
+  const enableArtifacts = childProfile
+    ? childProfile.enableArtifacts
+    : enableSuggestSteps;
+  const enableAskQuestion = childProfile
+    ? childProfile.enableAskQuestion
+    : true;
+  const enableRemember = childProfile ? childProfile.enableRemember : true;
   // generate_images: declared only when an images endpoint is configured
   // (agentPanel.images.*); render_artifact follows the Agent-only gate.
   const enableImages = Boolean(config.images && config.images.endpoint);
+  const todoOwner =
+    spawnDepth > 0 ? String(options.subagentId || "subagent") : "main";
+  const todoBoard = {
+    chatId: String(options.chatId || "default"),
+    owner: todoOwner,
+    ...(spawnDepth > 0
+      ? {
+          agentId: todoOwner,
+          ...(options.subagentName ? { agentName: options.subagentName } : {}),
+          ...(options.subagentRole ? { agentRole: options.subagentRole } : {}),
+          agentDepth: spawnDepth,
+        }
+      : {}),
+    emit: (event: AgentStepEvent) => {
+      try {
+        options.callbacks.onStep?.(event);
+      } catch {
+        /* UI callback must never break the tool call */
+      }
+    },
+  };
   const extraTools = harborPiExtraTools({
     cwd,
     memoryRoot: () => cwd,
@@ -1528,7 +1902,9 @@ async function createLiveSession(
     allowRenameSymbol: !readonlyMode,
     enableTodo: enableTodoTool,
     enableSuggestSteps,
-    enableArtifacts: enableSuggestSteps,
+    enableArtifacts,
+    enableRemember,
+    todoBoard,
     images: config.images,
     plannerModelId: options.model,
   });
@@ -1542,11 +1918,11 @@ async function createLiveSession(
   const pluginToolNames = pluginToolRows.map((t) => t.name);
   const toolNames = [
     ...coreToolNames,
-    ASK_QUESTION_TOOL,
+    ...(enableAskQuestion ? [ASK_QUESTION_TOOL] : []),
     ...(enableTodoTool ? [TODO_TOOL] : []),
     ...(enableVerifyEdits ? [VERIFY_EDITS_TOOL] : []),
     ...(enableSuggestSteps ? [SUGGEST_NEXT_STEPS_TOOL] : []),
-    ...(enableSuggestSteps ? [RENDER_ARTIFACT_TOOL] : []),
+    ...(enableArtifacts ? [RENDER_ARTIFACT_TOOL] : []),
     ...(enableImages ? [GEN_IMAGES_TOOL] : []),
     ...(loadoutEnabled
       ? [...loadoutOptionalNames, metaToolName]
@@ -1565,9 +1941,9 @@ async function createLiveSession(
       ...(enableTodoTool ? [TODO_TOOL] : []),
       ...(enableVerifyEdits ? [VERIFY_EDITS_TOOL] : []),
       ...(enableSuggestSteps ? [SUGGEST_NEXT_STEPS_TOOL] : []),
-      ...(enableSuggestSteps ? [RENDER_ARTIFACT_TOOL] : []),
+      ...(enableArtifacts ? [RENDER_ARTIFACT_TOOL] : []),
       ...(enableImages ? [GEN_IMAGES_TOOL] : []),
-      ASK_QUESTION_TOOL,
+      ...(enableAskQuestion ? [ASK_QUESTION_TOOL] : []),
       FETCH_WEB_CONTENT_TOOL,
       metaToolName,
       ...(spawnAgentEnabled ? [TOOL_SPAWN_AGENT] : []),
@@ -1575,6 +1951,9 @@ async function createLiveSession(
   }
   const skillDirs =
     config.skills && config.skills.enabled !== false ? resolveSkillDirectories(cwd, config.skills) : [];
+  // Write-tool locks held by this session, keyed by Pi toolCallId (released
+  // in `tool_execution_end`).
+  const fileLocksByCallId = new Map<string, () => void>();
   const resourceLoader = new ctx.pi.DefaultResourceLoader({
       cwd,
       agentDir: ctx.agentDir,
@@ -1599,7 +1978,7 @@ async function createLiveSession(
               // Plan / Ask (read-only policy): write and shell tools never run.
               // A read-only sub-agent role may still shell out (test-runner).
               const shellAllowed =
-                Boolean(rolePolicy?.allowShell) && toolName === "bash";
+                allowShellForChild && toolName === "bash";
               const roReason =
                 readonlyMode && !shellAllowed
                   ? piReadonlyBlockReason(
@@ -1649,10 +2028,21 @@ async function createLiveSession(
                   await pendingCheckpoint.catch(() => undefined);
                 }
               }
+              const approvalAgentLabel =
+                spawnDepth > 0
+                  ? [options.subagentRole, options.subagentName]
+                      .map((part) => String(part || "").trim())
+                      .filter(Boolean)
+                      .join(" · ") || options.subagentId
+                  : undefined;
               const decision = await requestHarborToolApproval({
                 toolName,
                 input: event?.input,
                 cwd,
+                ...(approvalAgentLabel
+                  ? { agentLabel: approvalAgentLabel }
+                  : {}),
+                queueKey: `chat:${String(options.chatId || "default")}`,
               });
               if (!decision.approved) {
                 return {
@@ -1660,12 +2050,61 @@ async function createLiveSession(
                   reason: decision.reason || "Отклонено пользователем в Harbor Agents (approvals)",
                 };
               }
+              // Workspace file locks (FR-COORD-01): serialize write tools
+              // across the root session and all spawned children in-process.
+              const writePaths = extractWritePaths(toolName, event?.input, cwd);
+              if (writePaths.length) {
+                const owner =
+                  spawnDepth > 0
+                    ? String(options.subagentId || "subagent")
+                    : "main";
+                try {
+                  const release = await acquireWorkspaceLocks({
+                    workspaceRoot: cwd,
+                    paths: writePaths,
+                    owner,
+                    signal: options.signal,
+                  });
+                  const callId = String(event?.toolCallId || "");
+                  if (callId) {
+                    fileLocksByCallId.set(callId, release);
+                  } else {
+                    release();
+                  }
+                } catch (error) {
+                  if ((error as Error)?.name === "AbortError") {
+                    return {
+                      block: true,
+                      reason:
+                        resolveUiLanguage(getConfig().language) === "ru"
+                          ? "Ожидание блокировки файла отменено"
+                          : "File lock wait cancelled",
+                    };
+                  }
+                  return {
+                    block: true,
+                    reason: String((error as Error)?.message || error),
+                  };
+                }
+              }
               return undefined;
             });
             // Plugin hooks `afterTool` (contributes.hooks): actions after the
             // call finished; `input` is not available at this event, so a
             // hook with `when.inputMatches` never matches afterTool.
             pi.on("tool_execution_end", (event: any) => {
+              const callId = String(event?.toolCallId || "");
+              const release = callId
+                ? fileLocksByCallId.get(callId)
+                : undefined;
+              if (release) {
+                fileLocksByCallId.delete(callId);
+                try {
+                  release();
+                } catch {
+                  /* ignore */
+                }
+              }
               void evaluatePluginToolHooks(
                 cwd,
                 "afterTool",
@@ -1726,7 +2165,7 @@ async function createLiveSession(
   const loadoutSessionRef: { session?: any } = {};
   const customTools: any[] = [
     ...extraTools,
-    createAskQuestionTool(createPiTool),
+    ...(enableAskQuestion ? [createAskQuestionTool(createPiTool)] : []),
     createFetchWebContentTool(createPiTool),
   ];
   for (const pluginTool of pluginToolRows) {
@@ -1742,6 +2181,7 @@ async function createLiveSession(
       createPiSpawnAgentTool(ctx, options, providerId, apiId, model, {
         readonlyMode,
         spawnDepth,
+        emitStep: (event) => options.callbacks.onStep?.(event),
       })
     );
   }
@@ -2024,6 +2464,9 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
   }
 
   const chatId = options.chatId || "default";
+  // A new root turn starts with clean per-agent plan boards: child steps from
+  // previous turns must never leak into this turn's cards.
+  subagentCoordinator.clearBoard(chatId);
   // UI «уровень интеллекта» → Pi thinking level: resolve the run's
   // `reasoningEffort`, then Pi clamps it to what the model supports.
   const thinkingLevel = toPiThinkingLevel(
@@ -2098,6 +2541,9 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
 
   if (!live || live.fingerprint !== fingerprint || options.resetSession) {
     timing.start("session");
+    // Recreating the root session (regenerate / mode change / reset) also
+    // stops any spawned children still bound to the old turn.
+    subagentCoordinator.abortAll(chatId);
     try {
       await live?.session?.dispose?.();
     } catch {
@@ -2311,6 +2757,48 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
           resultText,
           truncatedToolCall ? false : Boolean(event.isError)
         );
+        // Spawn card: pull child identity/usage from the structured tool
+        // result details so the final root tool step keeps them.
+        const spawnDetails =
+          rawName === TOOL_SPAWN_AGENT &&
+          event.result &&
+          typeof event.result === "object" &&
+          (event.result as { details?: unknown }).details &&
+          typeof (event.result as { details?: unknown }).details === "object"
+            ? ((event.result as { details?: Record<string, unknown> }).details as Record<
+                string,
+                unknown
+              >)
+            : undefined;
+        const spawnMeta = spawnDetails
+          ? {
+              ...(spawnDetails.agentId
+                ? { agentId: String(spawnDetails.agentId) }
+                : {}),
+              ...(spawnDetails.name
+                ? { agentName: String(spawnDetails.name) }
+                : {}),
+              ...(spawnDetails.role
+                ? { agentRole: String(spawnDetails.role) }
+                : {}),
+              ...(typeof spawnDetails.depth === "number"
+                ? { agentDepth: spawnDetails.depth }
+                : {}),
+              ...(typeof spawnDetails.outputTokens === "number" ||
+              typeof spawnDetails.durationMs === "number"
+                ? {
+                    agentUsage: {
+                      ...(typeof spawnDetails.outputTokens === "number"
+                        ? { outputTokens: spawnDetails.outputTokens }
+                        : {}),
+                      ...(typeof spawnDetails.durationMs === "number"
+                        ? { durationMs: spawnDetails.durationMs }
+                        : {}),
+                    },
+                  }
+                : {}),
+            }
+          : undefined;
         callbacks.onStep?.({
           stepId: toolStepId(event.toolCallId),
           kind: "tool",
@@ -2320,6 +2808,7 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
           status: truncatedToolCall ? "done" : event.isError ? "error" : "done",
           resultPreview: preview,
           ...(metrics ? { metrics } : {}),
+          ...(spawnMeta || {}),
           durationMs: event.durationMs ?? Date.now() - (toolStartedAt.get(event.toolCallId) || Date.now()),
         } as AgentStepEvent);
         toolStartedAt.delete(event.toolCallId);
@@ -2586,6 +3075,9 @@ export function enforcePiSessionCap(protectedChatId: string): void {
 /** Drop a chat's live Pi session (eviction / new chat / dispose). */
 export function disposePiChatSession(chatId: string | undefined): void {
   if (!chatId) return;
+  // Chat discard / delete / idle-evict: cancel every spawned child first.
+  subagentCoordinator.abortAll(chatId);
+  subagentCoordinator.clearBoard(chatId);
   retention.noteDisposed(chatId);
   // Release the registered tool-loadout state — it lives in a module-level
   // map keyed by the same chat id (see createLiveSession).

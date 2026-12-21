@@ -264,6 +264,10 @@
       soundNotificationsNote: "Signal when the agent finishes a turn.",
       parallelAgents: "Parallel agents",
       parallelAgentsNote: "Child agents. In Plan and Ask they only read.",
+      subagentsMaxConcurrentLabel: "Max parallel agents",
+      subagentsTimeoutLabel: "Timeout per agent (ms, 0 = off)",
+      subagentsMaxResultCharsLabel: "Result limit (chars)",
+      subagentsMaxDepthLabel: "Max nesting depth",
       parallelToolCalls: "Parallel tool calls",
       parallelToolCallsNote:
         "Independent tools from one response run together.",
@@ -526,6 +530,7 @@
       hideThinking: "Hide thoughts",
       runErrors: (n) => (n === 1 ? "1 error" : `${n} errors`),
       todoPlanMinimize: "Collapse plan to a chip",
+      todoPlanExpand: "Expand plan",
       todoPlanIncomplete: "not finished",
       todoPlanStale: (n) =>
         `Plan not updated · ${n} ${n === 1 ? "edit" : "edits"} since`,
@@ -602,6 +607,15 @@
       toolHumanSpawn: (task) =>
         task ? `Sub-agent · ${task}` : "Sub-agent",
       toolSpawnError: (err) => (err ? `error: ${err}` : "error"),
+      subagentBadge: (name, role) => {
+        const n = String(name || "").trim();
+        const r = String(role || "").trim();
+        if (n && r && n !== r) return `${r} · ${n}`;
+        return n || r || "Sub-agent";
+      },
+      subagentUsage: (tokens) =>
+        Number(tokens) > 0 ? `${Math.round(Number(tokens))} tok` : "",
+      cancelSubagent: "Cancel sub-agent",
       toolHumanMcp: (name) => (name ? `MCP · ${name}` : "MCP"),
       toolHumanTool: (name) => name || "Tool",
       toolHumanCreate: (path) => (path ? `Create ${path}` : "Create file"),
@@ -943,6 +957,10 @@
       soundNotificationsNote: "Сигнал, когда агент закончил ход.",
       parallelAgents: "Параллельные агенты",
       parallelAgentsNote: "Дочерние агенты. В Plan и Ask — только чтение.",
+      subagentsMaxConcurrentLabel: "Макс. параллельных агентов",
+      subagentsTimeoutLabel: "Таймаут агента (мс, 0 — выкл.)",
+      subagentsMaxResultCharsLabel: "Лимит ответа (символов)",
+      subagentsMaxDepthLabel: "Макс. глубина вложенности",
       parallelToolCalls: "Параллельные tool calls",
       parallelToolCallsNote:
         "Независимые tools из одного ответа — сразу.",
@@ -1219,6 +1237,7 @@
         return `${n} ошибок`;
       },
       todoPlanMinimize: "Свернуть план в чип",
+      todoPlanExpand: "Развернуть план",
       todoPlanIncomplete: "не завершён",
       todoPlanStale: (n) => {
         const d = n % 10;
@@ -1332,6 +1351,15 @@
       toolHumanSpawn: (task) =>
         task ? `Субагент · ${task}` : "Субагент",
       toolSpawnError: (err) => (err ? `ошибка: ${err}` : "ошибка"),
+      subagentBadge: (name, role) => {
+        const n = String(name || "").trim();
+        const r = String(role || "").trim();
+        if (n && r && n !== r) return `${r} · ${n}`;
+        return n || r || "Субагент";
+      },
+      subagentUsage: (tokens) =>
+        Number(tokens) > 0 ? `${Math.round(Number(tokens))} ток.` : "",
+      cancelSubagent: "Отменить субагента",
       toolHumanMcp: (name) => (name ? `MCP · ${name}` : "MCP"),
       toolHumanTool: (name) => name || "Tool",
       toolHumanCreate: (path) => (path ? `Создать ${path}` : "Создать файл"),

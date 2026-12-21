@@ -552,6 +552,22 @@
   var settingsSubagentsEnabled = document.getElementById(
     "settingsSubagentsEnabled"
   );
+  var settingsSubagentsMaxConcurrent = (
+    /** @type {HTMLInputElement | null} */
+    document.getElementById("settingsSubagentsMaxConcurrent")
+  );
+  var settingsSubagentsTimeoutMs = (
+    /** @type {HTMLInputElement | null} */
+    document.getElementById("settingsSubagentsTimeoutMs")
+  );
+  var settingsSubagentsMaxResultChars = (
+    /** @type {HTMLInputElement | null} */
+    document.getElementById("settingsSubagentsMaxResultChars")
+  );
+  var settingsSubagentsMaxDepth = (
+    /** @type {HTMLInputElement | null} */
+    document.getElementById("settingsSubagentsMaxDepth")
+  );
   var settingsParallelToolCallsEnabled = document.getElementById(
     "settingsParallelToolCallsEnabled"
   );
@@ -1750,7 +1766,7 @@
           return;
         }
         if (target.closest(
-          "#settingsRejectUnauthorized, #settingsSoundNotificationsEnabled, #settingsSubagentsEnabled, #settingsParallelToolCallsEnabled, #settingsAutoCompactEnabled, #settingsPromptSuggestionsEnabled, #settingsToolsAutoApprove, #settingsApprovalReads, #settingsApprovalWeb, #settingsApprovalEdits, #settingsApprovalCommands, #settingsApprovalMcp, #settingsApprovalSubagents, #settingsApprovalPlan, #settingsCheckpointsEnabled, #settingsSelectionHintsEnabled, #settingsCommitScope, #settingsCommitLanguage, #settingsCommitModelList, #settingsVisionModelList"
+          "#settingsRejectUnauthorized, #settingsSoundNotificationsEnabled, #settingsSubagentsEnabled, #settingsSubagentsMaxConcurrent, #settingsSubagentsTimeoutMs, #settingsSubagentsMaxResultChars, #settingsSubagentsMaxDepth, #settingsParallelToolCallsEnabled, #settingsAutoCompactEnabled, #settingsPromptSuggestionsEnabled, #settingsToolsAutoApprove, #settingsApprovalReads, #settingsApprovalWeb, #settingsApprovalEdits, #settingsApprovalCommands, #settingsApprovalMcp, #settingsApprovalSubagents, #settingsApprovalPlan, #settingsCheckpointsEnabled, #settingsSelectionHintsEnabled, #settingsCommitScope, #settingsCommitLanguage, #settingsCommitModelList, #settingsVisionModelList"
         )) {
           if (target.closest("#settingsCommitModelList")) {
             readCommitMessageModelIdsFromDom();
@@ -6522,6 +6538,89 @@ ${a.preview || ""}`.toLowerCase();
     return true;
   }
   __name(showComposerRiskNotice, "showComposerRiskNotice");
+  function animateSentMessageFromComposer(userEl, originRect) {
+    const wrap = userEl && userEl.closest ? userEl.closest(".msg-wrap-user") : null;
+    if (!wrap || !originRect || typeof wrap.animate !== "function") {
+      return;
+    }
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      return;
+    }
+    if (!originRect.width || !originRect.height) {
+      return;
+    }
+    wrap.style.visibility = "hidden";
+    let ghost = null;
+    let cleaned = false;
+    const cleanup = /* @__PURE__ */ __name(() => {
+      if (cleaned) {
+        return;
+      }
+      cleaned = true;
+      ghost?.remove();
+      if (wrap.isConnected) {
+        wrap.style.visibility = "";
+      }
+    }, "cleanup");
+    const start = /* @__PURE__ */ __name(() => {
+      if (!wrap.isConnected) {
+        cleanup();
+        return;
+      }
+      const target = wrap.getBoundingClientRect();
+      if (!target.width || !target.height) {
+        cleanup();
+        return;
+      }
+      try {
+        ghost = wrap.cloneNode(true);
+      } catch {
+        cleanup();
+        return;
+      }
+      ghost.classList.add("msg-fly-ghost");
+      ghost.setAttribute("aria-hidden", "true");
+      ghost.removeAttribute("data-index");
+      Object.assign(ghost.style, {
+        position: "fixed",
+        left: `${target.left}px`,
+        top: `${target.top}px`,
+        width: `${target.width}px`,
+        margin: "0",
+        pointerEvents: "none",
+        zIndex: "1000",
+        transformOrigin: "center center",
+        // The source wrap is hidden before we clone it — keep the ghost visible.
+        visibility: "visible"
+      });
+      document.body.appendChild(ghost);
+      const originCx = originRect.left + originRect.width / 2;
+      const originCy = originRect.top + originRect.height / 2;
+      const targetCx = target.left + target.width / 2;
+      const targetCy = target.top + target.height / 2;
+      const scale = Math.max(0.65, Math.min(1, originRect.width / target.width));
+      try {
+        const animation = ghost.animate(
+          [
+            {
+              transform: `translate(${originCx - targetCx}px, ${originCy - targetCy}px) scale(${scale})`,
+              opacity: 0.15
+            },
+            { transform: "translate(0px, 0px) scale(1)", opacity: 1 }
+          ],
+          { duration: 320, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }
+        );
+        animation.addEventListener("finish", cleanup, { once: true });
+        animation.addEventListener("cancel", cleanup, { once: true });
+      } catch {
+        cleanup();
+      }
+      setTimeout(cleanup, 700);
+    }, "start");
+    requestAnimationFrame(() => requestAnimationFrame(start));
+    setTimeout(cleanup, 1200);
+  }
+  __name(animateSentMessageFromComposer, "animateSentMessageFromComposer");
   function composerInputPassesSafetyCheck(text) {
     if (composerRiskAckText !== null && composerRiskAckText === text) {
       composerRiskAckText = null;
@@ -6604,7 +6703,14 @@ ${a.preview || ""}`.toLowerCase();
       attachments,
       mode: modeForSend
     });
-    appendMessage("user", text, import_panel_state5.panelState.uiMessagesCache.length - 1, -1, attachments);
+    const flyOrigin = promptEl?.getBoundingClientRect?.();
+    const sentUserEl = appendMessage(
+      "user",
+      text,
+      import_panel_state5.panelState.uiMessagesCache.length - 1,
+      -1,
+      attachments
+    );
     promptEl.value = "";
     autoResizePrompt();
     clearDraftPrompt();
@@ -6624,6 +6730,9 @@ ${a.preview || ""}`.toLowerCase();
       tddMode: selectedTddMode,
       attachments: attachments.map(attachmentPayload)
     });
+    if (sentUserEl && flyOrigin) {
+      animateSentMessageFromComposer(sentUserEl, flyOrigin);
+    }
     return true;
   }
   __name(sendPrompt, "sendPrompt");
@@ -7238,6 +7347,22 @@ ${a.preview || ""}`.toLowerCase();
   var settingsProviders = [];
   var settingsModes = [];
   var settingsDefaultContextWindow = 128e3;
+  function numericSetting(value, fallback) {
+    if (value === null || value === void 0 || value === "") {
+      return fallback;
+    }
+    const n = typeof value === "number" ? value : Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  __name(numericSetting, "numericSetting");
+  function numericInputValue(el, fallback) {
+    if (!el || String(el.value ?? "").trim() === "") {
+      return fallback;
+    }
+    const n = Number(el.value);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  __name(numericInputValue, "numericInputValue");
   var settingsHydrating = false;
   var settingsSaveTimer = null;
   var modeEditIndex = null;
@@ -7368,6 +7493,26 @@ ${a.preview || ""}`.toLowerCase();
       if (settingsSubagentsEnabled) {
         settingsSubagentsEnabled.checked = settings.subagentsEnabled !== false;
       }
+      if (settingsSubagentsMaxConcurrent) {
+        settingsSubagentsMaxConcurrent.value = String(
+          numericSetting(settings.subagentsMaxConcurrent, 4)
+        );
+      }
+      if (settingsSubagentsTimeoutMs) {
+        settingsSubagentsTimeoutMs.value = String(
+          numericSetting(settings.subagentsTimeoutMs, 0)
+        );
+      }
+      if (settingsSubagentsMaxResultChars) {
+        settingsSubagentsMaxResultChars.value = String(
+          numericSetting(settings.subagentsMaxResultChars, 16e3)
+        );
+      }
+      if (settingsSubagentsMaxDepth) {
+        settingsSubagentsMaxDepth.value = String(
+          numericSetting(settings.subagentsMaxDepth, 1)
+        );
+      }
       if (settingsParallelToolCallsEnabled) {
         settingsParallelToolCallsEnabled.checked = settings.parallelToolCallsEnabled !== false;
       }
@@ -7496,6 +7641,16 @@ ${a.preview || ""}`.toLowerCase();
       figmaEnabled: import_panel_state6.panelState.figmaStatus.enabled === true,
       soundNotificationsEnabled: settingsSoundNotificationsEnabled ? settingsSoundNotificationsEnabled.checked : true,
       subagentsEnabled: settingsSubagentsEnabled ? settingsSubagentsEnabled.checked : true,
+      subagentsMaxConcurrent: numericInputValue(
+        settingsSubagentsMaxConcurrent,
+        4
+      ),
+      subagentsTimeoutMs: numericInputValue(settingsSubagentsTimeoutMs, 0),
+      subagentsMaxResultChars: numericInputValue(
+        settingsSubagentsMaxResultChars,
+        16e3
+      ),
+      subagentsMaxDepth: numericInputValue(settingsSubagentsMaxDepth, 1),
       parallelToolCallsEnabled: settingsParallelToolCallsEnabled ? settingsParallelToolCallsEnabled.checked : true,
       autoCompactEnabled: settingsAutoCompactEnabled ? settingsAutoCompactEnabled.checked : true,
       promptSuggestionsEnabled: settingsPromptSuggestionsEnabled ? settingsPromptSuggestionsEnabled.checked : true,
@@ -14277,7 +14432,10 @@ ${text}`;
         name: "update_todo",
         status: "error",
         steps,
-        resultPreview: cancelledText
+        resultPreview: cancelledText,
+        ...el.getAttribute("data-agent-id") ? { agentId: el.getAttribute("data-agent-id") } : {},
+        ...el.getAttribute("data-agent-name") ? { agentName: el.getAttribute("data-agent-name") } : {},
+        ...el.getAttribute("data-agent-role") ? { agentRole: el.getAttribute("data-agent-role") } : {}
       });
     }
   }
@@ -14290,23 +14448,29 @@ ${text}`;
       return;
     }
     for (const el of cards) {
-      const items = el.querySelectorAll(".todo-plan-item");
-      const steps = [];
-      items.forEach((row) => {
+      const card = (
+        /** @type {any} */
+        el
+      );
+      const stored = Array.isArray(card.__harborTodoSteps) ? card.__harborTodoSteps : [];
+      const steps = stored.length ? stored.map((item) => ({ ...item, status: "done" })) : [...el.querySelectorAll(".todo-plan-item")].map((row) => {
         const titleEl = row.querySelector(".todo-plan-item-title");
-        steps.push({
+        return {
           title: titleEl ? titleEl.textContent || "" : "",
           status: "done"
-        });
+        };
       });
-      el.dataset.status = "done";
-      el.dataset.todoOpen = "0";
+      el.setAttribute("data-status", "done");
+      el.setAttribute("data-todo-card-collapsed", "1");
       renderTodoStep(el, {
         stepId: el.getAttribute("data-step-id") || "",
         kind: "todo",
         name: "update_todo",
         status: "done",
-        steps
+        steps,
+        ...el.getAttribute("data-agent-id") ? { agentId: el.getAttribute("data-agent-id") } : {},
+        ...el.getAttribute("data-agent-name") ? { agentName: el.getAttribute("data-agent-name") } : {},
+        ...el.getAttribute("data-agent-role") ? { agentRole: el.getAttribute("data-agent-role") } : {}
       });
     }
   }
@@ -14833,7 +14997,19 @@ ${text}`;
       if (step.status) {
         todoEl.dataset.status = step.status;
       }
+      if (step.agentId) todoEl.dataset.agentId = String(step.agentId);
+      if (step.agentName) todoEl.dataset.agentName = String(step.agentName);
+      if (step.agentRole) todoEl.dataset.agentRole = String(step.agentRole);
+      const isSubagentPlan = Boolean(
+        step.agentId && String(step.agentId) !== "main" || step.agentName || step.agentRole
+      );
+      if (isSubagentPlan) {
+        todoEl.dataset.subagentCard = "1";
+      } else {
+        delete todoEl.dataset.subagentCard;
+      }
       todoEl.classList.add("agent-step-todo");
+      todoEl.classList.toggle("agent-step-todo-subagent", isSubagentPlan);
       todoEl.__harborEditIds = /* @__PURE__ */ new Set();
       renderTodoStep(todoEl, step);
       positionTodoPlanAfterUser(turnScope, todoEl);
@@ -14911,6 +15087,24 @@ ${text}`;
     }
     if (step.name) {
       el.dataset.toolName = step.name;
+    }
+    if (step.parentToolCallId) {
+      el.classList.add("agent-step-subagent");
+      el.dataset.parentToolCallId = String(step.parentToolCallId);
+    } else {
+      el.classList.remove("agent-step-subagent");
+    }
+    if (step.agentId) {
+      el.dataset.agentId = String(step.agentId);
+    }
+    if (step.agentName) {
+      el.dataset.agentName = String(step.agentName);
+    }
+    if (step.agentRole) {
+      el.dataset.agentRole = String(step.agentRole);
+    }
+    if (typeof step.agentDepth === "number") {
+      el.dataset.agentDepth = String(step.agentDepth);
     }
     if (step.metrics) {
       try {
@@ -15023,6 +15217,38 @@ ${text}`;
           dur.className = "agent-step-duration";
           dur.textContent = formatRunDuration(toolMs);
           labelEl.appendChild(dur);
+        }
+        const agentName = String(step.agentName || "").trim();
+        const agentRole = String(step.agentRole || "").trim();
+        if (agentName || agentRole) {
+          const badge = document.createElement("span");
+          badge.className = "agent-step-agent-badge";
+          badge.textContent = `${t("subagentBadge", agentName, agentRole)} \xB7 `;
+          labelEl.prepend(badge);
+        }
+        const agentTokens = Number(step.agentUsage && step.agentUsage.outputTokens);
+        if (agentTokens > 0) {
+          const usage = document.createElement("span");
+          usage.className = "agent-step-usage";
+          usage.textContent = ` \xB7 ${t("subagentUsage", agentTokens)}`;
+          labelEl.appendChild(usage);
+        }
+        if (step.name === "spawn_agent" && step.status === "running" && step.agentId) {
+          const cancelBtn = document.createElement("button");
+          cancelBtn.type = "button";
+          cancelBtn.className = "agent-step-cancel-subagent";
+          cancelBtn.title = t("cancelSubagent");
+          cancelBtn.setAttribute("aria-label", t("cancelSubagent"));
+          cancelBtn.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">stop_circle</span>';
+          cancelBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            host.postMessage({
+              type: "cancelSubagent",
+              chatId: import_panel_state12.panelState.activeChatId || "",
+              agentId: String(step.agentId)
+            });
+          });
+          labelEl.appendChild(cancelBtn);
         }
       }
     } else {
@@ -15234,8 +15460,6 @@ ${text}`;
   function renderTodoStep(el, step) {
     const steps = Array.isArray(step.steps) ? step.steps : [];
     el.__harborTodoSteps = steps;
-    const prevOpen = el.dataset.todoOpen === "1";
-    const open = prevOpen;
     const failed = String(step.status || "") === "error";
     let doneCount = 0;
     let currentTitle = "";
@@ -15253,35 +15477,28 @@ ${text}`;
       currentTitle = next ? String(next.title) : "";
     }
     const counter = steps.length ? `${doneCount}/${steps.length}` : "";
-    el.dataset.todoOpen = open ? "1" : "0";
     if (!failed && steps.length && doneCount < steps.length) {
       el.dataset.todoIncomplete = "1";
     } else {
       delete el.dataset.todoIncomplete;
     }
+    const planName = String(step.agentName || "").trim();
+    const planRole = String(step.agentRole || "").trim();
+    const isChildPlan = Boolean(
+      step.agentId && String(step.agentId) !== "main" || planName || planRole
+    );
+    const planLabel = isChildPlan ? `${t("todoPlanTitle")} \xB7 ${t("subagentBadge", planName, planRole)}` : t("todoPlanTitle");
     const cardCollapsed = el.dataset.todoCardCollapsed === "1";
-    if (cardCollapsed) {
-      el.innerHTML = "";
-      const chip = document.createElement("div");
-      chip.className = "todo-plan-chip";
-      const chipIcon = failed ? "error" : steps.length && doneCount === steps.length ? "check" : "checklist";
-      chip.innerHTML = `<span class="material-symbols-outlined todo-plan-chip-icon" aria-hidden="true">${chipIcon}</span><span class="todo-plan-chip-label">${t("todoPlanTitle")}</span>` + (counter ? `<span class="todo-plan-chip-counter">${counter}</span>` : "");
-      chip.addEventListener("click", () => {
-        el.dataset.todoCardCollapsed = "0";
-        renderTodoStep(el, { steps, status: step.status });
-      });
-      el.appendChild(chip);
-      return;
-    }
+    const collapseLabel = t(cardCollapsed ? "todoPlanExpand" : "todoPlanMinimize");
     const head = document.createElement("div");
     head.className = "todo-plan-head";
+    head.setAttribute("role", "button");
+    head.setAttribute("aria-expanded", cardCollapsed ? "false" : "true");
     const statusIcon = failed ? "error" : steps.length && doneCount === steps.length ? "check" : "checklist";
-    head.innerHTML = `<span class="material-symbols-outlined agent-step-icon" aria-hidden="true">${statusIcon}</span><span class="todo-plan-title"></span><span class="todo-plan-counter"></span><span class="todo-plan-stale"></span>` + // Свернуть в чип — только в раскрытой карточке, чтобы в свёрнутой
-    // не было двух соседних «свернуть».
-    (open ? `<button type="button" class="todo-plan-minimize" title="${(0, import_markdown_prep10.escapeHtml)(t("todoPlanMinimize"))}" aria-label="${(0, import_markdown_prep10.escapeHtml)(t("todoPlanMinimize"))}"><span class="material-symbols-outlined" aria-hidden="true">unfold_less</span></button>` : "") + `<span class="material-symbols-outlined todo-plan-chevron" aria-hidden="true">${open ? "expand_less" : "expand_more"}</span>`;
+    head.innerHTML = `<span class="material-symbols-outlined agent-step-icon" aria-hidden="true">${statusIcon}</span><span class="todo-plan-title"></span><span class="todo-plan-counter"></span><span class="todo-plan-stale"></span><button type="button" class="todo-plan-collapse-btn" title="${(0, import_markdown_prep10.escapeHtml)(collapseLabel)}" aria-label="${(0, import_markdown_prep10.escapeHtml)(collapseLabel)}"><span class="material-symbols-outlined todo-plan-chevron" aria-hidden="true">expand_less</span></button>`;
     const titleEl = head.querySelector(".todo-plan-title");
     if (titleEl) {
-      titleEl.textContent = t("todoPlanTitle");
+      titleEl.textContent = planLabel;
     }
     const counterEl = head.querySelector(".todo-plan-counter");
     if (counterEl) {
@@ -15291,21 +15508,21 @@ ${text}`;
     if (staleEl) {
       staleEl.textContent = t("todoPlanIncomplete");
     }
-    head.addEventListener("click", (e) => {
-      if (e.target.closest(".todo-plan-minimize")) {
-        e.stopPropagation();
-        el.dataset.todoCardCollapsed = "1";
-        renderTodoStep(el, { steps, status: step.status });
-        return;
-      }
-      el.dataset.todoOpen = el.dataset.todoOpen === "1" ? "0" : "1";
-      renderTodoStep(el, { steps, status: step.status });
+    head.addEventListener("click", () => {
+      const collapsed = el.dataset.todoCardCollapsed === "1";
+      el.dataset.todoCardCollapsed = collapsed ? "0" : "1";
+      head.setAttribute("aria-expanded", collapsed ? "true" : "false");
+      const label = t(collapsed ? "todoPlanMinimize" : "todoPlanExpand");
+      const btn = head.querySelector(".todo-plan-collapse-btn");
+      btn?.setAttribute("title", label);
+      btn?.setAttribute("aria-label", label);
     });
+    const body = document.createElement("div");
+    body.className = "todo-plan-body";
+    const bodyInner = document.createElement("div");
+    bodyInner.className = "todo-plan-body-inner";
     const list = document.createElement("div");
     list.className = "todo-plan-list";
-    if (!open) {
-      list.setAttribute("hidden", "");
-    }
     steps.forEach((item) => {
       const status = failed ? "pending" : String(item.status || "pending");
       const icon = failed ? "schedule" : status === "done" ? "check" : status === "in_progress" ? "progress_activity" : "schedule";
@@ -15319,24 +15536,27 @@ ${text}`;
       const rowTitle = row.querySelector(".todo-plan-item-title");
       if (rowTitle) {
         rowTitle.textContent = String(item.title || "");
+        const owner = String(item.owner || "").trim();
+        if (owner && owner !== "main" && owner !== String(step.agentId || "")) {
+          const ownerEl = document.createElement("span");
+          ownerEl.className = "todo-plan-item-owner";
+          ownerEl.textContent = ` \xB7 ${owner}`;
+          rowTitle.appendChild(ownerEl);
+        }
       }
       list.appendChild(row);
     });
-    el.innerHTML = "";
-    el.appendChild(head);
-    if (!open && currentTitle) {
-      const current = document.createElement("div");
-      current.className = "todo-plan-current";
-      current.textContent = currentTitle;
-      el.appendChild(current);
-    }
+    bodyInner.appendChild(list);
     if (failed && step.resultPreview) {
       const err = document.createElement("div");
       err.className = "todo-plan-error";
       err.textContent = String(step.resultPreview);
-      el.appendChild(err);
+      bodyInner.appendChild(err);
     }
-    el.appendChild(list);
+    body.appendChild(bodyInner);
+    el.innerHTML = "";
+    el.appendChild(head);
+    el.appendChild(body);
   }
   __name(renderTodoStep, "renderTodoStep");
   function renderThinkingStep(el, incoming) {
@@ -15500,7 +15720,7 @@ ${text}`;
     const lastTurn = turns.length ? turns[turns.length - 1] : null;
     const scope = lastTurn || messagesEl;
     const cards = scope.querySelectorAll(
-      '.agent-step-todo[data-status="running"]'
+      '.agent-step-todo[data-status="running"]:not([data-subagent-card="1"])'
     );
     const card = cards.length ? cards[cards.length - 1] : null;
     if (!card || card.dataset.cancelled === "1") {
@@ -20253,6 +20473,10 @@ ${text}`;
     if (settingsSubagentsNote) {
       settingsSubagentsNote.textContent = t("parallelAgentsNote");
     }
+    setText("settingsSubagentsMaxConcurrentLabel", "subagentsMaxConcurrentLabel");
+    setText("settingsSubagentsTimeoutLabel", "subagentsTimeoutLabel");
+    setText("settingsSubagentsMaxResultCharsLabel", "subagentsMaxResultCharsLabel");
+    setText("settingsSubagentsMaxDepthLabel", "subagentsMaxDepthLabel");
     const settingsParallelToolCallsLabel = document.getElementById(
       "settingsParallelToolCallsLabel"
     );
@@ -20882,6 +21106,10 @@ ${text}`;
       soundNotificationsNote: "Signal when the agent finishes a turn.",
       parallelAgents: "Parallel agents",
       parallelAgentsNote: "Child agents. In Plan and Ask they only read.",
+      subagentsMaxConcurrentLabel: "Max parallel agents",
+      subagentsTimeoutLabel: "Timeout per agent (ms, 0 = off)",
+      subagentsMaxResultCharsLabel: "Result limit (chars)",
+      subagentsMaxDepthLabel: "Max nesting depth",
       parallelToolCalls: "Parallel tool calls",
       parallelToolCallsNote: "Independent tools from one response run together.",
       autoCompact: "Auto compact",
@@ -21122,6 +21350,7 @@ ${text}`;
       hideThinking: "Hide thoughts",
       runErrors: /* @__PURE__ */ __name((n) => n === 1 ? "1 error" : `${n} errors`, "runErrors"),
       todoPlanMinimize: "Collapse plan to a chip",
+      todoPlanExpand: "Expand plan",
       todoPlanIncomplete: "not finished",
       todoPlanStale: /* @__PURE__ */ __name((n) => `Plan not updated \xB7 ${n} ${n === 1 ? "edit" : "edits"} since`, "todoPlanStale"),
       codeWrap: "Wrap lines",
@@ -21194,6 +21423,14 @@ ${text}`;
       toolHumanScreenshotExplore: "Explore \xB7 screenshot probes",
       toolHumanSpawn: /* @__PURE__ */ __name((task) => task ? `Sub-agent \xB7 ${task}` : "Sub-agent", "toolHumanSpawn"),
       toolSpawnError: /* @__PURE__ */ __name((err) => err ? `error: ${err}` : "error", "toolSpawnError"),
+      subagentBadge: /* @__PURE__ */ __name((name, role) => {
+        const n = String(name || "").trim();
+        const r = String(role || "").trim();
+        if (n && r && n !== r) return `${r} \xB7 ${n}`;
+        return n || r || "Sub-agent";
+      }, "subagentBadge"),
+      subagentUsage: /* @__PURE__ */ __name((tokens) => Number(tokens) > 0 ? `${Math.round(Number(tokens))} tok` : "", "subagentUsage"),
+      cancelSubagent: "Cancel sub-agent",
       toolHumanMcp: /* @__PURE__ */ __name((name) => name ? `MCP \xB7 ${name}` : "MCP", "toolHumanMcp"),
       toolHumanTool: /* @__PURE__ */ __name((name) => name || "Tool", "toolHumanTool"),
       toolHumanCreate: /* @__PURE__ */ __name((path) => path ? `Create ${path}` : "Create file", "toolHumanCreate"),
@@ -21494,6 +21731,10 @@ ${text}`;
       soundNotificationsNote: "\u0421\u0438\u0433\u043D\u0430\u043B, \u043A\u043E\u0433\u0434\u0430 \u0430\u0433\u0435\u043D\u0442 \u0437\u0430\u043A\u043E\u043D\u0447\u0438\u043B \u0445\u043E\u0434.",
       parallelAgents: "\u041F\u0430\u0440\u0430\u043B\u043B\u0435\u043B\u044C\u043D\u044B\u0435 \u0430\u0433\u0435\u043D\u0442\u044B",
       parallelAgentsNote: "\u0414\u043E\u0447\u0435\u0440\u043D\u0438\u0435 \u0430\u0433\u0435\u043D\u0442\u044B. \u0412 Plan \u0438 Ask \u2014 \u0442\u043E\u043B\u044C\u043A\u043E \u0447\u0442\u0435\u043D\u0438\u0435.",
+      subagentsMaxConcurrentLabel: "\u041C\u0430\u043A\u0441. \u043F\u0430\u0440\u0430\u043B\u043B\u0435\u043B\u044C\u043D\u044B\u0445 \u0430\u0433\u0435\u043D\u0442\u043E\u0432",
+      subagentsTimeoutLabel: "\u0422\u0430\u0439\u043C\u0430\u0443\u0442 \u0430\u0433\u0435\u043D\u0442\u0430 (\u043C\u0441, 0 \u2014 \u0432\u044B\u043A\u043B.)",
+      subagentsMaxResultCharsLabel: "\u041B\u0438\u043C\u0438\u0442 \u043E\u0442\u0432\u0435\u0442\u0430 (\u0441\u0438\u043C\u0432\u043E\u043B\u043E\u0432)",
+      subagentsMaxDepthLabel: "\u041C\u0430\u043A\u0441. \u0433\u043B\u0443\u0431\u0438\u043D\u0430 \u0432\u043B\u043E\u0436\u0435\u043D\u043D\u043E\u0441\u0442\u0438",
       parallelToolCalls: "\u041F\u0430\u0440\u0430\u043B\u043B\u0435\u043B\u044C\u043D\u044B\u0435 tool calls",
       parallelToolCallsNote: "\u041D\u0435\u0437\u0430\u0432\u0438\u0441\u0438\u043C\u044B\u0435 tools \u0438\u0437 \u043E\u0434\u043D\u043E\u0433\u043E \u043E\u0442\u0432\u0435\u0442\u0430 \u2014 \u0441\u0440\u0430\u0437\u0443.",
       autoCompact: "\u0410\u0432\u0442\u043E\u0441\u0436\u0430\u0442\u0438\u0435 \u043A\u043E\u043D\u0442\u0435\u043A\u0441\u0442\u0430",
@@ -21748,6 +21989,7 @@ ${text}`;
         return `${n} \u043E\u0448\u0438\u0431\u043E\u043A`;
       }, "runErrors"),
       todoPlanMinimize: "\u0421\u0432\u0435\u0440\u043D\u0443\u0442\u044C \u043F\u043B\u0430\u043D \u0432 \u0447\u0438\u043F",
+      todoPlanExpand: "\u0420\u0430\u0437\u0432\u0435\u0440\u043D\u0443\u0442\u044C \u043F\u043B\u0430\u043D",
       todoPlanIncomplete: "\u043D\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043D",
       todoPlanStale: /* @__PURE__ */ __name((n) => {
         const d = n % 10;
@@ -21843,6 +22085,14 @@ ${text}`;
       toolHumanScreenshotExplore: "Explore \xB7 screenshot probes",
       toolHumanSpawn: /* @__PURE__ */ __name((task) => task ? `\u0421\u0443\u0431\u0430\u0433\u0435\u043D\u0442 \xB7 ${task}` : "\u0421\u0443\u0431\u0430\u0433\u0435\u043D\u0442", "toolHumanSpawn"),
       toolSpawnError: /* @__PURE__ */ __name((err) => err ? `\u043E\u0448\u0438\u0431\u043A\u0430: ${err}` : "\u043E\u0448\u0438\u0431\u043A\u0430", "toolSpawnError"),
+      subagentBadge: /* @__PURE__ */ __name((name, role) => {
+        const n = String(name || "").trim();
+        const r = String(role || "").trim();
+        if (n && r && n !== r) return `${r} \xB7 ${n}`;
+        return n || r || "\u0421\u0443\u0431\u0430\u0433\u0435\u043D\u0442";
+      }, "subagentBadge"),
+      subagentUsage: /* @__PURE__ */ __name((tokens) => Number(tokens) > 0 ? `${Math.round(Number(tokens))} \u0442\u043E\u043A.` : "", "subagentUsage"),
+      cancelSubagent: "\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0430",
       toolHumanMcp: /* @__PURE__ */ __name((name) => name ? `MCP \xB7 ${name}` : "MCP", "toolHumanMcp"),
       toolHumanTool: /* @__PURE__ */ __name((name) => name || "Tool", "toolHumanTool"),
       toolHumanCreate: /* @__PURE__ */ __name((path) => path ? `\u0421\u043E\u0437\u0434\u0430\u0442\u044C ${path}` : "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0444\u0430\u0439\u043B", "toolHumanCreate"),

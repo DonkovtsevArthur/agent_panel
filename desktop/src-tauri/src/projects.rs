@@ -78,7 +78,8 @@ pub fn project_key(path: &str) -> String {
 }
 
 pub fn session_path(data: &Path, path: &str) -> PathBuf {
-    data.join("sessions").join(format!("{}.json", project_key(path)))
+    data.join("sessions")
+        .join(format!("{}.json", project_key(path)))
 }
 
 #[derive(Deserialize)]

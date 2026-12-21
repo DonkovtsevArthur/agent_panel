@@ -7,7 +7,7 @@
  * (`{ content: [{ type: "text", text }], details }`; see `createPiActivateTool`
  * in runtime/piTurnRunner.ts).
  */
-import { createTodoTool } from "./todoTool";
+import { createTodoTool, type TodoToolBoardContext } from "./todoTool";
 import { createVerifyEditsTool, noteTurnEditedPath } from "./verifyEditsTool";
 import { createHttpTool } from "./httpTool";
 import { createRememberTool } from "./projectMemory";
@@ -97,6 +97,10 @@ export type HarborPiExtraToolsInput = {
   /** `generate_images` config — the tool registers only with an endpoint. */
   images?: GenerateImagesConfig;
   enableSuggestSteps: boolean;
+  /** Project memory (`remember`): root agent only; default on for callers. */
+  enableRemember?: boolean;
+  /** Shared owner-scoped task board context for update_todo. */
+  todoBoard?: TodoToolBoardContext;
   plannerModelId: string;
 };
 
@@ -117,13 +121,17 @@ export function harborPiExtraTools(input: HarborPiExtraToolsInput): unknown[] {
     },
   };
   const tools: unknown[] = [
-    ...(input.enableTodo ? [createTodoTool(createPiTool)] : []),
+    ...(input.enableTodo
+      ? [createTodoTool(createPiTool, input.todoBoard)]
+      : []),
     createVerifyEditsTool(createPiTool),
     ...(input.enableSuggestSteps
       ? [createSuggestNextStepsTool(createPiTool)]
       : []),
     createHttpTool(createPiTool, { allowedHosts: input.allowedHosts }),
-    createRememberTool(createPiTool, input.memoryRoot),
+    ...(input.enableRemember !== false
+      ? [createRememberTool(createPiTool, input.memoryRoot)]
+      : []),
     createCodeNavTool(createPiTool, options),
     ...(input.enableArtifacts
       ? [createRenderArtifactTool(createPiTool, input.cwd)]

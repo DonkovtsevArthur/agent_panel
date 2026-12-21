@@ -1,6 +1,6 @@
   import { panelState } from "./lib/panel-state.js";
   import { applyUiLanguage, effectiveUiLangFromSetting, host, t, UI_LANG } from "./01-bootstrap-i18n.js";
-  import { applyUiFontSize, clampUiFontSize, FONT_SIZE_DEFAULT, modeEditCancelBtn, modeEditCloseBtn, modeEditColor, modeEditColorRow, modeEditDescription, modeEditDoneBtn, modeEditLabel, modeEditModal, modeEditPrompt, modeEditTitle, modeEditTools, settingsApprovalSelects, settingsAutoCompactEnabled, settingsCheckpointsEnabled, settingsCommitLanguage, settingsCommitPrompt, settingsCommitScope, settingsFontSize, settingsLanguage, settingsModesList, settingsParallelToolCallsEnabled, settingsPromptSuggestionsEnabled, settingsRejectUnauthorized, settingsSelectionHintsEnabled, settingsSoundNotificationsEnabled, settingsSubagentsEnabled, settingsSystemPrompt, settingsToolsAutoApprove, settingsTurnContextFollowUps, updateCommitPromptPreview, updateCommitScopeWorkspaceOption, updateSystemPromptPreview } from "./02-dom-refs.js";
+  import { applyUiFontSize, clampUiFontSize, FONT_SIZE_DEFAULT, modeEditCancelBtn, modeEditCloseBtn, modeEditColor, modeEditColorRow, modeEditDescription, modeEditDoneBtn, modeEditLabel, modeEditModal, modeEditPrompt, modeEditTitle, modeEditTools, settingsApprovalSelects, settingsAutoCompactEnabled, settingsCheckpointsEnabled, settingsCommitLanguage, settingsCommitPrompt, settingsCommitScope, settingsFontSize, settingsLanguage, settingsModesList, settingsParallelToolCallsEnabled, settingsPromptSuggestionsEnabled, settingsRejectUnauthorized, settingsSelectionHintsEnabled, settingsSoundNotificationsEnabled, settingsSubagentsEnabled, settingsSubagentsMaxConcurrent, settingsSubagentsTimeoutMs, settingsSubagentsMaxResultChars, settingsSubagentsMaxDepth, settingsSystemPrompt, settingsToolsAutoApprove, settingsTurnContextFollowUps, updateCommitPromptPreview, updateCommitScopeWorkspaceOption, updateSystemPromptPreview } from "./02-dom-refs.js";
   import { DELETE_ICON, guessModelSupportsVision, localizeModeMeta, SETTINGS_ICON } from "./04-i18n-apply.js";
   import { clearPromptSuggestion } from "./05-composer-core.js";
   import { cloneProvider, cloneRequestOptions, closeModelEditModal, closeProviderEditModal, fillCommitMessageModelCheckboxes, fillVisionModelCheckboxes, firstEnabledSettingsModelId, ingestProviderConnStatuses, modelLabelWithProvider, primaryProviderId, readCommitMessageModelIdsFromDom, readModelsFromDom, readVisionModelIdsFromDom, renderFigmaStatus, renderSettingsModels, renderSettingsProviders } from "./11-settings-providers-models.js";
@@ -10,6 +10,22 @@
   export let settingsProviders = [];
   export let settingsModes = [];
   let settingsDefaultContextWindow = 128000;
+
+  function numericSetting(value, fallback) {
+    if (value === null || value === undefined || value === "") {
+      return fallback;
+    }
+    const n = typeof value === "number" ? value : Number(value);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  function numericInputValue(el, fallback) {
+    if (!el || String(el.value ?? "").trim() === "") {
+      return fallback;
+    }
+    const n = Number(el.value);
+    return Number.isFinite(n) ? n : fallback;
+  }
   let settingsHydrating = false;
   let settingsSaveTimer = null;
   let modeEditIndex = null;
@@ -167,6 +183,26 @@
     }
     if (settingsSubagentsEnabled) {
       settingsSubagentsEnabled.checked = settings.subagentsEnabled !== false;
+    }
+    if (settingsSubagentsMaxConcurrent) {
+      settingsSubagentsMaxConcurrent.value = String(
+        numericSetting(settings.subagentsMaxConcurrent, 4)
+      );
+    }
+    if (settingsSubagentsTimeoutMs) {
+      settingsSubagentsTimeoutMs.value = String(
+        numericSetting(settings.subagentsTimeoutMs, 0)
+      );
+    }
+    if (settingsSubagentsMaxResultChars) {
+      settingsSubagentsMaxResultChars.value = String(
+        numericSetting(settings.subagentsMaxResultChars, 16000)
+      );
+    }
+    if (settingsSubagentsMaxDepth) {
+      settingsSubagentsMaxDepth.value = String(
+        numericSetting(settings.subagentsMaxDepth, 1)
+      );
     }
     if (settingsParallelToolCallsEnabled) {
       settingsParallelToolCallsEnabled.checked =
@@ -336,6 +372,16 @@
       subagentsEnabled: settingsSubagentsEnabled
         ? settingsSubagentsEnabled.checked
         : true,
+      subagentsMaxConcurrent: numericInputValue(
+        settingsSubagentsMaxConcurrent,
+        4
+      ),
+      subagentsTimeoutMs: numericInputValue(settingsSubagentsTimeoutMs, 0),
+      subagentsMaxResultChars: numericInputValue(
+        settingsSubagentsMaxResultChars,
+        16000
+      ),
+      subagentsMaxDepth: numericInputValue(settingsSubagentsMaxDepth, 1),
       parallelToolCallsEnabled: settingsParallelToolCallsEnabled
         ? settingsParallelToolCallsEnabled.checked
         : true,

@@ -2,7 +2,7 @@
   "name": "vscode-agent-panel",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "2.9.182",
+  "version": "2.9.192",
   "publisher": "DonkovtsevArthur",
   "license": "MIT",
   "repository": {
@@ -544,6 +544,34 @@
           "type": "boolean",
           "default": true,
           "description": "%config.subagents.enabled.description%"
+        },
+        "agentPanel.subagents.maxConcurrent": {
+          "type": "number",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 16,
+          "description": "%config.subagents.maxConcurrent.description%"
+        },
+        "agentPanel.subagents.timeoutMs": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 3600000,
+          "description": "%config.subagents.timeoutMs.description%"
+        },
+        "agentPanel.subagents.maxResultChars": {
+          "type": "number",
+          "default": 16000,
+          "minimum": 1000,
+          "maximum": 200000,
+          "description": "%config.subagents.maxResultChars.description%"
+        },
+        "agentPanel.subagents.maxDepth": {
+          "type": "number",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 2,
+          "description": "%config.subagents.maxDepth.description%"
         },
         "agentPanel.parallelToolCalls.enabled": {
           "type": "boolean",

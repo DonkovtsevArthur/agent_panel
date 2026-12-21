@@ -185,6 +185,22 @@
   export const settingsSubagentsEnabled = document.getElementById(
     "settingsSubagentsEnabled"
   );
+  /** @type {HTMLInputElement | null} */
+  export const settingsSubagentsMaxConcurrent = /** @type {HTMLInputElement | null} */ (
+    document.getElementById("settingsSubagentsMaxConcurrent")
+  );
+  /** @type {HTMLInputElement | null} */
+  export const settingsSubagentsTimeoutMs = /** @type {HTMLInputElement | null} */ (
+    document.getElementById("settingsSubagentsTimeoutMs")
+  );
+  /** @type {HTMLInputElement | null} */
+  export const settingsSubagentsMaxResultChars = /** @type {HTMLInputElement | null} */ (
+    document.getElementById("settingsSubagentsMaxResultChars")
+  );
+  /** @type {HTMLInputElement | null} */
+  export const settingsSubagentsMaxDepth = /** @type {HTMLInputElement | null} */ (
+    document.getElementById("settingsSubagentsMaxDepth")
+  );
   export const settingsParallelToolCallsEnabled = document.getElementById(
     "settingsParallelToolCallsEnabled"
   );

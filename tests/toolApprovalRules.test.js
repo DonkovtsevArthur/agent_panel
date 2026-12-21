@@ -16,7 +16,10 @@ Module._load = function (request, ...rest) {
   return originalLoad.call(this, request, ...rest);
 };
 
-const { requestHarborToolApproval } = require(path.join(OUT, "toolApproval.js"));
+const {
+  requestHarborToolApproval,
+  setToolApprovalHook,
+} = require(path.join(OUT, "toolApproval.js"));
 
 // Hermetic HOME: a real `~/.harbor/permissions.json` on the machine must not
 // leak into these assertions, so the global rules file resolves into scratch.
@@ -94,4 +97,67 @@ test("no matching rule falls through to the regular approval flow", async () => 
   });
   assert.equal(decision.approved, false);
   assert.equal(decision.reason, undefined);
+});
+
+test("approval prompt carries sub-agent attribution label", async () => {
+  const cwd = workspaceWith([]);
+  install({ tools: { autoApprove: false } });
+  const seen = [];
+  setToolApprovalHook(async (request) => {
+    seen.push(request);
+    return true;
+  });
+  try {
+    const decision = await requestHarborToolApproval({
+      toolName: "bash",
+      input: { command: "npm test" },
+      cwd,
+      agentLabel: "fixer · api",
+      queueKey: "chat:c1",
+    });
+    assert.equal(decision.approved, true);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].toolName, "bash");
+    assert.equal(seen[0].agentLabel, "fixer · api");
+  } finally {
+    setToolApprovalHook(undefined);
+  }
+});
+
+test("approvals for one chat are queued — second prompt waits for the first", async () => {
+  const cwd = workspaceWith([]);
+  install({ tools: { autoApprove: false } });
+  const calls = [];
+  let releaseFirst;
+  setToolApprovalHook((request) => {
+    calls.push(request.toolName);
+    if (calls.length === 1) {
+      return new Promise((resolve) => {
+        releaseFirst = () => resolve(true);
+      });
+    }
+    return Promise.resolve(false);
+  });
+  try {
+    const first = requestHarborToolApproval({
+      toolName: "bash",
+      input: { command: "one" },
+      cwd,
+      queueKey: "chat:queue-1",
+    });
+    const second = requestHarborToolApproval({
+      toolName: "edit",
+      input: { path: "a.ts" },
+      cwd,
+      queueKey: "chat:queue-1",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(calls, ["bash"], "second prompt must wait for the first");
+    releaseFirst();
+    assert.equal((await first).approved, true);
+    assert.equal((await second).approved, false);
+    assert.deepEqual(calls, ["bash", "edit"]);
+  } finally {
+    setToolApprovalHook(undefined);
+  }
 });

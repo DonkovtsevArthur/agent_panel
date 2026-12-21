@@ -28,6 +28,10 @@ export type HarborSettingsPayloadCore = {
   systemPrompt: string;
   soundNotificationsEnabled: boolean;
   subagentsEnabled: boolean;
+  subagentsMaxConcurrent: number;
+  subagentsTimeoutMs: number;
+  subagentsMaxResultChars: number;
+  subagentsMaxDepth: number;
   parallelToolCallsEnabled: boolean;
   autoCompactEnabled: boolean;
   promptSuggestionsEnabled: boolean;
@@ -119,6 +123,10 @@ export function buildHarborSettingsPayloadCore(
     systemPrompt: config.systemPrompt,
     soundNotificationsEnabled: config.soundNotifications.enabled,
     subagentsEnabled: config.subagents.enabled,
+    subagentsMaxConcurrent: config.subagents.maxConcurrent,
+    subagentsTimeoutMs: config.subagents.timeoutMs,
+    subagentsMaxResultChars: config.subagents.maxResultChars,
+    subagentsMaxDepth: config.subagents.maxDepth,
     parallelToolCallsEnabled: config.parallelToolCalls.enabled,
     autoCompactEnabled: config.autoCompact.enabled,
     promptSuggestionsEnabled: config.promptSuggestions.enabled,

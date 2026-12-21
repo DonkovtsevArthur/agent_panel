@@ -25,14 +25,17 @@
   const savingFolders = new Set();
   const chatLoadsFailed = new Set();
   const treeFolders = new Map();
-  const turnStarts = new Set(["send", "editUserMessage", "regenerate"]);
+  const menuFolders = new Map();
+  const projectPaths = new Map();
   let folders = [];
   let activePath;
   let activeAgentId;
   let generation = null;
   let switching = false;
-  let awaitingTurn = false;
+  let queuedNavigation;
   let panelState = { agentsRailOpen: true };
+  let chatFilter;
+  let chatQuery = "";
   let pendingApproval;
   let projectTransition;
   let panelInitialized = false;
@@ -53,12 +56,7 @@
       void core.invoke("open_external", { url: message.url }).catch(showError);
       return;
     }
-    const startsTurn = turnStarts.has(message.type);
-    if (startsTurn) awaitingTurn = true;
-    void core.invoke("panel_message", { generation, message }).catch((error) => {
-      if (startsTurn) awaitingTurn = false;
-      showError(error);
-    });
+    void core.invoke("panel_message", { generation, message }).catch(showError);
   }
 
   // The shared bundle uses this adapter for its single-window panel behavior.
@@ -109,20 +107,14 @@
     const block = document.createElement("div");
     const wrap = document.createElement("div");
     const row = button("agent-row flat", name, () => openProject(path, { type: "openAgent", agentId: chat.id }));
-    const selected = path === activePath && chat.id === activeAgentId;
-    block.className = selected ? "agent-block is-active" : "agent-block";
+    block.className = "agent-block";
+    block.dataset.chatId = chat.id;
     wrap.className = "agent-row-wrap";
-    if (selected) row.setAttribute("aria-current", "true");
-    row.dataset.desktopMenuKey = JSON.stringify([path, chat.id]);
     const marker = icon("", "agent-list-status");
-    if (chat.pinned) {
-      marker.append(icon("keep"));
-    }
     const text = document.createElement("span");
     text.className = "agent-text";
     const label = document.createElement("span");
     label.className = "agent-name";
-    label.textContent = name;
     text.append(label);
     row.append(marker, text);
     wrap.append(row);
@@ -130,49 +122,85 @@
     return block;
   }
 
-  function appendProjectChats(list, path) {
-    const chats = chatsByProject.get(path) || [];
-    if (chats.length) {
-      list.append(...chats.map((chat) => chatRow(path, chat)));
+  function positionChild(parent, child, index) {
+    const position = parent.children[index];
+    if (child !== position) parent.insertBefore(child, position || null);
+  }
+
+  function updateChatRow(block, path, chat) {
+    const row = block.querySelector(".agent-row");
+    const label = row.querySelector(".agent-name");
+    const marker = row.querySelector(".agent-list-status");
+    const name = chat.name || "Новый чат";
+    const selected = path === activePath && chat.id === activeAgentId;
+    const statusIcon = chat.runState === "running" ? "progress_activity" : chat.pinned ? "keep" : "";
+    block.classList.toggle("is-active", selected);
+    if (selected) row.setAttribute("aria-current", "true");
+    else row.removeAttribute("aria-current");
+    if (label.textContent !== name) {
+      label.textContent = name;
+      row.setAttribute("aria-label", name);
+    }
+    if (marker.textContent !== statusIcon) {
+      marker.classList.toggle("is-running", statusIcon === "progress_activity");
+      marker.replaceChildren(...(statusIcon ? [icon(statusIcon)] : []));
+    }
+  }
+
+  function renderProjectChats(list, path, query = "") {
+    const saved = chatsByProject.get(path);
+    const chats = (saved || []).filter((chat) =>
+      !query || `${chat.name || ""}\n${chat.preview || ""}`.toLowerCase().includes(query)
+    );
+    if (!chats.length) {
+      const empty = list.querySelector(".desktop-project-empty") || document.createElement("p");
+      empty.className = "desktop-project-empty";
+      if (chatLoadsFailed.has(path)) empty.textContent = "Не удалось загрузить чаты.";
+      else if (!saved) empty.textContent = "Загрузка чатов…";
+      else empty.textContent = query ? "Ничего не найдено" : "Пока нет чатов";
+      if (list.firstElementChild !== empty) list.replaceChildren(empty);
       return;
     }
-    const empty = document.createElement("p");
-    empty.className = "desktop-project-empty";
-    if (chatLoadsFailed.has(path)) empty.textContent = "Не удалось загрузить чаты.";
-    else empty.textContent = chatsByProject.has(path) ? "Пока нет чатов" : "Загрузка чатов…";
-    list.append(empty);
+
+    const rows = new Map([...list.children].map((row) => [row.dataset.chatId, row]));
+    chats.forEach((chat, index) => {
+      const row = rows.get(chat.id) || chatRow(path, chat);
+      updateChatRow(row, path, chat);
+      positionChild(list, row, index);
+    });
+    while (list.children.length > chats.length) list.lastElementChild.remove();
   }
 
   function renderProjectMenu() {
     if (!projectMenu.open) return;
-    const focused = document.activeElement;
-    const focusKey = projectChoices.contains(focused) ? focused.dataset.desktopMenuKey : undefined;
-    projectChoices.replaceChildren(...folders.map(({ path, expanded }, index) => {
-      const section = document.createElement("section");
-      const contents = document.createElement("div");
-      contents.className = "desktop-menu-project-contents";
-      contents.id = `desktopMenuProject-${index}`;
-      contents.hidden = !expanded;
-
-      const toggle = folderToggle(path, expanded, contents.id, "desktop-menu-row");
-      toggle.dataset.desktopMenuKey = JSON.stringify(["folder", path]);
-      if (expanded) {
+    folders.forEach(({ path, expanded }, index) => {
+      let entry = menuFolders.get(path);
+      if (!entry) {
+        const section = document.createElement("section");
+        const contents = document.createElement("div");
+        contents.className = "desktop-menu-project-contents";
+        const toggle = folderToggle(path, expanded, "", "desktop-menu-row");
         const open = button("desktop-menu-row", `Открыть проект ${nameOf(path)}`, () => openProject(path));
-        open.dataset.desktopMenuKey = JSON.stringify(["open", path]);
         open.append(icon("open_in_new"), document.createTextNode("Открыть проект"));
         const chats = document.createElement("div");
         chats.className = "desktop-menu-chats agents-list is-v2";
-        appendProjectChats(chats, path);
         contents.append(open, chats);
+        section.append(toggle, contents);
+        entry = { section, contents, toggle, chats };
+        menuFolders.set(path, entry);
       }
-
-      section.append(toggle, contents);
-      return section;
-    }));
-    if (focusKey !== undefined) {
-      [...projectChoices.querySelectorAll("[data-desktop-menu-key]")]
-        .find((element) => element.dataset.desktopMenuKey === focusKey)?.focus({ preventScroll: true });
-    }
+      const { section, contents, toggle, chats } = entry;
+      contents.id = `desktopMenuProject-${index}`;
+      contents.hidden = !expanded;
+      toggle.setAttribute("aria-controls", contents.id);
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.disabled = savingFolders.has(path);
+      if (path === activePath) toggle.setAttribute("aria-current", "true");
+      else toggle.removeAttribute("aria-current");
+      if (expanded) renderProjectChats(chats, path);
+      positionChild(projectChoices, section, index);
+    });
+    while (projectChoices.children.length > folders.length) projectChoices.lastElementChild.remove();
   }
 
   function renderTree() {
@@ -212,8 +240,7 @@
       } else {
         toggle.removeAttribute("aria-current");
       }
-      const position = projectTree.children[index];
-      if (section !== position) projectTree.insertBefore(section, position || null);
+      positionChild(projectTree, section, index);
       updateProjectTreeFolder(path, entry.live !== live);
       entry.live = live;
     });
@@ -232,10 +259,7 @@
     toggle.disabled = savingFolders.has(path);
     toggle.setAttribute("aria-expanded", String(folder.expanded));
     list.hidden = !folder.expanded;
-    if (refreshChats && path !== activePath) {
-      list.replaceChildren();
-      appendProjectChats(list, path);
-    }
+    if (refreshChats && path !== activePath) renderProjectChats(list, path, chatQuery);
   }
 
   function loadSavedChats(path) {
@@ -288,11 +312,8 @@
       if (action) postMessage(action);
       return;
     }
-    approvalQueue.length = 0;
-    pendingApproval = undefined;
-    if (approval.open) approval.close("deny");
     generation = workspace.generation;
-    awaitingTurn = false;
+    projectPaths.set(generation, workspace.path);
     projectTransition = { workspace, action, messages: [], timer: setTimeout(() => {
       failProjectTransition("Не удалось загрузить чат. Откройте проект повторно из меню «Проект».");
     }, 15_000) };
@@ -304,7 +325,7 @@
 
   function requestProjectChat(message) {
     const transition = projectTransition;
-    void core.invoke("panel_message", { generation, message }).catch((error) => {
+    void core.invoke("panel_message", { generation, message, reveal: message.type === "ready" }).catch((error) => {
       if (projectTransition === transition) failProjectTransition(error);
     });
   }
@@ -329,6 +350,7 @@
       applyProjects(transition.workspace.projects);
     }
     showError(error);
+    flushNavigation();
   }
 
   function receivePanelMessage(message) {
@@ -351,30 +373,19 @@
     activePath = transition.workspace.path;
     activeAgentId = message.agentId;
     for (const buffered of transition.messages) handlePanelMessage(buffered);
-    const filter = sharedChatPane.querySelector(".agents-filter-input");
-    if (filter?.value) {
-      filter.value = "";
-      filter.dispatchEvent(new Event("input", { bubbles: true }));
-    }
     applyProjects(transition.workspace.projects);
     showStatus(transition.notice);
     handlePanelMessage(message);
+    flushNavigation();
+    showNextApproval();
   }
 
-  async function changeProject(command, args, action) {
-    projectMenu.open = false;
-    if (switching || projectTransition) return;
-    const running = chatsByProject.get(activePath)?.some((chat) => chat.runState === "running");
-    const composerMode = document.getElementById("sendBtn").dataset.mode;
-    if (awaitingTurn || running || composerMode === "stop" || composerMode === "queue") {
-      showError("Завершите или остановите текущий ответ перед сменой проекта.");
-      return;
-    }
+  async function changeProject(path, action) {
     switching = true;
     workspaceShell.inert = true;
     settingsScreen.inert = true;
     try {
-      useWorkspace(await core.invoke(command, args), action);
+      useWorkspace(await core.invoke("select_project", { path }), action);
     } catch (error) {
       showError(error);
     } finally {
@@ -383,6 +394,8 @@
         workspaceShell.inert = false;
         settingsScreen.inert = false;
       }
+      flushNavigation();
+      showNextApproval();
     }
   }
 
@@ -396,21 +409,37 @@
       showError(error);
     } finally {
       switching = false;
+      flushNavigation();
+      showNextApproval();
     }
   }
 
   function openProject(path, action) {
     projectMenu.open = false;
-    if (path === activePath && generation !== null && action) {
-      postMessage(action);
+    if (switching || projectTransition) {
+      queuedNavigation = { path, action };
       return;
     }
-    return changeProject("select_project", { path }, action);
+    if (path === activePath && generation !== null) {
+      if (action) postMessage(action);
+      else if (activeAgentId && workspaceShell.hidden) postMessage({ type: "openAgent", agentId: activeAgentId });
+      return;
+    }
+    return changeProject(path, action);
+  }
+
+  function flushNavigation() {
+    if (!queuedNavigation || switching || projectTransition) return;
+    const { path, action } = queuedNavigation;
+    queuedNavigation = undefined;
+    void openProject(path, action);
   }
 
   function showNextApproval() {
-    if (pendingApproval || approval.open || !approvalQueue.length) return;
-    pendingApproval = approvalQueue.shift();
+    if (pendingApproval || approval.open || switching || projectTransition) return;
+    const index = approvalQueue.findIndex((request) => request.generation === generation);
+    if (index === -1) return;
+    [pendingApproval] = approvalQueue.splice(index, 1);
     document.getElementById("desktopApprovalTool").textContent = pendingApproval.toolName;
     document.getElementById("desktopApprovalDetails").textContent = pendingApproval.preview;
     approval.returnValue = "deny";
@@ -419,14 +448,47 @@
 
   approval.addEventListener("close", () => {
     if (!pendingApproval) return;
-    postMessage({
-      type: "toolApprovalResult",
-      requestId: pendingApproval.requestId,
-      approved: approval.returnValue === "approve",
-    });
+    void core.invoke("panel_message", {
+      generation: pendingApproval.generation,
+      message: {
+        type: "toolApprovalResult",
+        requestId: pendingApproval.requestId,
+        approved: approval.returnValue === "approve",
+      },
+    }).catch(showError);
     pendingApproval = undefined;
     showNextApproval();
   });
+
+  function mountChatFilter() {
+    if (chatFilter) return;
+    chatFilter = sharedChatPane.querySelector(".agents-filter");
+    if (!chatFilter) return;
+    projectTree.before(chatFilter);
+    const input = chatFilter.querySelector("input");
+    // The shared rail refreshes its localized caption when it repaints.
+    const labelChatFilter = () => {
+      if (input.placeholder !== "Поиск чатов") input.placeholder = "Поиск чатов";
+      if (input.getAttribute("aria-label") !== "Поиск чатов") input.setAttribute("aria-label", "Поиск чатов");
+    };
+    labelChatFilter();
+    new MutationObserver(labelChatFilter).observe(input, {
+      attributes: true,
+      attributeFilter: ["placeholder", "aria-label"],
+    });
+
+    const update = () => {
+      chatQuery = input.value.trim().toLowerCase();
+      for (const { path } of folders) {
+        if (chatQuery) loadSavedChats(path);
+        updateProjectTreeFolder(path, true);
+      }
+    };
+    input.addEventListener("input", update);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") update();
+    });
+  }
 
   function handlePanelMessage(message) {
     // The headless host sends init and showChat for every navigation. The
@@ -447,12 +509,9 @@
       chatsByProject.set(activePath, message.agents);
       renderProjectMenu();
     }
-    if (message.type === "idle" || message.type === "stopped" || message.type === "runFailed") {
-      awaitingTurn = false;
-    }
-
     window.dispatchEvent(new MessageEvent("message", { data: message }));
 
+    if (message.type === "agentsList") mountChatFilter();
     if (message.type === "showChat") {
       html.dataset.desktopReady = "";
       settings.disabled = false;
@@ -462,22 +521,42 @@
 
   async function start() {
     await event.listen("harbor-sidecar", ({ payload: event }) => {
-      if (event.generation !== generation) return;
+      const path = projectPaths.get(event.generation);
+      if (!path) return;
       if (event.exited) {
-        awaitingTurn = false;
-        failProjectTransition("Pi завершил работу. Откройте проект повторно из меню «Проект».");
-        chatsByProject.delete(activePath);
-        if (activePath) loadSavedChats(activePath);
+        projectPaths.delete(event.generation);
+        for (let index = approvalQueue.length - 1; index >= 0; index--) {
+          if (approvalQueue[index].generation === event.generation) approvalQueue.splice(index, 1);
+        }
+        if (pendingApproval?.generation === event.generation) {
+          pendingApproval = undefined;
+          approval.close();
+        }
+        if (event.generation === generation) {
+          failProjectTransition("Pi завершил работу. Откройте проект повторно из меню «Проект».");
+        }
+        chatsByProject.delete(path);
+        loadSavedChats(path);
         return;
       }
       const { method, params, error, result } = event.payload;
+      if (method === "host.requestToolApproval") {
+        approvalQueue.push({ ...params, generation: event.generation });
+        showNextApproval();
+        return;
+      }
+      if (event.generation !== generation) {
+        if (method === "hostToWebview" && params.type === "agentsList") {
+          chatsByProject.set(path, params.agents);
+          updateProjectTreeFolder(path, true);
+          renderProjectMenu();
+        }
+        return;
+      }
       if (method === "hostToWebview") {
         receivePanelMessage(params);
       } else if (method === "host.openExternal") {
         void core.invoke("open_external", { url: params.url }).catch(showError);
-      } else if (method === "host.requestToolApproval") {
-        approvalQueue.push(params);
-        showNextApproval();
       } else if (result?.ok === false && result.error === "agent not found") {
         if (projectTransition?.action?.type === "openAgent") {
           projectTransition.action = undefined;

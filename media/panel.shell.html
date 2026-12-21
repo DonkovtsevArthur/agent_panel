@@ -401,6 +401,24 @@
                 <span class="mcp-switch-track"></span>
               </span>
             </label>
+            <div class="settings-model-limits settings-subagent-limits" id="settingsSubagentsLimits">
+              <label class="settings-field">
+                <span class="settings-label" id="settingsSubagentsMaxConcurrentLabel">Max parallel agents</span>
+                <input id="settingsSubagentsMaxConcurrent" class="settings-input" type="number" min="1" max="16" step="1" />
+              </label>
+              <label class="settings-field">
+                <span class="settings-label" id="settingsSubagentsTimeoutLabel">Timeout per agent (ms, 0 = off)</span>
+                <input id="settingsSubagentsTimeoutMs" class="settings-input" type="number" min="0" max="3600000" step="1000" />
+              </label>
+              <label class="settings-field">
+                <span class="settings-label" id="settingsSubagentsMaxResultCharsLabel">Result limit (chars)</span>
+                <input id="settingsSubagentsMaxResultChars" class="settings-input" type="number" min="1000" max="200000" step="1000" />
+              </label>
+              <label class="settings-field">
+                <span class="settings-label" id="settingsSubagentsMaxDepthLabel">Max nesting depth</span>
+                <input id="settingsSubagentsMaxDepth" class="settings-input" type="number" min="1" max="2" step="1" />
+              </label>
+            </div>
             <label class="settings-toggle-row">
               <span class="settings-toggle-text">
                 <span class="settings-toggle-title" id="settingsParallelToolCallsLabel">Parallel tool calls</span>

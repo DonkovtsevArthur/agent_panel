@@ -43,6 +43,7 @@ import type { ContextBreakdown } from "./contextBreakdown";
 import { resolveToolApproval } from "./toolApproval";
 import { buildHarborSettingsPayloadCore } from "./settingsPayload";
 import {
+  cancelChatSubagent,
   discardAllChatSessions,
   discardChatSession,
   discardChatSessions,
@@ -238,6 +239,10 @@ type SettingsPayload = {
   systemPrompt: string;
   soundNotificationsEnabled?: boolean;
   subagentsEnabled?: boolean;
+  subagentsMaxConcurrent?: number;
+  subagentsTimeoutMs?: number;
+  subagentsMaxResultChars?: number;
+  subagentsMaxDepth?: number;
   parallelToolCallsEnabled?: boolean;
   autoCompactEnabled?: boolean;
   promptSuggestionsEnabled?: boolean;
@@ -3153,6 +3158,16 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           message.approved === true
         );
         break;
+      case "cancelSubagent": {
+        const cancelChatId = String(
+          message.chatId || this.store.activeChatId || ""
+        );
+        const agentId = String(message.agentId || "").trim();
+        if (agentId) {
+          cancelChatSubagent(cancelChatId, agentId);
+        }
+        break;
+      }
       case "restoreCheckpoint": {
         const chatId = String(message.chatId || this.store.activeChatId || "");
         const runCount = Number(message.checkpointRunCount);
@@ -4425,6 +4440,16 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
                   metrics: event.metrics,
                   // suggest_next_steps buttons — the payload survives reload.
                   nextSteps: event.nextSteps,
+                  ...(event.parentToolCallId
+                    ? { parentToolCallId: event.parentToolCallId }
+                    : {}),
+                  ...(event.agentId ? { agentId: event.agentId } : {}),
+                  ...(event.agentName ? { agentName: event.agentName } : {}),
+                  ...(event.agentRole ? { agentRole: event.agentRole } : {}),
+                  ...(typeof event.agentDepth === "number"
+                    ? { agentDepth: event.agentDepth }
+                    : {}),
+                  ...(event.agentUsage ? { agentUsage: event.agentUsage } : {}),
                   ...(typeof event.durationMs === "number" &&
                   event.durationMs >= 0
                     ? { durationMs: event.durationMs }
@@ -4450,6 +4475,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
                   status: event.status,
                   argsPreview: event.argsPreview,
                   steps: event.steps,
+                  ...(event.agentId ? { agentId: event.agentId } : {}),
+                  ...(event.agentName ? { agentName: event.agentName } : {}),
+                  ...(event.agentRole ? { agentRole: event.agentRole } : {}),
+                  ...(typeof event.agentDepth === "number"
+                    ? { agentDepth: event.agentDepth }
+                    : {}),
                 },
               };
               const todoIx = runUiMessages.findIndex(
@@ -6590,6 +6621,49 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       raw.subagentsEnabled !== false,
       target
     );
+    if (raw.subagentsMaxConcurrent !== undefined) {
+      await cfg.update(
+        "subagents.maxConcurrent",
+        clamp(
+          raw.subagentsMaxConcurrent,
+          1,
+          16,
+          getConfig().subagents.maxConcurrent
+        ),
+        target
+      );
+    }
+    if (raw.subagentsTimeoutMs !== undefined) {
+      await cfg.update(
+        "subagents.timeoutMs",
+        clamp(
+          raw.subagentsTimeoutMs,
+          0,
+          3_600_000,
+          getConfig().subagents.timeoutMs
+        ),
+        target
+      );
+    }
+    if (raw.subagentsMaxResultChars !== undefined) {
+      await cfg.update(
+        "subagents.maxResultChars",
+        clamp(
+          raw.subagentsMaxResultChars,
+          1_000,
+          200_000,
+          getConfig().subagents.maxResultChars
+        ),
+        target
+      );
+    }
+    if (raw.subagentsMaxDepth !== undefined) {
+      await cfg.update(
+        "subagents.maxDepth",
+        clamp(raw.subagentsMaxDepth, 1, 2, getConfig().subagents.maxDepth),
+        target
+      );
+    }
     await cfg.update(
       "parallelToolCalls.enabled",
       raw.parallelToolCallsEnabled !== false,
@@ -7394,6 +7468,24 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
                 <span class="mcp-switch-track"></span>
               </span>
             </label>
+            <div class="settings-model-limits settings-subagent-limits" id="settingsSubagentsLimits">
+              <label class="settings-field">
+                <span class="settings-label" id="settingsSubagentsMaxConcurrentLabel">Max parallel agents</span>
+                <input id="settingsSubagentsMaxConcurrent" class="settings-input" type="number" min="1" max="16" step="1" />
+              </label>
+              <label class="settings-field">
+                <span class="settings-label" id="settingsSubagentsTimeoutLabel">Timeout per agent (ms, 0 = off)</span>
+                <input id="settingsSubagentsTimeoutMs" class="settings-input" type="number" min="0" max="3600000" step="1000" />
+              </label>
+              <label class="settings-field">
+                <span class="settings-label" id="settingsSubagentsMaxResultCharsLabel">Result limit (chars)</span>
+                <input id="settingsSubagentsMaxResultChars" class="settings-input" type="number" min="1000" max="200000" step="1000" />
+              </label>
+              <label class="settings-field">
+                <span class="settings-label" id="settingsSubagentsMaxDepthLabel">Max nesting depth</span>
+                <input id="settingsSubagentsMaxDepth" class="settings-input" type="number" min="1" max="2" step="1" />
+              </label>
+            </div>
             <label class="settings-toggle-row">
               <span class="settings-toggle-text">
                 <span class="settings-toggle-title" id="settingsParallelToolCallsLabel">Parallel tool calls</span>

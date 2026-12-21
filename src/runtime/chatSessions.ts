@@ -21,6 +21,7 @@ import {
   retainPiChatSession,
   schedulePiChatIdleEvict,
 } from "./piTurnRunner";
+import { subagentCoordinator } from "../subagentCoordinator";
 
 /**
  * Fallback idle-evict delay. The real value comes from the
@@ -70,6 +71,15 @@ export async function discardChatSessions(
 
 export async function discardAllChatSessions(): Promise<void> {
   disposeAllPiChatSessions();
+}
+
+/** Cancel one active/queued sub-agent of a chat (panel cancel button). */
+export function cancelChatSubagent(
+  chatId: string | undefined,
+  agentId: string
+): boolean {
+  const id = String(chatId || "").trim() || "default";
+  return subagentCoordinator.abort(id, String(agentId || "").trim());
 }
 
 /** Keep the live session (chat is viewed or about to run). */

@@ -324,6 +324,10 @@
     if (settingsSubagentsNote) {
       settingsSubagentsNote.textContent = t("parallelAgentsNote");
     }
+    setText("settingsSubagentsMaxConcurrentLabel", "subagentsMaxConcurrentLabel");
+    setText("settingsSubagentsTimeoutLabel", "subagentsTimeoutLabel");
+    setText("settingsSubagentsMaxResultCharsLabel", "subagentsMaxResultCharsLabel");
+    setText("settingsSubagentsMaxDepthLabel", "subagentsMaxDepthLabel");
     const settingsParallelToolCallsLabel = document.getElementById(
       "settingsParallelToolCallsLabel"
     );

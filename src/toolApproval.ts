@@ -104,11 +104,31 @@ export function harborToolApprovalsFingerprint(): string {
 export type ToolApprovalRequest = {
   toolName: string;
   preview?: string;
+  /** Spawned child attribution (role/name) when the call comes from a sub-agent. */
+  agentLabel?: string;
 };
 
 type ApprovalHook = (request: ToolApprovalRequest) => Promise<boolean>;
 
 let externalHook: ApprovalHook | undefined;
+/** FIFO per chat: parallel children/parent must not stack modal dialogs. */
+const approvalQueues = new Map<string, Promise<void>>();
+
+function enqueueApproval<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const previous = approvalQueues.get(key) || Promise.resolve();
+  const next = previous.catch(() => undefined).then(task);
+  const marker = next.then(
+    () => undefined,
+    () => undefined
+  );
+  approvalQueues.set(key, marker);
+  void marker.finally(() => {
+    if (approvalQueues.get(key) === marker) {
+      approvalQueues.delete(key);
+    }
+  });
+  return next;
+}
 const pending = new Map<
   string,
   { resolve: (approved: boolean) => void }
@@ -148,6 +168,10 @@ export async function requestHarborToolApproval(request: {
   input?: unknown;
   /** Run workspace root — where `<cwd>/.harbor/permissions.json` is read from. */
   cwd?: string | null;
+  /** Spawned child attribution (role/name) shown in the approval prompt. */
+  agentLabel?: string;
+  /** Approval queue key (usually the chat id) — serializes modal dialogs. */
+  queueKey?: string;
 }): Promise<{ approved: boolean; reason?: string }> {
   const toolName = String(request.toolName || "tool").trim() || "tool";
   // File-based permission rules (`.harbor/permissions.json`) run before any
@@ -168,28 +192,44 @@ export async function requestHarborToolApproval(request: {
     return { approved: true };
   }
   const preview = previewText(request.input);
-  if (externalHook) {
-    const approved = await externalHook({ toolName, preview });
-    return { approved };
+  const agentLabel = String(request.agentLabel || "").trim() || undefined;
+  const ask = async (): Promise<{ approved: boolean }> => {
+    if (externalHook) {
+      const approved = await externalHook({
+        toolName,
+        preview,
+        ...(agentLabel ? { agentLabel } : {}),
+      });
+      return { approved };
+    }
+    const lang = resolveUiLanguage(getConfig().language);
+    const approve = lang === "ru" ? "Разрешить" : "Approve";
+    const deny = lang === "ru" ? "Отклонить" : "Deny";
+    const from = agentLabel ? ` (${agentLabel})` : "";
+    const title =
+      lang === "ru"
+        ? `Harbor Agents${from} хочет выполнить «${toolName}»`
+        : `Harbor Agents${from} wants to run ${toolName}`;
+    const detail = [agentLabel ? `${lang === "ru" ? "Агент" : "Agent"}: ${agentLabel}` : "", preview]
+      .filter(Boolean)
+      .join("\n");
+    const pick = await vscode.window.showWarningMessage(
+      title,
+      { modal: true, ...(detail ? { detail } : {}) },
+      approve,
+      deny
+    );
+    if (pick === approve || pick === deny) {
+      return { approved: pick === approve };
+    }
+    // Headless stub returns undefined — wait is not possible without a hook.
+    return { approved: false };
+  };
+  const queueKey = String(request.queueKey || "").trim();
+  if (queueKey) {
+    return enqueueApproval(queueKey, ask);
   }
-  const lang = resolveUiLanguage(getConfig().language);
-  const approve = lang === "ru" ? "Разрешить" : "Approve";
-  const deny = lang === "ru" ? "Отклонить" : "Deny";
-  const title =
-    lang === "ru"
-      ? `Harbor Agents хочет выполнить «${toolName}»`
-      : `Harbor Agents wants to run ${toolName}`;
-  const pick = await vscode.window.showWarningMessage(
-    title,
-    { modal: true, ...(preview ? { detail: preview } : {}) },
-    approve,
-    deny
-  );
-  if (pick === approve || pick === deny) {
-    return { approved: pick === approve };
-  }
-  // Headless stub returns undefined — wait is not possible without a hook.
-  return { approved: false };
+  return ask();
 }
 
 export function waitForToolApprovalResult(

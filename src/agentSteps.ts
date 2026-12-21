@@ -58,11 +58,22 @@ export interface AgentStepEvent {
    * Host stamps this on the last tool step / runDuration message.
    */
   ttftMs?: number;
+  /** Spawn card / child steps: the root `spawn_agent` toolCallId. */
+  parentToolCallId?: string;
+  /** Spawned child agent identity (`sub-<n>`) for nested steps / spawn card. */
+  agentId?: string;
+  agentName?: string;
+  agentRole?: string;
+  agentDepth?: number;
+  /** Child usage summary attached to the spawn card (not root context). */
+  agentUsage?: { outputTokens?: number; durationMs?: number };
 }
 
 export interface TodoStepItem {
   title: string;
   status: "pending" | "in_progress" | "done";
+  /** Owner of the step on the shared board: "main" or a child agentId. */
+  owner?: string;
 }
 
 /** Один шаг «следующего действия» — кнопка под ответом ассистента. */

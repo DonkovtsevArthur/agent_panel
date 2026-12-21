@@ -266,6 +266,12 @@ export type WebviewToHost =
       chatId?: string;
       checkpointRunCount?: number;
     }
+  | {
+      /** Cancel one active sub-agent of the chat (FR-COORD-03). */
+      type: "cancelSubagent";
+      chatId?: string;
+      agentId: string;
+    }
   // --- composer / send pipeline ---
   | { type: "requestClipboardImage" }
   | { type: "requestLivePlanStatus" }
@@ -738,6 +744,8 @@ export interface MessageAttachment {
 export interface TodoStepItem {
   title: string;
   status: "pending" | "in_progress" | "done";
+  /** Owner of the step on the shared board: "main" or a child agentId. */
+  owner?: string;
 }
 
 /** One `suggest_next_steps` item — a button under the assistant message. */
@@ -807,6 +815,15 @@ export interface UiMessageStep {
   durationMs?: number;
   /** Time-to-first-token (ms) for the turn, stamped with runDurationMs. */
   ttftMs?: number;
+  /** Root `spawn_agent` toolCallId for nested sub-agent steps. */
+  parentToolCallId?: string;
+  /** Spawned child agent identity (`sub-<n>`) for nested steps / spawn card. */
+  agentId?: string;
+  agentName?: string;
+  agentRole?: string;
+  agentDepth?: number;
+  /** Child usage summary attached to the spawn card (not root context). */
+  agentUsage?: { outputTokens?: number; durationMs?: number };
 }
 
 export interface UiMessage {

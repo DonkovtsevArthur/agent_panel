@@ -20,6 +20,11 @@ import {
 import { readModelTokenLimits } from "./modelTokenLimits";
 import { apiModelIdFromPicker } from "./apiModelId";
 import {
+  SUBAGENT_SETTING_DEFAULTS,
+  SUBAGENT_SETTING_LIMITS,
+  clampSubagentSetting,
+} from "./subagentOrchestration";
+import {
   clampReasoningEffortToLevels,
   normalizeReasoningEffort,
   type ReasoningEffortLevel,
@@ -281,6 +286,14 @@ export interface AgentPanelConfig {
    */
   subagents: {
     enabled: boolean;
+    /** Max concurrently running children per chat; extra spawns wait in FIFO. */
+    maxConcurrent: number;
+    /** Per-child timeout (ms); 0 = disabled. */
+    timeoutMs: number;
+    /** Child result cap before it enters the parent context. */
+    maxResultChars: number;
+    /** Max nesting depth; 1 = current one-level delegation. */
+    maxDepth: number;
   };
   /**
    * Run multiple tool calls from one model response concurrently
@@ -937,6 +950,30 @@ export function getConfig(): AgentPanelConfig {
     },
     subagents: {
       enabled: cfg.get<boolean>("subagents.enabled") !== false,
+      maxConcurrent: clampSubagentSetting(
+        cfg.get<number>("subagents.maxConcurrent"),
+        SUBAGENT_SETTING_LIMITS.maxConcurrent.min,
+        SUBAGENT_SETTING_LIMITS.maxConcurrent.max,
+        SUBAGENT_SETTING_DEFAULTS.maxConcurrent
+      ),
+      timeoutMs: clampSubagentSetting(
+        cfg.get<number>("subagents.timeoutMs"),
+        SUBAGENT_SETTING_LIMITS.timeoutMs.min,
+        SUBAGENT_SETTING_LIMITS.timeoutMs.max,
+        SUBAGENT_SETTING_DEFAULTS.timeoutMs
+      ),
+      maxResultChars: clampSubagentSetting(
+        cfg.get<number>("subagents.maxResultChars"),
+        SUBAGENT_SETTING_LIMITS.maxResultChars.min,
+        SUBAGENT_SETTING_LIMITS.maxResultChars.max,
+        SUBAGENT_SETTING_DEFAULTS.maxResultChars
+      ),
+      maxDepth: clampSubagentSetting(
+        cfg.get<number>("subagents.maxDepth"),
+        SUBAGENT_SETTING_LIMITS.maxDepth.min,
+        SUBAGENT_SETTING_LIMITS.maxDepth.max,
+        SUBAGENT_SETTING_DEFAULTS.maxDepth
+      ),
     },
     parallelToolCalls: {
       enabled: cfg.get<boolean>("parallelToolCalls.enabled") !== false,

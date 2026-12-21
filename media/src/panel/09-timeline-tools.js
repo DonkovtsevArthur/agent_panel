@@ -1301,6 +1301,15 @@
         status: "error",
         steps,
         resultPreview: cancelledText,
+        ...(el.getAttribute("data-agent-id")
+          ? { agentId: el.getAttribute("data-agent-id") }
+          : {}),
+        ...(el.getAttribute("data-agent-name")
+          ? { agentName: el.getAttribute("data-agent-name") }
+          : {}),
+        ...(el.getAttribute("data-agent-role")
+          ? { agentRole: el.getAttribute("data-agent-role") }
+          : {}),
       });
     }
   }
@@ -1318,23 +1327,34 @@
       return;
     }
     for (const el of cards) {
-      const items = el.querySelectorAll(".todo-plan-item");
-      const steps = [];
-      items.forEach((row) => {
-        const titleEl = row.querySelector(".todo-plan-item-title");
-        steps.push({
-          title: titleEl ? titleEl.textContent || "" : "",
-          status: "done",
-        });
-      });
-      el.dataset.status = "done";
-      el.dataset.todoOpen = "0";
+      const card = /** @type {any} */ (el);
+      const stored = Array.isArray(card.__harborTodoSteps) ? card.__harborTodoSteps : [];
+      const steps = stored.length
+        ? stored.map((item) => ({ ...item, status: "done" }))
+        : [...el.querySelectorAll(".todo-plan-item")].map((row) => {
+            const titleEl = row.querySelector(".todo-plan-item-title");
+            return {
+              title: titleEl ? titleEl.textContent || "" : "",
+              status: "done",
+            };
+          });
+      el.setAttribute("data-status", "done");
+      el.setAttribute("data-todo-card-collapsed", "1");
       renderTodoStep(el, {
         stepId: el.getAttribute("data-step-id") || "",
         kind: "todo",
         name: "update_todo",
         status: "done",
         steps,
+        ...(el.getAttribute("data-agent-id")
+          ? { agentId: el.getAttribute("data-agent-id") }
+          : {}),
+        ...(el.getAttribute("data-agent-name")
+          ? { agentName: el.getAttribute("data-agent-name") }
+          : {}),
+        ...(el.getAttribute("data-agent-role")
+          ? { agentRole: el.getAttribute("data-agent-role") }
+          : {}),
       });
     }
   }
@@ -2010,7 +2030,21 @@
       if (step.status) {
         todoEl.dataset.status = step.status;
       }
+      if (step.agentId) todoEl.dataset.agentId = String(step.agentId);
+      if (step.agentName) todoEl.dataset.agentName = String(step.agentName);
+      if (step.agentRole) todoEl.dataset.agentRole = String(step.agentRole);
+      const isSubagentPlan = Boolean(
+        (step.agentId && String(step.agentId) !== "main") ||
+          step.agentName ||
+          step.agentRole
+      );
+      if (isSubagentPlan) {
+        todoEl.dataset.subagentCard = "1";
+      } else {
+        delete todoEl.dataset.subagentCard;
+      }
       todoEl.classList.add("agent-step-todo");
+      todoEl.classList.toggle("agent-step-todo-subagent", isSubagentPlan);
       // Fresh update_todo → the plan is in sync again; the dock's stale
       // hint counts edits from here (see noteEditForTodoPlan).
       todoEl.__harborEditIds = new Set();
@@ -2106,6 +2140,25 @@
     }
     if (step.name) {
       el.dataset.toolName = step.name;
+    }
+    // Sub-agent child steps: indented under the parent spawn_agent card.
+    if (step.parentToolCallId) {
+      el.classList.add("agent-step-subagent");
+      el.dataset.parentToolCallId = String(step.parentToolCallId);
+    } else {
+      el.classList.remove("agent-step-subagent");
+    }
+    if (step.agentId) {
+      el.dataset.agentId = String(step.agentId);
+    }
+    if (step.agentName) {
+      el.dataset.agentName = String(step.agentName);
+    }
+    if (step.agentRole) {
+      el.dataset.agentRole = String(step.agentRole);
+    }
+    if (typeof step.agentDepth === "number") {
+      el.dataset.agentDepth = String(step.agentDepth);
     }
     if (step.metrics) {
       try {
@@ -2245,6 +2298,46 @@
           dur.className = "agent-step-duration";
           dur.textContent = formatRunDuration(toolMs);
           labelEl.appendChild(dur);
+        }
+        // Sub-agent identity (role · name) and usage summary (spawn card +
+        // nested child steps); values arrive through AgentStepEvent/UiMessageStep.
+        const agentName = String(step.agentName || "").trim();
+        const agentRole = String(step.agentRole || "").trim();
+        if (agentName || agentRole) {
+          const badge = document.createElement("span");
+          badge.className = "agent-step-agent-badge";
+          badge.textContent = `${t("subagentBadge", agentName, agentRole)} · `;
+          labelEl.prepend(badge);
+        }
+        const agentTokens = Number(step.agentUsage && step.agentUsage.outputTokens);
+        if (agentTokens > 0) {
+          const usage = document.createElement("span");
+          usage.className = "agent-step-usage";
+          usage.textContent = ` · ${t("subagentUsage", agentTokens)}`;
+          labelEl.appendChild(usage);
+        }
+        // Active sub-agents can be cancelled individually (FR-COORD-03).
+        if (
+          step.name === "spawn_agent" &&
+          step.status === "running" &&
+          step.agentId
+        ) {
+          const cancelBtn = document.createElement("button");
+          cancelBtn.type = "button";
+          cancelBtn.className = "agent-step-cancel-subagent";
+          cancelBtn.title = t("cancelSubagent");
+          cancelBtn.setAttribute("aria-label", t("cancelSubagent"));
+          cancelBtn.innerHTML =
+            '<span class="material-symbols-outlined" aria-hidden="true">stop_circle</span>';
+          cancelBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            host.postMessage({
+              type: "cancelSubagent",
+              chatId: panelState.activeChatId || "",
+              agentId: String(step.agentId),
+            });
+          });
+          labelEl.appendChild(cancelBtn);
         }
       }
       // Комментарий модели («Нашёл версию, правлю…») остаётся
@@ -2519,14 +2612,12 @@
     host.postMessage({ type: "openFile", path: filePath });
   }
 
-  /** update_todo plan card: «План · 1/4» header + collapsible step list. */
+  /** update_todo plan card: «План · 1/4» header + step list, one collapse button. */
   function renderTodoStep(el, step) {
     const steps = Array.isArray(step.steps) ? step.steps : [];
     // The composer plan dock (syncTodoDock) reads the steps from here — the
     // card DOM may be a collapsed chip without rows.
     el.__harborTodoSteps = steps;
-    const prevOpen = el.dataset.todoOpen === "1";
-    const open = prevOpen;
     const failed = String(step.status || "") === "error";
 
     let doneCount = 0;
@@ -2546,7 +2637,6 @@
     }
 
     const counter = steps.length ? `${doneCount}/${steps.length}` : "";
-    el.dataset.todoOpen = open ? "1" : "0";
     // Незакрытый план: CSS показывает «не завершён», когда ход уже
     // закончился (лента запечатана и не is-run-working).
     if (!failed && steps.length && doneCount < steps.length) {
@@ -2555,32 +2645,23 @@
       delete el.dataset.todoIncomplete;
     }
 
-    // Full card collapse: when data-todo-card-collapsed="1", only a compact
-    // chip is visible — click it to restore the card.
-    const cardCollapsed = el.dataset.todoCardCollapsed === "1";
-    if (cardCollapsed) {
-      el.innerHTML = "";
-      const chip = document.createElement("div");
-      chip.className = "todo-plan-chip";
-      const chipIcon = failed
-        ? "error"
-        : steps.length && doneCount === steps.length
-          ? "check"
-          : "checklist";
-      chip.innerHTML =
-        `<span class="material-symbols-outlined todo-plan-chip-icon" aria-hidden="true">${chipIcon}</span>` +
-        `<span class="todo-plan-chip-label">${t("todoPlanTitle")}</span>` +
-        (counter ? `<span class="todo-plan-chip-counter">${counter}</span>` : "");
-      chip.addEventListener("click", () => {
-        el.dataset.todoCardCollapsed = "0";
-        renderTodoStep(el, { steps, status: step.status });
-      });
-      el.appendChild(chip);
-      return;
-    }
+    const planName = String(step.agentName || "").trim();
+    const planRole = String(step.agentRole || "").trim();
+    const isChildPlan = Boolean(
+      (step.agentId && String(step.agentId) !== "main") ||
+        planName ||
+        planRole
+    );
+    const planLabel = isChildPlan
+      ? `${t("todoPlanTitle")} · ${t("subagentBadge", planName, planRole)}`
+      : t("todoPlanTitle");
 
+    const cardCollapsed = el.dataset.todoCardCollapsed === "1";
+    const collapseLabel = t(cardCollapsed ? "todoPlanExpand" : "todoPlanMinimize");
     const head = document.createElement("div");
     head.className = "todo-plan-head";
+    head.setAttribute("role", "button");
+    head.setAttribute("aria-expanded", cardCollapsed ? "false" : "true");
     const statusIcon = failed
       ? "error"
       : steps.length && doneCount === steps.length
@@ -2591,15 +2672,10 @@
       `<span class="todo-plan-title"></span>` +
       `<span class="todo-plan-counter"></span>` +
       `<span class="todo-plan-stale"></span>` +
-      // Свернуть в чип — только в раскрытой карточке, чтобы в свёрнутой
-      // не было двух соседних «свернуть».
-      (open
-        ? `<button type="button" class="todo-plan-minimize" title="${escapeHtml(t("todoPlanMinimize"))}" aria-label="${escapeHtml(t("todoPlanMinimize"))}"><span class="material-symbols-outlined" aria-hidden="true">unfold_less</span></button>`
-        : "") +
-      `<span class="material-symbols-outlined todo-plan-chevron" aria-hidden="true">${open ? "expand_less" : "expand_more"}</span>`;
+      `<button type="button" class="todo-plan-collapse-btn" title="${escapeHtml(collapseLabel)}" aria-label="${escapeHtml(collapseLabel)}"><span class="material-symbols-outlined todo-plan-chevron" aria-hidden="true">expand_less</span></button>`;
     const titleEl = head.querySelector(".todo-plan-title");
     if (titleEl) {
-      titleEl.textContent = t("todoPlanTitle");
+      titleEl.textContent = planLabel;
     }
     const counterEl = head.querySelector(".todo-plan-counter");
     if (counterEl) {
@@ -2609,23 +2685,22 @@
     if (staleEl) {
       staleEl.textContent = t("todoPlanIncomplete");
     }
-    head.addEventListener("click", (e) => {
-      // Minimize button: collapse entire card into compact chip.
-      if (e.target.closest(".todo-plan-minimize")) {
-        e.stopPropagation();
-        el.dataset.todoCardCollapsed = "1";
-        renderTodoStep(el, { steps, status: step.status });
-        return;
-      }
-      el.dataset.todoOpen = el.dataset.todoOpen === "1" ? "0" : "1";
-      renderTodoStep(el, { steps, status: step.status });
+    head.addEventListener("click", () => {
+      const collapsed = el.dataset.todoCardCollapsed === "1";
+      el.dataset.todoCardCollapsed = collapsed ? "0" : "1";
+      head.setAttribute("aria-expanded", collapsed ? "true" : "false");
+      const label = t(collapsed ? "todoPlanMinimize" : "todoPlanExpand");
+      const btn = head.querySelector(".todo-plan-collapse-btn");
+      btn?.setAttribute("title", label);
+      btn?.setAttribute("aria-label", label);
     });
 
+    const body = document.createElement("div");
+    body.className = "todo-plan-body";
+    const bodyInner = document.createElement("div");
+    bodyInner.className = "todo-plan-body-inner";
     const list = document.createElement("div");
     list.className = "todo-plan-list";
-    if (!open) {
-      list.setAttribute("hidden", "");
-    }
     steps.forEach((item) => {
       const status = failed ? "pending" : String(item.status || "pending");
       const icon = failed
@@ -2651,25 +2726,28 @@
       const rowTitle = row.querySelector(".todo-plan-item-title");
       if (rowTitle) {
         rowTitle.textContent = String(item.title || "");
+        const owner = String(item.owner || "").trim();
+        if (owner && owner !== "main" && owner !== String(step.agentId || "")) {
+          const ownerEl = document.createElement("span");
+          ownerEl.className = "todo-plan-item-owner";
+          ownerEl.textContent = ` · ${owner}`;
+          rowTitle.appendChild(ownerEl);
+        }
       }
       list.appendChild(row);
     });
 
-    el.innerHTML = "";
-    el.appendChild(head);
-    if (!open && currentTitle) {
-      const current = document.createElement("div");
-      current.className = "todo-plan-current";
-      current.textContent = currentTitle;
-      el.appendChild(current);
-    }
+    bodyInner.appendChild(list);
     if (failed && step.resultPreview) {
       const err = document.createElement("div");
       err.className = "todo-plan-error";
       err.textContent = String(step.resultPreview);
-      el.appendChild(err);
+      bodyInner.appendChild(err);
     }
-    el.appendChild(list);
+    body.appendChild(bodyInner);
+    el.innerHTML = "";
+    el.appendChild(head);
+    el.appendChild(body);
   }
 
   function renderThinkingStep(el, incoming) {
@@ -2875,7 +2953,7 @@
     const lastTurn = turns.length ? turns[turns.length - 1] : null;
     const scope = lastTurn || messagesEl;
     const cards = scope.querySelectorAll(
-      '.agent-step-todo[data-status="running"]'
+      '.agent-step-todo[data-status="running"]:not([data-subagent-card="1"])'
     );
     const card = cards.length ? cards[cards.length - 1] : null;
     if (!card || card.dataset.cancelled === "1") {

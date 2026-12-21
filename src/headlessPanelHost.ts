@@ -8,6 +8,7 @@ import { runAgentTurn, type AgentPhase } from "./agentLoop";
 import type { AgentStepEvent } from "./agentSteps";
 import type { ContextBreakdown } from "./contextBreakdown";
 import {
+  cancelChatSubagent,
   discardChatSession,
   discardChatSessions,
   onActiveChatChanged,
@@ -543,6 +544,15 @@ export class HeadlessPanelHost {
           msg.approved === true
         );
         return { ok: true };
+      case "cancelSubagent": {
+        const cancelChatId =
+          String(msg.chatId || "").trim() || this.store.activeChatId || "";
+        const agentId = String(msg.agentId || "").trim();
+        if (agentId) {
+          cancelChatSubagent(cancelChatId, agentId);
+        }
+        return { ok: true };
+      }
       case "restoreCheckpoint": {
         const chatId = String(msg.chatId || this.store.activeChatId || "");
         const runCount = Number(msg.checkpointRunCount);
@@ -3182,6 +3192,16 @@ export class HeadlessPanelHost {
                   metrics: event.metrics,
                   // suggest_next_steps buttons — the payload survives reload.
                   nextSteps: event.nextSteps,
+                  ...(event.parentToolCallId
+                    ? { parentToolCallId: event.parentToolCallId }
+                    : {}),
+                  ...(event.agentId ? { agentId: event.agentId } : {}),
+                  ...(event.agentName ? { agentName: event.agentName } : {}),
+                  ...(event.agentRole ? { agentRole: event.agentRole } : {}),
+                  ...(typeof event.agentDepth === "number"
+                    ? { agentDepth: event.agentDepth }
+                    : {}),
+                  ...(event.agentUsage ? { agentUsage: event.agentUsage } : {}),
                   ...(typeof event.durationMs === "number" &&
                   event.durationMs >= 0
                     ? { durationMs: event.durationMs }
@@ -3204,6 +3224,12 @@ export class HeadlessPanelHost {
                   status: event.status,
                   argsPreview: event.argsPreview,
                   steps: event.steps,
+                  ...(event.agentId ? { agentId: event.agentId } : {}),
+                  ...(event.agentName ? { agentName: event.agentName } : {}),
+                  ...(event.agentRole ? { agentRole: event.agentRole } : {}),
+                  ...(typeof event.agentDepth === "number"
+                    ? { agentDepth: event.agentDepth }
+                    : {}),
                 },
               };
               const todoIx = runUiMessages.findIndex(

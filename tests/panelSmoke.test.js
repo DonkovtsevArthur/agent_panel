@@ -549,3 +549,213 @@ test("the bundle is still plain browser JavaScript", () => {
   assert.ok(!/^\s*export\s/m.test(bundle), "no ES export statements");
   assert.ok(!/\brequire\(/.test(bundle), "no require() in the shipped bundle");
 });
+
+test("a host message drives the DOM: sub-agent child steps render nested with identity and usage", (t) => {
+  const { window } = bootPanel(t);
+  hostSays(window, {
+    type: "messagesReplaced",
+    uiMessages: [
+      { role: "user", text: "delegate " },
+      {
+        role: "tool",
+        text: "⚙ spawn_agent(...)",
+        step: {
+          stepId: "tool:call-root",
+          kind: "tool",
+          toolCallId: "call-root",
+          name: "spawn_agent",
+          argsPreview: JSON.stringify({ task: "inspect", role: "fixer", name: "api" }),
+          status: "done",
+          resultPreview: "child final answer",
+          durationMs: 1200,
+          agentId: "sub-1",
+          agentName: "api",
+          agentRole: "fixer",
+          agentDepth: 1,
+          agentUsage: { outputTokens: 9, durationMs: 1200 },
+        },
+      },
+      {
+        role: "tool",
+        text: "⚙ read_files(...)",
+        step: {
+          stepId: "subagent:sub-1:tool:t1",
+          kind: "tool",
+          toolCallId: "t1",
+          name: "read_files",
+          argsPreview: JSON.stringify({ files: [{ path: "src/a.ts" }] }),
+          status: "done",
+          resultPreview: "file body",
+          durationMs: 42,
+          parentToolCallId: "call-root",
+          agentId: "sub-1",
+          agentName: "api",
+          agentRole: "fixer",
+          agentDepth: 1,
+        },
+      },
+    ],
+    selectedModel: "m1",
+    canRegenerate: true,
+  });
+  const feed = window.document.getElementById("messages");
+  const spawn = feed.querySelector('.agent-step[data-step-id="tool:call-root"]');
+  assert.ok(spawn, "spawn card rendered");
+  assert.ok(spawn.textContent.includes("fixer · api"), "spawn card badge shows role/name");
+  assert.equal(spawn.dataset.agentId, "sub-1");
+  assert.match(spawn.textContent, /tok/);
+  const child = feed.querySelector(".agent-step.agent-step-subagent");
+  assert.ok(child, "child step rendered nested");
+  assert.equal(child.dataset.parentToolCallId, "call-root");
+  assert.equal(child.dataset.agentName, "api");
+  assert.ok(child.textContent.includes("fixer · api"));
+});
+
+test("a host message drives the DOM: active sub-agent card offers cancel", (t) => {
+  const { window, posted } = bootPanel(t);
+  hostSays(window, {
+    type: "messagesReplaced",
+    uiMessages: [
+      { role: "user", text: "delegate " },
+      {
+        role: "tool",
+        text: "⚙ spawn_agent(...)",
+        step: {
+          stepId: "tool:call-cancel",
+          kind: "tool",
+          toolCallId: "call-cancel",
+          name: "spawn_agent",
+          argsPreview: JSON.stringify({ task: "long work" }),
+          status: "running",
+          agentId: "sub-7",
+          agentName: "api",
+          agentRole: "fixer",
+          agentDepth: 1,
+        },
+      },
+    ],
+    selectedModel: "m1",
+    canRegenerate: false,
+  });
+  const btn = window.document.querySelector(".agent-step-cancel-subagent");
+  assert.ok(btn, "running spawn card shows a cancel button");
+  btn.click();
+  const cancel = posted.find((m) => m && m.type === "cancelSubagent");
+  assert.ok(cancel, "cancelSubagent message posted");
+  assert.equal(cancel.agentId, "sub-7");
+});
+
+test("a host message drives the DOM: root and child plans render as separate cards", async (t) => {
+  const { window, posted } = bootPanel(t);
+  hostSays(window, {
+    type: "messagesReplaced",
+    uiMessages: [
+      { role: "user", text: "plan" },
+      {
+        role: "tool",
+        text: "⚙ plan 1/2",
+        step: {
+          stepId: "todo-plan",
+          kind: "todo",
+          name: "update_todo",
+          status: "running",
+          argsPreview: "1/2",
+          steps: [
+            { title: "Root step", status: "in_progress", owner: "main" },
+          ],
+        },
+      },
+      {
+        role: "tool",
+        text: "⚙ plan 0/1",
+        step: {
+          stepId: "todo-plan:sub-1",
+          kind: "todo",
+          name: "update_todo",
+          status: "running",
+          argsPreview: "0/1",
+          agentId: "sub-1",
+          agentName: "api",
+          agentRole: "fixer",
+          agentDepth: 1,
+          steps: [
+            { title: "Child step", status: "in_progress", owner: "sub-1" },
+          ],
+        },
+      },
+    ],
+    selectedModel: "m1",
+    canRegenerate: false,
+  });
+  const cards = [...window.document.querySelectorAll(".agent-step-todo")];
+  assert.equal(cards.length, 2, "root and child plans are separate cards");
+  const rootCard = cards.find((el) => el.dataset.stepId === "todo-plan");
+  const childCard = cards.find((el) => el.dataset.stepId === "todo-plan:sub-1");
+  assert.ok(rootCard && childCard);
+  assert.equal(childCard.dataset.subagentCard, "1");
+  assert.ok(childCard.classList.contains("agent-step-todo-subagent"));
+  assert.ok(childCard.textContent.includes("fixer · api"));
+  assert.equal(rootCard.dataset.subagentCard, undefined);
+  assert.equal(
+    childCard.querySelectorAll(".todo-plan-item-owner").length,
+    0,
+    "child card rows do not repeat their own owner"
+  );
+  // A single chevron collapses the whole card to a chip and restores it,
+  // keeping the agent label and never revealing owner suffixes.
+  assert.equal(childCard.querySelector(".todo-plan-minimize"), null);
+  const collapseBtn = childCard.querySelector(".todo-plan-collapse-btn");
+  assert.ok(collapseBtn, "one collapse/expand button");
+  assert.equal(childCard.querySelectorAll(".todo-plan-collapse-btn").length, 1);
+  collapseBtn.click();
+  assert.equal(childCard.dataset.todoCardCollapsed, "1");
+  assert.match(childCard.textContent, /fixer · api/);
+  assert.equal(childCard.querySelectorAll(".todo-plan-item-owner").length, 0);
+  childCard.querySelector(".todo-plan-head").click();
+  assert.equal(childCard.dataset.todoCardCollapsed, "0");
+  assert.equal(childCard.querySelectorAll(".todo-plan-item").length, 1);
+  assert.match(childCard.textContent, /fixer · api/);
+  // The composer dock tracks the main plan card, not a child card (the dock
+  // sync is queued via rAF/mutation observer).
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(rootCard.classList.contains("is-docked"), true);
+  assert.equal(childCard.classList.contains("is-docked"), false);
+  void posted;
+});
+
+test("settings: sub-agent limit inputs hydrate and save", (t) => {
+  const { window, posted } = bootPanel(t);
+  hostSays(window, {
+    type: "settings",
+    settings: {
+      language: "en",
+      resolvedLanguage: "en",
+      fontSize: 15,
+      systemPrompt: "",
+      models: [],
+      subagentsEnabled: true,
+      subagentsMaxConcurrent: 2,
+      subagentsTimeoutMs: 500,
+      subagentsMaxResultChars: 20000,
+      subagentsMaxDepth: 2,
+    },
+  });
+  const maxConcurrent = window.document.getElementById("settingsSubagentsMaxConcurrent");
+  const timeoutMs = window.document.getElementById("settingsSubagentsTimeoutMs");
+  const maxResult = window.document.getElementById("settingsSubagentsMaxResultChars");
+  const maxDepth = window.document.getElementById("settingsSubagentsMaxDepth");
+  assert.ok(maxConcurrent && timeoutMs && maxResult && maxDepth, "limit inputs rendered");
+  assert.equal(maxConcurrent.value, "2");
+  assert.equal(timeoutMs.value, "500");
+  assert.equal(maxResult.value, "20000");
+  assert.equal(maxDepth.value, "2");
+
+  maxConcurrent.value = "3";
+  maxConcurrent.dispatchEvent(new window.Event("change", { bubbles: true }));
+  const save = [...posted].reverse().find((m) => m && m.type === "saveSettings");
+  assert.ok(save, "saveSettings posted");
+  assert.equal(save.settings.subagentsMaxConcurrent, 3);
+  assert.equal(save.settings.subagentsTimeoutMs, 500);
+  assert.equal(save.settings.subagentsMaxResultChars, 20000);
+  assert.equal(save.settings.subagentsMaxDepth, 2);
+});

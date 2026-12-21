@@ -1109,6 +1109,98 @@
     return true;
   }
 
+  /**
+   * Send animation: fly a ghost of the new user bubble from the composer
+   * input to its final place in the chat. The real bubble stays hidden until
+   * the ghost lands, so the text visually moves from the composer into the
+   * conversation instead of teleporting.
+   */
+  function animateSentMessageFromComposer(userEl, originRect) {
+    const wrap = userEl && userEl.closest ? userEl.closest(".msg-wrap-user") : null;
+    if (!wrap || !originRect || typeof wrap.animate !== "function") {
+      return;
+    }
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      return;
+    }
+    if (!originRect.width || !originRect.height) {
+      return;
+    }
+    wrap.style.visibility = "hidden";
+    let ghost = null;
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) {
+        return;
+      }
+      cleaned = true;
+      ghost?.remove();
+      if (wrap.isConnected) {
+        wrap.style.visibility = "";
+      }
+    };
+    // Let the composer resize, busy status and scrollToBottom settle before
+    // measuring the landing rect — otherwise the bubble lands at a stale
+    // position and visibly jumps at the end of the animation.
+    const start = () => {
+      if (!wrap.isConnected) {
+        cleanup();
+        return;
+      }
+      const target = wrap.getBoundingClientRect();
+      if (!target.width || !target.height) {
+        cleanup();
+        return;
+      }
+      try {
+        ghost = wrap.cloneNode(true);
+      } catch {
+        cleanup();
+        return;
+      }
+      ghost.classList.add("msg-fly-ghost");
+      ghost.setAttribute("aria-hidden", "true");
+      ghost.removeAttribute("data-index");
+      Object.assign(ghost.style, {
+        position: "fixed",
+        left: `${target.left}px`,
+        top: `${target.top}px`,
+        width: `${target.width}px`,
+        margin: "0",
+        pointerEvents: "none",
+        zIndex: "1000",
+        transformOrigin: "center center",
+        // The source wrap is hidden before we clone it — keep the ghost visible.
+        visibility: "visible",
+      });
+      document.body.appendChild(ghost);
+      const originCx = originRect.left + originRect.width / 2;
+      const originCy = originRect.top + originRect.height / 2;
+      const targetCx = target.left + target.width / 2;
+      const targetCy = target.top + target.height / 2;
+      const scale = Math.max(0.65, Math.min(1, originRect.width / target.width));
+      try {
+        const animation = ghost.animate(
+          [
+            {
+              transform: `translate(${originCx - targetCx}px, ${originCy - targetCy}px) scale(${scale})`,
+              opacity: 0.15,
+            },
+            { transform: "translate(0px, 0px) scale(1)", opacity: 1 },
+          ],
+          { duration: 320, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" }
+        );
+        animation.addEventListener("finish", cleanup, { once: true });
+        animation.addEventListener("cancel", cleanup, { once: true });
+      } catch {
+        cleanup();
+      }
+      setTimeout(cleanup, 700);
+    };
+    requestAnimationFrame(() => requestAnimationFrame(start));
+    setTimeout(cleanup, 1200);
+  }
+
   /** True when the text may be sent now; otherwise shows the warning notice. */
   function composerInputPassesSafetyCheck(text) {
     if (composerRiskAckText !== null && composerRiskAckText === text) {
@@ -1194,7 +1286,14 @@
       attachments,
       mode: modeForSend,
     });
-    appendMessage("user", text, panelState.uiMessagesCache.length - 1, -1, attachments);
+    const flyOrigin = promptEl?.getBoundingClientRect?.();
+    const sentUserEl = appendMessage(
+      "user",
+      text,
+      panelState.uiMessagesCache.length - 1,
+      -1,
+      attachments
+    );
     promptEl.value = "";
     autoResizePrompt();
     clearDraftPrompt();
@@ -1214,6 +1313,9 @@
       tddMode: selectedTddMode,
       attachments: attachments.map(attachmentPayload),
     });
+    if (sentUserEl && flyOrigin) {
+      animateSentMessageFromComposer(sentUserEl, flyOrigin);
+    }
     return true;
   }
 

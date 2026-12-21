@@ -231,12 +231,24 @@ export function appendModelIdentityRuntimeNudge(
  * (`enableSpawnAgent`). When off, spawn_agent is not registered and this
  * text is omitted.
  */
-export function harborSubagentsRulesForLanguage(lang: UiLanguage): string {
+export function harborSubagentsRulesForLanguage(
+  lang: UiLanguage,
+  options?: { maxDepth?: number; spawnDepth?: number }
+): string {
+  const maxDepth = Math.max(
+    1,
+    Math.floor(Number(options?.maxDepth ?? 1) || 1)
+  );
+  const spawnDepth = Math.max(
+    0,
+    Math.floor(Number(options?.spawnDepth ?? 0) || 0)
+  );
   if (lang === "ru") {
     return [
       "# spawn_agent — ДОСТУПЕН",
       "В этом ходе есть tool spawn_agent (параллельные субагенты) — никогда не пиши, что субагенты/параллельные агенты недоступны: это ложь.",
       "Паттерн: 1) быстро собери каркас (list/read top-level), чтобы знать пути; 2) при 2+ независимых частях — spawn_agent (systemPrompt + task) с конкретными файлами/папками и что описать, не общую «исследуй всё»; 3) несколько spawn_agent — в одном ответе, итоги сведи сам.",
+      `Глубина: текущий уровень ${spawnDepth}, максимум ${maxDepth} (agentPanel.subagents.maxDepth). У spawn_agent есть роли (role: explorer, code-reviewer, test-runner, fixer, ui-designer) и имя агента (name).`,
       "Не подменяй делегирование своими read_files/search_codebase и не используй team_* вместо spawn_agent.",
     ].join("\n");
   }
@@ -244,6 +256,7 @@ export function harborSubagentsRulesForLanguage(lang: UiLanguage): string {
     "# spawn_agent — AVAILABLE",
     "This turn includes the spawn_agent tool (parallel sub-agents) — never claim subagents/parallel agents are unavailable: that is false.",
     "Pattern: 1) quickly gather a skeleton (list/read top-level) for concrete paths; 2) for 2+ independent parts call spawn_agent (systemPrompt + task) with concrete files/folders and what to report — not a vague “explore everything”; 3) several spawn_agent calls may go in one response; synthesize the results yourself.",
+    `Depth: current level ${spawnDepth}, maximum ${maxDepth} (agentPanel.subagents.maxDepth). spawn_agent accepts roles (role: explorer, code-reviewer, test-runner, fixer, ui-designer) and an agent name (name).`,
     "Do not substitute delegation with only your own read_files/search_codebase, and do not use team_* instead of spawn_agent.",
   ].join("\n");
 }
@@ -475,7 +488,7 @@ export function harborTodoRulesForLanguage(
         "Здесь update_todo — только чек-лист исследования (какие части кода изучить), 2+ пунктов; короткий вопрос — без update_todo.",
         "Шаги реализации в update_todo НЕ клади: карточка задач не передаётся по «Собрать».",
         "Итоговый план целиком (Цель, Шаги, Затронутые файлы, Проверка…) — внутри <proposed_plan>, даже если пункты пересекаются с update_todo; «не дублируй план текстом» к нему не относится.",
-        "Перед финалом — все пункты update_todo 'done'. Из spawn_agent не вызывать.",
+        "Перед финалом — все пункты update_todo 'done'. Субагент обновляет только шаги со своим owner и не трогает чужие шаги.",
       ].join("\n");
     }
     return [
@@ -483,7 +496,7 @@ export function harborTodoRulesForLanguage(
       "Here update_todo is only the exploration checklist (which parts of the code to investigate), 2+ items; a short question gets none.",
       "Do NOT put implementation steps into update_todo: the todo card is not handed over by Build.",
       "The final plan goes in full inside <proposed_plan> (Goal, Steps, Affected files, Verification…) even if items overlap update_todo; the \"do not repeat the plan as text\" rule does not apply to it.",
-      "Before the finale, mark every update_todo item 'done'. Never call it from spawned sub-agents.",
+      "Before the finale, mark every update_todo item 'done'. A sub-agent updates only steps with its own owner and never touches other agents' steps.",
     ].join("\n");
   }
   if (lang === "ru") {
@@ -493,7 +506,7 @@ export function harborTodoRulesForLanguage(
       "Первый вызов — полный список (все 'pending', первый 'in_progress'); далее — полный обновлённый список после каждого шага (вызов заменяет карточку). Отправляй его ВМЕСТЕ с первым реальным действием (чтение/список/команда) в одном ответе, а не отдельным раундом: каждый лишний round-trip стоит секунд.",
       "Если план уже в карточке update_todo — НЕ дублируй его текстом в сообщении (без «План работ:» / «План реализации:» и списков шагов): в тексте только статус, уточнения и результат.",
       "Переходя к следующему шагу, начинай короткую реплику с «Шаг N — …», где N — номер пункта карточки update_todo (номера только из неё, не из <proposed_plan>); если в этом ходе ты ещё не вызывал update_todo — карточки нет, и «Шаг N» не пиши.",
-      "Финал — все шаги 'done'. Из spawn_agent не вызывать.",
+      "Финал — все шаги 'done'. Субагент обновляет только шаги со своим owner и не трогает чужие шаги.",
     ].join("\n");
   }
   return [
@@ -502,7 +515,7 @@ export function harborTodoRulesForLanguage(
     "First call is the full step list (all 'pending', first 'in_progress'); then the full updated list after each step (each call replaces the card) — send it together with your first real action (read/list/command) in the same response, never as its own round: every extra round-trip costs seconds.",
     "If the plan is already in the update_todo card — do NOT repeat it as text in the message (no \"Plan of work:\" / \"Implementation plan:\" or step lists): message text is status, clarifications, and results only.",
     "When moving to the next step, start a short note with \"Step N — …\", where N is the item number in the update_todo card (use the card's numbering only, not <proposed_plan>'s); if you have not called update_todo this turn, there is no card — do not write \"Step N\".",
-    "Finale — every step 'done'. Never call it from spawned sub-agents.",
+    "Finale — every step 'done'. A sub-agent updates only steps with its own owner and never touches other agents' steps.",
   ].join("\n");
 }
 

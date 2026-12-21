@@ -25,6 +25,10 @@ export interface AgentTurnOptions {
   priorUiMessages?: UiMessage[];
   /** Sub-agent delegation role (`spawn_agent` `role`) — narrows the tool policy. */
   subagentRole?: string;
+  /** Spawned child identity/name/depth — used for approvals attribution. */
+  subagentId?: string;
+  subagentName?: string;
+  subagentDepth?: number;
 }
 
 export type AgentTurnRunner = (options: AgentTurnOptions) => Promise<ChatMessage[]>;

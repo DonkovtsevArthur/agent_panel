@@ -36,13 +36,16 @@ function tool(policy = { readonlyMode: false, spawnDepth: 0 }) {
   );
 }
 
-test("spawn_agent exposes one `task` parameter and the mode policy", () => {
+test("spawn_agent exposes task/role/name parameters and the mode policy", () => {
   const agent = tool({ readonlyMode: false, spawnDepth: 0 });
   assert.equal(agent.name, "spawn_agent");
   assert.deepEqual(agent.parameters.required, ["task"]);
+  assert.ok(agent.parameters.properties.name, "name parameter is declared");
+  assert.ok(agent.parameters.properties.role, "role parameter is declared");
   assert.match(agent.description, /inherits this mode's tool policy/);
   assert.match(agent.description, /file edits and shell/);
-  assert.match(agent.description, /One level deep/);
+  assert.match(agent.description, /agentPanel\.subagents\.maxDepth/);
+  assert.match(agent.description, /one level deep/);
 });
 
 test("read-only mode tells the model the sub-agent cannot write", () => {
