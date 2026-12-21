@@ -4,6 +4,7 @@
   import { modeDisplayName } from "./08-scroll-and-turns.js";
   import { setAgentsRailOpen, workspaceNarrow } from "./10-navigation-search.js";
   import { escapeHtml } from "./lib/markdown-prep.js";
+  import { animateStaggerIn } from "./lib/motion.js";
   import { renderPreviewMarkdown } from "./16-render-utils.js";
   import { activeAgentId, agentsArchivedCount, agentsData, archiveAgentsData } from "./20-message-router.js";
   export let renamingAgentId = null;
@@ -12,6 +13,7 @@
     if (!archiveListEl) {
       return;
     }
+    const hadBlocks = Boolean(archiveListEl.querySelector(".agent-block"));
     const agents = archiveAgentsData || [];
     if (deleteAllArchiveBtn) {
       deleteAllArchiveBtn.hidden = agents.length === 0;
@@ -62,6 +64,9 @@
       );
       block.querySelector(".agent-time").textContent = a.time || "";
     });
+    if (!hadBlocks && archiveScreen && !archiveScreen.hidden) {
+      animateStaggerIn(archiveListEl.querySelectorAll(".agent-block"), 24);
+    }
   }
 
   export function shortModelChip(raw) {
@@ -390,7 +395,11 @@
         frag.appendChild(block);
       }
     }
+    const hadBlocks = Boolean(agentsListEl.querySelector(".agent-block"));
     agentsListEl.replaceChildren(frag);
+    if (!hadBlocks && !query && agentsScreen && !agentsScreen.hidden) {
+      animateStaggerIn(agentsListEl.querySelectorAll(".agent-block"), 24);
+    }
     if (agentMenuEl && !agentMenuEl.hidden) {
       closeAgentMenu();
     }

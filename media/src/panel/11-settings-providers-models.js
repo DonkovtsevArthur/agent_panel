@@ -4,6 +4,7 @@
   import { CLOUD_DOWNLOAD_ICON, DELETE_ICON, DELETE_SWEEP_ICON, guessModelSupportsVision, HEART_ICON, INFO_ICON, resolveModelSupportsVision, SETTINGS_ICON } from "./04-i18n-apply.js";
   import { renderMcpServersList } from "./12-settings-mcp-skills.js";
   import { schedulePersistSettings, settingsProviders } from "./13-settings-persist-modes.js";
+  import { animateOut, flashElement, pulseElement } from "./lib/motion.js";
   export let modelEditIndex = null;
   export let modelEditMode = "manual";
   let providerEditIndex = null;
@@ -20,6 +21,7 @@
   let settingsCommitMessageModelIds = [];
   let settingsVisionModelIds = [];
   let settingsSaveStatusTimer = null;
+  let settingsSaveStatusToken = 0;
   let settingsModelTipEl = null;
   let settingsModelTipRows = null;
   let settingsModelTipIndex = null;
@@ -610,12 +612,22 @@
     const label = providerConnShortLabel(state, message);
     const dot = row.querySelector(".provider-status-dot");
     const text = row.querySelector(".provider-status-text");
+    const prevState = dot?.dataset.state || "";
+    const prevText = text?.textContent || "";
     if (dot) {
       dot.dataset.state = state;
     }
     if (text) {
       text.dataset.state = state;
       text.textContent = label;
+    }
+    if (prevState && prevState !== state) {
+      if (dot) {
+        pulseElement(dot);
+      }
+      if (text && prevText !== label) {
+        flashElement(text);
+      }
     }
     row.title = label;
   }
@@ -2721,12 +2733,19 @@
       ? t("saved")
       : String(result && result.error ? result.error : t("saveFailed"));
     settingsSaveStatus.dataset.state = ok ? "saved" : "error";
+    const token = ++settingsSaveStatusToken;
     settingsSaveStatus.hidden = false;
     if (settingsSaveStatusTimer) {
       clearTimeout(settingsSaveStatusTimer);
     }
     settingsSaveStatusTimer = setTimeout(() => {
-      settingsSaveStatus.hidden = true;
+      settingsSaveStatusTimer = null;
+      animateOut(settingsSaveStatus, () => {
+        if (token !== settingsSaveStatusToken) {
+          return;
+        }
+        settingsSaveStatus.hidden = true;
+      });
     }, ok ? 1200 : 4000);
   }
 
@@ -2749,12 +2768,17 @@
     } else if (state === "error") {
       text = t("providerConnError", status?.message || "");
     }
+    const prevState = providerConnStatusEl.dataset.state || "";
+    const wasHidden = providerConnStatusEl.hidden;
     providerConnStatusEl.hidden = false;
     providerConnStatusEl.dataset.state = state;
     providerConnStatusEl.textContent = text;
     providerConnStatusEl.title = name
       ? `${name}${status?.message ? ` — ${status.message}` : ""}`
       : text;
+    if (!wasHidden && prevState && prevState !== state) {
+      flashElement(providerConnStatusEl);
+    }
   }
 
   export function renderFigmaStatus(status) {

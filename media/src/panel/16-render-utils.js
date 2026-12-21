@@ -6,6 +6,7 @@
   import { currentChatTurnEl } from "./08-scroll-and-turns.js";
   import { stripPlanImplementWrapper } from "./15-plan-build-scm.js";
   import { escapeHtml, extractCitationFences, FILE_EXT, isFilePath, parseCodeFenceMeta, restoreCitationFences, splitFilePathPunctuation, splitTrailingPunctuation } from "./lib/markdown-prep.js";
+  import { animateCollapse, animateExpand } from "./lib/motion.js";
   import { showCopyToast } from "./17-message-render.js";
   import { PLAN_PATH_LINE_RE, PLAN_SECTION_DEFS, summarizePlanMarkdown } from "./lib/plan-summary.js";
 
@@ -633,6 +634,8 @@
     }
     card.classList.toggle("is-collapsed", collapsed);
     body.hidden = collapsed;
+    // Expanding is animated by the motion observer when `hidden` is removed;
+    // collapsing hides synchronously via the attribute.
     card.querySelectorAll("[data-plan-action='toggle']").forEach((toggle) => {
       toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
       /** @type {HTMLElement} */ (toggle).title = collapsed
@@ -1070,8 +1073,34 @@
     if (!wrap) {
       return;
     }
-    const collapsed = wrap.classList.toggle("is-collapsed");
-    toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    const box = wrap.querySelector(".md-pre-box");
+    const pre = wrap.querySelector(".md-pre");
+    const willCollapse = !wrap.classList.contains("is-collapsed");
+    wrap.classList.toggle("is-collapsed", willCollapse);
+    toggle.setAttribute("aria-expanded", willCollapse ? "false" : "true");
+    if (!box) {
+      return;
+    }
+    if (willCollapse) {
+      // CSS hides both the box and the inner pre under .is-collapsed — keep
+      // them visible for the duration of the height tween, then clear inline.
+      box.style.display = "block";
+      if (pre) {
+        pre.style.display = "block";
+      }
+      animateCollapse(box, () => {
+        box.style.display = "";
+        if (pre) {
+          pre.style.display = "";
+        }
+      });
+    } else {
+      box.style.display = "";
+      if (pre) {
+        pre.style.display = "";
+      }
+      animateExpand(box);
+    }
   }
 
   let markdownReady = false;

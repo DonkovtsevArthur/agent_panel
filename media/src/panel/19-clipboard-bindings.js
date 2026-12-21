@@ -16,6 +16,7 @@
   import { restoringChatScroll, showCopyToast } from "./17-message-render.js";
   import { clearComposerDropState, renderModeMenu, selectedReasoningEffort, sendPrompt, setAgentMode, setBusy } from "./18-pickers-and-send.js";
   import { activeAgentId } from "./20-message-router.js";
+  import { animateCollapse, animateExpand, flashElement, pulseElement } from "./lib/motion.js";
   let harborAgentNavAt = 0;
 
   // VS Code (webview pre/index.html) слушает dragenter на window: если файловый
@@ -2002,11 +2003,24 @@
       if (!group) {
         return;
       }
-      const collapsed = group.classList.toggle("is-collapsed");
+      const body = group.querySelector(".reasoning-group-body");
+      const willCollapse = !group.classList.contains("is-collapsed");
+      group.classList.toggle("is-collapsed", willCollapse);
       reasoningToggle.setAttribute(
         "aria-expanded",
-        collapsed ? "false" : "true"
+        willCollapse ? "false" : "true"
       );
+      if (body) {
+        if (willCollapse) {
+          body.style.display = "block";
+          animateCollapse(body, () => {
+            body.style.display = "";
+          });
+        } else {
+          body.style.display = "";
+          animateExpand(body);
+        }
+      }
       updateReasoningGroupSummary(group);
       return;
     }
@@ -2024,12 +2038,25 @@
       if (!step) {
         return;
       }
-      const collapsed = step.classList.toggle("is-thinking-collapsed");
+      const textEl = step.querySelector(".agent-step-thinking-text");
+      const collapsed = !step.classList.contains("is-thinking-collapsed");
+      step.classList.toggle("is-thinking-collapsed", collapsed);
       step.dataset.thinkingOpen = collapsed ? "0" : "1";
       thinkingToggle.setAttribute(
         "aria-expanded",
         collapsed ? "false" : "true"
       );
+      if (textEl) {
+        if (collapsed) {
+          textEl.style.display = "block";
+          animateCollapse(textEl, () => {
+            textEl.style.display = "";
+          });
+        } else {
+          textEl.style.display = "";
+          animateExpand(textEl);
+        }
+      }
       const label = thinkingToggle.querySelector(
         ".agent-step-thinking-toggle-label"
       );
@@ -2059,7 +2086,20 @@
       event.stopPropagation();
       const sec = planFoldBtn.closest(".proposed-plan-sec");
       if (sec) {
-        sec.classList.toggle("is-folded");
+        const body = sec.querySelector(".proposed-plan-sec-body");
+        const willFold = !sec.classList.contains("is-folded");
+        sec.classList.toggle("is-folded", willFold);
+        if (body) {
+          if (willFold) {
+            body.style.display = "flex";
+            animateCollapse(body, () => {
+              body.style.display = "";
+            });
+          } else {
+            body.style.display = "";
+            animateExpand(body);
+          }
+        }
       }
       return;
     }
@@ -2074,6 +2114,8 @@
       if (!card || planCardActionBtn.disabled) {
         return;
       }
+      pulseElement(planCardActionBtn);
+      flashElement(card);
       if (action === "copy") {
         copyPlanFromCard(card);
       } else if (action === "continue") {

@@ -7,6 +7,7 @@
   import { appendMessage, restoringChatScroll } from "./17-message-render.js";
   import { runStartedAt, sendNextStepPrompt, setIdleAndDrain } from "./18-pickers-and-send.js";
   import { narrationTodoStepNumber, stripNarrationStepPrefix } from "./lib/narration-steps.js";
+  import { pulseElement } from "./lib/motion.js";
   /**
    * Map legacy tool names to current tool names so labels stay correct even
    * if a stale bundle is loaded. Keys are old Harbor names; values are the
@@ -3049,6 +3050,7 @@
       todoDockEl.innerHTML = "";
       todoDockEl.__harborDockSig = "";
       todoDockEl.__harborDockCurrent = "";
+      todoDockEl.__harborDoneCount = undefined;
     }
   }
 
@@ -3181,8 +3183,11 @@
     const prevList = dock.querySelector(".todo-dock-list");
     const prevScroll = prevList ? prevList.scrollTop : 0;
     const prevCurrent = dock.__harborDockCurrent || "";
+    const wasHidden = dock.hidden;
+    const prevDoneCount = dock.__harborDoneCount;
     dock.__harborDockSig = signature;
     dock.__harborDockCurrent = currentTitle;
+    dock.__harborDoneCount = doneCount;
     dock.innerHTML = "";
     // Panel above the pill: the pill stays next to the composer and the
     // opened plan grows upward.
@@ -3190,6 +3195,9 @@
     dock.appendChild(row);
     dock.classList.toggle("is-open", todoDockOpen);
     dock.hidden = false;
+    if (!wasHidden && prevDoneCount !== doneCount) {
+      pulseElement(head);
+    }
     list.scrollTop = prevScroll;
     // Current step moved → bring it into the list's view (list only, the
     // chat scroll is untouched).

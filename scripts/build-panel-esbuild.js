@@ -44,7 +44,33 @@ const out = outIndex === -1 ? OUT_FILE : path.resolve(argv[outIndex + 1]);
 const entrySource =
   MODULES.map((name) => `import ${JSON.stringify(path.join(SRC_DIR, name))};`).join("\n") + "\n";
 
-esbuild.buildSync({
+// anime.js is bundled into its own IIFE ahead of the panel IIFE (no CDN — the
+// webview CSP allows only nonce'd local scripts) and exposed through the one
+// global bridge that media/src/panel/lib/motion.js reads. Keeping it in a
+// separate scope matters: inside the same bundle anime's top-level helpers
+// (`wrap`, `tick`, ...) would make esbuild rename panel locals and break the
+// bundle-grepping tests. The concatenating reference build has no anime.js;
+// motion.js degrades to a no-op there.
+const animeResult = esbuild.buildSync({
+  stdin: {
+    contents:
+      'import * as harborAnime from "animejs";\n' +
+      "globalThis.__harborPanelAnime = harborAnime;\n",
+    resolveDir: path.join(__dirname, ".."),
+    loader: "js",
+  },
+  bundle: true,
+  minify: true,
+  format: "iife",
+  platform: "browser",
+  target: "es2022",
+  write: false,
+  legalComments: "inline",
+  logLevel: "warning",
+});
+const animeBundle = animeResult.outputFiles[0].text;
+
+const panelResult = esbuild.buildSync({
   stdin: {
     contents: entrySource,
     resolveDir: SRC_DIR,
@@ -57,8 +83,13 @@ esbuild.buildSync({
   format: "iife",
   platform: "browser",
   target: "es2022",
-  outfile: out,
+  write: false,
   logLevel: "warning",
 });
+const panelBundle = panelResult.outputFiles[0].text;
 
-console.log(`Wrote ${out} (esbuild, ${MODULES.length} modules from ${SRC_DIR})`);
+const fs = require("fs");
+fs.mkdirSync(path.dirname(out), { recursive: true });
+fs.writeFileSync(out, `${animeBundle}\n${panelBundle}`, "utf8");
+
+console.log(`Wrote ${out} (esbuild, ${MODULES.length} modules from ${SRC_DIR} + anime.js)`);

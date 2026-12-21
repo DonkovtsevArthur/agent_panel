@@ -8,6 +8,7 @@
   import { applyModeAccentToElement, DEFAULT_CHAT_MODES } from "./13-settings-persist-modes.js";
   import { shortModelChip } from "./14-agents-archive.js";
   import { escapeHtml } from "./lib/markdown-prep.js";
+  import { animateCardIn, animateNumber, animateOut, flashElement } from "./lib/motion.js";
   import { renderMessages, restoringChatScroll, showCopyToast } from "./17-message-render.js";
   import { clampReasonLevel, closeMenu, closeModeMenu, closeReasonMenu, defaultReasonForModel, models, modelSupportsReasoning, normalizeAgentModeUi, normalizeReasonLevel, reasonLevelLabel, reasonLevelsForModel, selectedModelId, selectedReasoningEffort, setAgentMode, setBusy, setSelectedModel } from "./18-pickers-and-send.js";
   let agentStatusEl = null;
@@ -15,6 +16,8 @@
   let chatBranches = [];
   export let contextUsed = 0;
   export let contextMax = 128000;
+  let lastRingFilled = 0;
+  let lastRingPctLabel = -1;
   export let totalInputTokens = 0;
   export let totalOutputTokens = 0;
   export let totalCacheReadTokens = 0;
@@ -275,6 +278,9 @@
       return;
     }
 
+    const prevEl = agentStatusEl;
+    const wasHidden = !prevEl || prevEl.hidden;
+    const prevPhase = prevEl?.dataset.phase || "";
     applyAgentStatusState(text, hidden, phase, modelLabel);
 
     if (agentStatusState.hidden) {
@@ -299,6 +305,9 @@
       el.removeAttribute("data-phase");
     }
     messagesEl.appendChild(el);
+    if (!wasHidden && prevPhase && prevPhase !== (agentStatusState.phase || "")) {
+      flashElement(el);
+    }
     scrollToBottom();
   }
 
@@ -386,6 +395,12 @@
     // value cannot go stale in between.
     const uiMessagesCache = panelState.uiMessagesCache;
     renderMessages(uiMessagesCache, "restore", preservedScrollTop);
+    const editComposer = messagesEl.querySelector(
+      ".msg.user.is-editing .msg-edit-composer"
+    );
+    if (editComposer) {
+      animateCardIn(editComposer);
+    }
   }
 
   export function cancelEditingUserMessage() {
@@ -403,7 +418,13 @@
     panelState.editingAttachments = [];
     // Same local alias as in startEditingUserMessage — see the note there.
     const uiMessagesCache = panelState.uiMessagesCache;
-    renderMessages(uiMessagesCache, "restore", preservedScrollTop);
+    const composer = messagesEl.querySelector(".msg.user.is-editing .msg-edit-composer");
+    const rerender = () => renderMessages(uiMessagesCache, "restore", preservedScrollTop);
+    if (composer) {
+      animateOut(composer, rerender);
+    } else {
+      rerender();
+    }
   }
 
   export function submitEditedUserMessage() {
@@ -485,10 +506,14 @@
     if (Number.isInteger(panelState.editingUserIndex) || !messagesEl) {
       return;
     }
-    if (!messagesEl.querySelector(".msg-edit-composer")) {
+    const composer = messagesEl.querySelector(".msg-edit-composer");
+    if (!composer) {
       return;
     }
-    renderMessages(panelState.uiMessagesCache, "restore", messagesEl.scrollTop);
+    const scrollTop = messagesEl.scrollTop;
+    animateOut(composer, () => {
+      renderMessages(panelState.uiMessagesCache, "restore", scrollTop);
+    });
   }
 
   export function eventTargetElement(event) {
@@ -1535,9 +1560,20 @@
     const pct = contextPct(contextUsed, contextMax);
     const filled = Math.max(pct > 0 ? 1.5 : 0, Math.round(pct * 1000) / 10);
     const pctLabel = Math.round(pct * 100);
-    contextRingValueEl.setAttribute(
-      "stroke-dasharray",
-      `${filled} ${100 - filled}`
+    const ringFrom = lastRingFilled;
+    lastRingFilled = filled;
+    animateNumber(
+      contextRingValueEl,
+      ringFrom,
+      filled,
+      280,
+      (value) => {
+        const shown = Math.max(0, Math.min(100, Number(value) || 0));
+        contextRingValueEl.setAttribute(
+          "stroke-dasharray",
+          `${shown} ${100 - shown}`
+        );
+      }
     );
     contextRingEl.classList.toggle("is-warn", pct >= 0.7 && pct < 0.9);
     contextRingEl.classList.toggle("is-danger", pct >= 0.9);
@@ -1552,7 +1588,21 @@
     }
     const showPct = pct >= 0.5;
     /** @type {HTMLElement} */ (pctEl).hidden = !showPct;
-    pctEl.textContent = showPct ? `${pctLabel}%` : "";
+    if (!showPct) {
+      pctEl.textContent = "";
+      lastRingPctLabel = -1;
+    } else if (lastRingPctLabel >= 0 && lastRingPctLabel !== pctLabel) {
+      const fromPct = lastRingPctLabel;
+      lastRingPctLabel = pctLabel;
+      animateNumber(pctEl, fromPct, pctLabel, 240, (value) => {
+        if (!pctEl.hasAttribute("hidden")) {
+          pctEl.textContent = `${Math.round(Number(value) || 0)}%`;
+        }
+      });
+    } else {
+      lastRingPctLabel = pctLabel;
+      pctEl.textContent = `${pctLabel}%`;
+    }
     contextRingEl.classList.toggle("has-pct", showPct);
     const usedLabel = formatTokenCount(contextUsed);
     const maxLabel = formatTokenCount(contextMax);

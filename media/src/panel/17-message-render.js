@@ -10,6 +10,7 @@
   import { shortModelChip } from "./14-agents-archive.js";
   import { appendReview, looksLikePlanImplementDisplay, parseReviewData, stripPlanImplementWrapper, syncComposerPlanFromCache, syncComposerScmFromCache } from "./15-plan-build-scm.js";
   import { escapeHtml } from "./lib/markdown-prep.js";
+  import { animateOut, beginMotionBatch, endMotionBatch, prefersReducedMotion } from "./lib/motion.js";
   import { extractUserFileChips, linkifyPlainText, maybeStripTodoPlanText, renderInlineMarkdown } from "./16-render-utils.js";
   import { clampReasonLevel, defaultReasonForModel, modelSupportsReasoning, normalizeAgentModeUi, reasonLevelLabel, selectedModelId } from "./18-pickers-and-send.js";
   import { activeAgentId, agentsData } from "./20-message-router.js";
@@ -18,6 +19,238 @@
 
   let copyToastEl = null;
   let copyToastTimer = null;
+  let copyToastToken = 0;
+
+  /* Streaming typewriter: markdown is re-rendered from a growing prefix of the
+     accumulated raw text, so text appears character-by-character (~30fps for
+     short/medium answers, slower for huge ones) instead of 100ms jumps. */
+  const STREAM_TYPE_STATES = new WeakMap();
+  const STREAM_FIRST_VISIBLE_CHARS = 10;
+  const STREAM_BASE_CHARS_PER_SEC = 52;
+  const STREAM_FAST_CHARS_PER_SEC = 220;
+  const STREAM_HUGE_CHARS_PER_SEC = 420;
+
+  function streamRenderInterval(rawLength) {
+    if (rawLength > 12000) {
+      return 100;
+    }
+    if (rawLength > 4000) {
+      return 66;
+    }
+    if (rawLength > 2000) {
+      return 40;
+    }
+    return 24;
+  }
+
+  /** Softly highlight the newest ~2 words so the typing edge is visible. */
+  function decorateStreamTail(body) {
+    if (!body) {
+      return;
+    }
+    const walker = document.createTreeWalker(body, 4);
+    const textNodes = [];
+    let node = walker.nextNode();
+    while (node) {
+      textNodes.push(node);
+      node = walker.nextNode();
+    }
+    for (let i = textNodes.length - 1; i >= 0; i -= 1) {
+      const textNode = textNodes[i];
+      const value = textNode.nodeValue || "";
+      if (!value.trim()) {
+        continue;
+      }
+      const parent = textNode.parentElement;
+      if (
+        !parent ||
+        parent.closest(".md-pre-wrap, pre, code, .md-pre-meta, .md-pre-tools")
+      ) {
+        continue;
+      }
+      let idx = value.length;
+      let words = 0;
+      while (idx > 0 && words < 2) {
+        while (idx > 0 && /\s/.test(value[idx - 1])) {
+          idx -= 1;
+        }
+        while (idx > 0 && !/\s/.test(value[idx - 1])) {
+          idx -= 1;
+        }
+        words += 1;
+      }
+      const start = Math.max(idx, value.length - 32);
+      const tailText = value.slice(start);
+      if (!tailText) {
+        return;
+      }
+      const prefix = value.slice(0, start);
+      if (prefix) {
+        parent.insertBefore(document.createTextNode(prefix), textNode);
+      }
+      const span = document.createElement("span");
+      span.className = "harbor-stream-tail";
+      span.textContent = tailText;
+      parent.replaceChild(span, textNode);
+      return;
+    }
+  }
+
+  function stopAssistantStreaming(el) {
+    if (!el) {
+      return;
+    }
+    const state = STREAM_TYPE_STATES.get(el);
+    if (state) {
+      STREAM_TYPE_STATES.delete(el);
+      if (state.raf && typeof cancelAnimationFrame === "function") {
+        try {
+          cancelAnimationFrame(state.raf);
+        } catch {
+          /* ignore */
+        }
+      }
+      state.raf = 0;
+    }
+    try {
+      el.classList.remove("is-streaming");
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function renderStreamingPrefix(el, state, shown) {
+    if (!state.body) {
+      return;
+    }
+    const len = Math.max(0, Math.min(state.raw.length, Math.floor(shown)));
+    if (len === state.renderedLen && state.raw === state.renderedRaw) {
+      return;
+    }
+    state.renderedLen = len;
+    state.renderedRaw = state.raw;
+    state.body.innerHTML = renderInlineMarkdown(state.raw.slice(0, len));
+    decorateStreamTail(state.body);
+    if (panelState.stickToBottom) {
+      scrollToBottom();
+    }
+  }
+
+  function streamTypeTick(el, state, ts) {
+    state.raf = 0;
+    if (!el || !el.isConnected) {
+      stopAssistantStreaming(el);
+      return;
+    }
+    if (!state.body) {
+      state.body = el.querySelector(".msg-body");
+      if (!state.body) {
+        stopAssistantStreaming(el);
+        return;
+      }
+    }
+    const dt = state.lastTs
+      ? Math.min(0.05, Math.max(0.001, (ts - state.lastTs) / 1000))
+      : 0.016;
+    state.lastTs = ts;
+    const backlog = state.targetLen - state.shown;
+    if (backlog <= 0) {
+      if (state.finishing) {
+        state.body.innerHTML = renderInlineMarkdown(state.raw);
+        stopAssistantStreaming(el);
+        return;
+      }
+      if (state.renderedLen < state.targetLen || state.renderedRaw !== state.raw) {
+        state.shown = state.targetLen;
+        renderStreamingPrefix(el, state, state.shown);
+      }
+      state.lastTs = 0;
+      return;
+    }
+    // Deliberate typing cadence: ~52 chars/s for normal stream, gently faster
+    // only when a large backlog builds up. A small wobble keeps it human.
+    let speed = STREAM_BASE_CHARS_PER_SEC;
+    if (state.finishing) {
+      if (backlog > 1800) {
+        // A huge burst right before Done would take too long — settle it.
+        state.body.innerHTML = renderInlineMarkdown(state.raw);
+        stopAssistantStreaming(el);
+        return;
+      }
+      speed = Math.max(180, Math.min(1400, backlog / 1.1));
+    } else if (backlog > 120) {
+      speed = STREAM_BASE_CHARS_PER_SEC + (backlog - 120) * 0.8;
+      speed = Math.min(speed, STREAM_FAST_CHARS_PER_SEC);
+    }
+    if (!state.finishing && backlog > 600) {
+      speed = STREAM_HUGE_CHARS_PER_SEC;
+    }
+    const wobble = state.finishing
+      ? 1
+      : 0.88 + 0.24 * (0.5 + 0.5 * Math.sin(state.shown * 0.9 + ts * 0.004));
+    state.shown = Math.min(
+      state.targetLen,
+      state.shown + Math.max(0.25, speed * wobble * dt)
+    );
+    const interval = streamRenderInterval(state.raw.length);
+    if (ts - state.lastRenderTs >= interval || state.shown >= state.targetLen) {
+      renderStreamingPrefix(el, state, state.shown);
+      state.lastRenderTs = ts;
+    }
+    state.raf = requestAnimationFrame((nextTs) => streamTypeTick(el, state, nextTs));
+  }
+
+  function applyAssistantStreamingContent(el, raw, body) {
+    const target = String(raw || "");
+    let state = STREAM_TYPE_STATES.get(el);
+    if (!state) {
+      const initial = Math.min(target.length, STREAM_FIRST_VISIBLE_CHARS);
+      state = {
+        body,
+        raw: target,
+        shown: initial,
+        targetLen: target.length,
+        renderedLen: -1,
+        renderedRaw: "",
+        raf: 0,
+        lastTs: 0,
+        lastRenderTs: 0,
+        finishing: false,
+      };
+      STREAM_TYPE_STATES.set(el, state);
+      el.classList.add("is-streaming");
+      // Never show an empty assistant bubble: paint the first characters in
+      // this same task, then continue typing the rest.
+      renderStreamingPrefix(el, state, state.shown);
+      if (state.shown < state.targetLen && typeof requestAnimationFrame === "function") {
+        state.raf = requestAnimationFrame((ts) => streamTypeTick(el, state, ts));
+      } else if (state.shown < state.targetLen) {
+        state.shown = state.targetLen;
+        renderStreamingPrefix(el, state, state.shown);
+      }
+      return;
+    }
+    state.body = body;
+    state.raw = target;
+    state.targetLen = target.length;
+    state.finishing = false;
+    if (state.shown > target.length) {
+      state.shown = target.length;
+      renderStreamingPrefix(el, state, state.shown);
+    }
+    el.classList.add("is-streaming");
+    if (state.shown < state.targetLen) {
+      if (!state.raf && typeof requestAnimationFrame === "function") {
+        state.lastTs = 0;
+        state.raf = requestAnimationFrame((ts) => streamTypeTick(el, state, ts));
+      } else if (!state.raf) {
+        state.shown = state.targetLen;
+        renderStreamingPrefix(el, state, state.shown);
+      }
+    } else if (state.renderedLen !== state.targetLen || state.renderedRaw !== state.raw) {
+      renderStreamingPrefix(el, state, state.shown);
+    }
+  }
 
   function ensureCopyToast() {
     if (copyToastEl) {
@@ -32,6 +265,7 @@
 
   export function showCopyToast(text) {
     const toast = ensureCopyToast();
+    const token = ++copyToastToken;
     toast.textContent = text || t("copied");
     toast.hidden = false;
     if (copyToastTimer) {
@@ -39,12 +273,17 @@
     }
     copyToastTimer = setTimeout(() => {
       copyToastTimer = null;
-      toast.hidden = true;
+      animateOut(toast, () => {
+        if (token !== copyToastToken) {
+          return;
+        }
+        toast.hidden = true;
+      });
     }, 1200);
   }
 
 
-  export function setMessageContent(el, role, text) {
+  export function setMessageContent(el, role, text, opts) {
     let raw = text || "";
     // Assistant bubble: drop a text plan that duplicates the visible
     // update_todo checklist card (same turn). Keeps dataset.raw clean for copy.
@@ -91,6 +330,41 @@
       return;
     }
     if (role === "assistant" || role === "error") {
+      if (role === "assistant" && !prefersReducedMotion()) {
+        if (opts && opts.streaming) {
+          applyAssistantStreamingContent(el, raw, body);
+          return;
+        }
+        // assistantDone arriving while the typewriter still has untyped tail
+        // (or right after the last delta in the same frame): finish typing
+        // instead of snapping the whole answer into the DOM at once.
+        const existing = STREAM_TYPE_STATES.get(el);
+        if (existing) {
+          existing.body = body;
+          existing.raw = raw;
+          existing.targetLen = raw.length;
+          existing.finishing = true;
+          if (existing.shown > raw.length) {
+            existing.shown = raw.length;
+          }
+          el.classList.add("is-streaming");
+          if (existing.shown >= existing.targetLen) {
+            stopAssistantStreaming(el);
+            body.innerHTML = renderInlineMarkdown(raw);
+            return;
+          }
+          if (!existing.raf && typeof requestAnimationFrame === "function") {
+            existing.lastTs = 0;
+            existing.raf = requestAnimationFrame((ts) =>
+              streamTypeTick(el, existing, ts)
+            );
+          }
+          return;
+        }
+      }
+      if (role === "assistant") {
+        stopAssistantStreaming(el);
+      }
       body.innerHTML = renderInlineMarkdown(raw);
       return;
     }
@@ -465,6 +739,7 @@
 
   export function renderMessages(list, scrollMode = "bottom", restoredScrollTop) {
     restoringChatScroll = true;
+    beginMotionBatch();
     // Full remount destroys DOM nodes — drop the streaming ref so later
     // assistantDelta/Done do not paint into a detached element (invisible
     // until the next chat remount from store).
@@ -474,6 +749,7 @@
     resetChatTurns();
     panelState.uiMessagesCache = Array.isArray(list) ? list : [];
     if (!Array.isArray(list)) {
+      endMotionBatch();
       restoringChatScroll = false;
       return;
     }
@@ -549,6 +825,7 @@
         );
       }
     }
+    endMotionBatch();
     restoreAgentStatus();
     syncComposerScmFromCache();
     syncComposerPlanFromCache({ openEditor: false });

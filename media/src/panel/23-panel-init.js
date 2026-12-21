@@ -12,6 +12,7 @@
   import { init01BootstrapI18n } from "./01-bootstrap-i18n.js";
   import { init02DomRefs } from "./02-dom-refs.js";
   import { init03Notifications } from "./03-notifications.js";
+  import { initPanelMotion } from "./lib/motion.js";
   import { init04I18nApply } from "./04-i18n-apply.js";
   import { init06JetbrainsPolyfills } from "./06-jetbrains-polyfills.js";
   import { init07ComposerDom } from "./07-composer-dom.js";
@@ -28,6 +29,7 @@
 
   init01BootstrapI18n();
   init02DomRefs();
+  initPanelMotion();
   init03Notifications();
   init04I18nApply();
   init06JetbrainsPolyfills();

@@ -1,11 +1,12 @@
   import { panelState } from "./lib/panel-state.js";
   import { host, state, t } from "./01-bootstrap-i18n.js";
-  import { agentsRailBackdrop, agentsScreen, archiveScreen, chatScreen, chatSearchInput, chatSearchPanel, chatSearchResults, composerEl, mcpScreen, messagesEl, settingsScreen, toggleAgentsRailBtn, workspaceShell } from "./02-dom-refs.js";
+  import { agentsListEl, agentsRailBackdrop, agentsScreen, archiveListEl, archiveScreen, chatScreen, chatSearchInput, chatSearchPanel, chatSearchResults, composerEl, mcpScreen, messagesEl, settingsScreen, toggleAgentsRailBtn, workspaceShell } from "./02-dom-refs.js";
   import { contextMax, contextUsed, setContextUsage } from "./08-scroll-and-turns.js";
   import { closeMcpCustomEditModal, closeMcpEditModal, renderMcpServersList, renderSkillsSettings } from "./12-settings-mcp-skills.js";
   import { renderPluginsSettings } from "./12b-settings-plugins.js";
   import { focusPrompt } from "./15-plan-build-scm.js";
   import { escapeHtml } from "./lib/markdown-prep.js";
+  import { animateStaggerIn, flashElement } from "./lib/motion.js";
   import { setMessageContent } from "./17-message-render.js";
   import { settingsBody } from "./19-clipboard-bindings.js";
   import { activeAgentId } from "./20-message-router.js";
@@ -131,13 +132,17 @@
 
   export function setAgentsRailOpen(open, opts) {
     const next = Boolean(open);
-    if (panelState.agentsRailOpen === next && !(opts && opts.force)) {
+    const wasOpen = panelState.agentsRailOpen;
+    if (wasOpen === next && !(opts && opts.force)) {
       applyAgentsRailVisibility();
       return;
     }
     panelState.agentsRailOpen = next;
     persistAgentsRailOpen();
     applyAgentsRailVisibility();
+    if (!wasOpen && next && agentsListEl && agentsScreen && !agentsScreen.hidden) {
+      animateStaggerIn(agentsListEl.querySelectorAll(".agent-block"), 24);
+    }
   }
 
   export function updateWorkspaceNarrow() {
@@ -177,6 +182,7 @@
     }
     const settingsAlreadyVisible =
       currentScreen === "settings" || currentScreen === "mcp";
+    const screenChanged = currentScreen !== screen;
     currentScreen = screen;
     const settingsVisible = screen === "settings" || screen === "mcp";
     if (settingsVisible && !settingsAlreadyVisible) {
@@ -205,6 +211,20 @@
       chatScreen.hidden = screen !== "chat";
     }
     applyAgentsRailVisibility();
+    // Only on an actual screen switch: showChat/showScreen run after every
+    // host update, and re-staggering a still-open agents rail made it blink
+    // on every send / stop.
+    if (screenChanged && screen === "archive" && archiveListEl) {
+      animateStaggerIn(archiveListEl.querySelectorAll(".agent-block"), 24);
+    } else if (
+      screenChanged &&
+      screen === "chat" &&
+      agentsListEl &&
+      agentsScreen &&
+      !agentsScreen.hidden
+    ) {
+      animateStaggerIn(agentsListEl.querySelectorAll(".agent-block"), 24);
+    }
     if (screen === "chat") {
       setContextUsage(contextUsed, contextMax);
       if (!chatSearchOpen) {
@@ -354,6 +374,7 @@
       return;
     }
     el.classList.add("is-search-current");
+    flashElement(el.closest(".msg-wrap") || el);
     if (scrollIntoView !== false) {
       el.scrollIntoView({ block: "center", behavior: "smooth" });
     }
@@ -434,6 +455,7 @@
     }
     const target = el.closest(".msg-wrap") || el;
     target.classList.add("is-search-hit");
+    flashElement(target);
     target.scrollIntoView({ block: "center", behavior: "smooth" });
     chatSearchHighlightTimer = setTimeout(() => {
       target.classList.remove("is-search-hit");

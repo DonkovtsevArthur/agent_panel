@@ -80,6 +80,7 @@ SOFTWARE.
 | Пакет | Версия | Лицензия | Copyright (из LICENSE пакета) | Проект |
 |---|---|---|---|---|
 | `@modelcontextprotocol/sdk` | 1.30.0 | MIT | Copyright (c) 2024 Anthropic, PBC | https://github.com/modelcontextprotocol/typescript-sdk |
+| `animejs` | 5.1.0 | MIT | Copyright (c) 2025 Julian Garnier | https://github.com/juliangarnier/anime |
 | `marked` | 15.0.12 | MIT | Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/) | https://github.com/markedjs/marked |
 | `playwright-core` | 1.62.1 | Apache-2.0 | Copyright (c) Microsoft Corporation (текст — `LICENSE`, доп. — `NOTICE`, `ThirdPartyNotices.txt`) | https://github.com/microsoft/playwright |
 | `zod` | 4.4.3 | MIT | Copyright (c) 2025 Colin McDonnell | https://github.com/colinhacks/zod |

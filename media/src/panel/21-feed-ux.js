@@ -5,6 +5,7 @@
   import { looksLikePlanImplementDisplay, stripPlanImplementWrapper } from "./15-plan-build-scm.js";
   import { feedDayKind, shouldCollapseLongUser, shouldInsertTimeSeparator } from "./lib/feed-time.js";
   import { escapeHtml } from "./lib/markdown-prep.js";
+  import { animateCollapse, animateExpand } from "./lib/motion.js";
   import { summarizePlanMarkdown } from "./lib/plan-summary.js";
 
   /* ===================================================================
@@ -186,9 +187,26 @@
     if (!el) {
       return;
     }
-    const collapsed = el.classList.toggle("is-long-collapsed");
+    const isPlanHandoff = btn.dataset.plan === "1";
+    const planEl = isPlanHandoff ? el.querySelector(".plan-implement-plan") : null;
+    const willCollapse = !el.classList.contains("is-long-collapsed");
+    if (planEl && willCollapse) {
+      // Collapse the revealed plan first, then let CSS hide it.
+      el.classList.add("is-long-collapsed");
+      planEl.style.display = "block";
+      animateCollapse(planEl, () => {
+        planEl.style.display = "";
+      });
+    } else {
+      el.classList.toggle("is-long-collapsed", willCollapse);
+      if (planEl && !willCollapse) {
+        planEl.style.display = "";
+        animateExpand(planEl);
+      }
+    }
+    const collapsed = willCollapse;
     btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-    const showKey = btn.dataset.plan === "1" ? "feedShowPlan" : "feedShowAll";
+    const showKey = isPlanHandoff ? "feedShowPlan" : "feedShowAll";
     btn.textContent = collapsed
       ? t(showKey, Number(btn.dataset.lines) || 0)
       : t("feedCollapse");

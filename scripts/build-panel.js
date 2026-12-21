@@ -32,6 +32,9 @@ const MODULES = [
   // that assigns `panelState.x = …` at load time — the object has to exist
   // before the first of those statements runs.
   "lib/panel-state.js",
+  // Motion layer (anime.js bridge + reduced-motion guards). Pure helper, safe
+  // to require from tests via the concatenating build (no-op fallback there).
+  "lib/motion.js",
   "02-dom-refs.js",
   "03-notifications.js",
   "04-i18n-apply.js",

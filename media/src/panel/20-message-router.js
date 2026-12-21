@@ -666,11 +666,25 @@
         if (panelState.streamingEl && !panelState.streamingEl.isConnected) {
           panelState.streamingEl = null;
         }
+        const incomingChunk = String(msg.text || "");
         if (!panelState.streamingEl) {
+          // Never append an empty assistant bubble: wait for the first real
+          // text chunk and paint it in the same task, so the user sees the
+          // answer immediately instead of a blank block that fills in later.
+          if (!incomingChunk) {
+            break;
+          }
           panelState.streamingEl = appendMessage("assistant", "");
-          panelState.streamingEl.dataset.raw = "";
+          panelState.streamingEl.dataset.raw = incomingChunk;
+          setMessageContent(panelState.streamingEl, "assistant", incomingChunk, {
+            streaming: true,
+          });
+          streamingLastRenderAt = Date.now();
+          scrollToBottom();
+          break;
         }
-        panelState.streamingEl.dataset.raw = (panelState.streamingEl.dataset.raw || "") + msg.text;
+        panelState.streamingEl.dataset.raw =
+          (panelState.streamingEl.dataset.raw || "") + incomingChunk;
         // Full re-render of the accumulated markdown is O(n) in the answer
         // size — doing it on every animation frame locks the panel on
         // multi-hundred-KB answers. Throttle to ~10 renders/sec; the final
@@ -688,7 +702,8 @@
               setMessageContent(
                 panelState.streamingEl,
                 "assistant",
-                panelState.streamingEl.dataset.raw || ""
+                panelState.streamingEl.dataset.raw || "",
+                { streaming: true }
               );
               scrollToBottom();
             }

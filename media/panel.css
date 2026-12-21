@@ -37,6 +37,12 @@
   --harbor-font-size: var(--vscode-font-size, 13px);
   --harbor-user-tint: #8fa4b8;
   --harbor-model-inset: 12px;
+  /* Shared motion tokens (kept in sync with lib/motion.js MOTION). */
+  --motion-fast: 120ms;
+  --motion-base: 190ms;
+  --motion-slow: 260ms;
+  --motion-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
 }
 
 * {
@@ -301,6 +307,49 @@ body.harbor-fullscreen {
 
 .msg.assistant .msg-body {
   white-space: normal;
+}
+
+/* Streaming answer: typewriter caret at the end of the growing text and a
+   soft highlight on the newest words (rendered by 17-message-render.js). */
+.msg.assistant.is-streaming .msg-body > :is(p, .md-p, h1, h2, h3, h4, h5, h6, .md-h, .md-quote)::after,
+.msg.assistant.is-streaming .msg-body > :is(ul, ol) > li:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 2px;
+  border-radius: 1px;
+  vertical-align: -0.18em;
+  background: var(--vscode-textLink-foreground, #3794ff);
+  box-shadow: 0 0 5px color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 55%, transparent);
+  opacity: 0.95;
+  animation: harbor-stream-caret 0.8s steps(2, start) infinite;
+}
+
+.harbor-stream-tail {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--vscode-textLink-foreground, #3794ff) 18%, transparent);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+@keyframes harbor-stream-caret {
+  0%,
+  49% {
+    opacity: 0.95;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msg.assistant.is-streaming .msg-body > :is(p, .md-p, h1, h2, h3, h4, h5, h6, .md-h, .md-quote)::after,
+  .msg.assistant.is-streaming .msg-body > :is(ul, ol) > li:last-child::after {
+    display: none;
+    animation: none;
+  }
 }
 
 .msg-actions {
@@ -5385,6 +5434,7 @@ html[data-surface="settings"] .settings-layout {
   border-radius: var(--radius-pill);
   background: var(--vscode-descriptionForeground, #888);
   flex-shrink: 0;
+  transition: background-color var(--motion-base) var(--motion-ease-out);
 }
 
 .mcp-status-dot.is-connected {
@@ -6757,6 +6807,7 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   border-radius: 50%;
   flex: 0 0 auto;
   background: var(--vscode-descriptionForeground, #888);
+  transition: background-color var(--motion-base) var(--motion-ease-out);
 }
 
 .provider-status-dot[data-state="connected"] {
@@ -7225,6 +7276,7 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: color var(--motion-base) var(--motion-ease-out);
 }
 
 .provider-conn-status[data-state="connected"] {
@@ -9337,4 +9389,39 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
 }
 .agent-step.agent-step-todo-subagent {
   border-left: 2px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+}
+
+/* Motion: subtle press feedback for frequent controls. Uses the individual
+   `scale` property so it never clobbers transform-based layout/animations. */
+.icon-btn,
+.text-btn,
+.model-trigger,
+.model-option,
+.composer-plus-item,
+.settings-nav-item,
+.todo-dock-head {
+  transition: scale var(--motion-fast) var(--motion-ease-out);
+}
+
+.icon-btn:active:not(:disabled),
+.text-btn:active:not(:disabled),
+.model-trigger:active:not(:disabled),
+.model-option:active:not(:disabled),
+.composer-plus-item:active:not(:disabled),
+.settings-nav-item:active:not(:disabled),
+.todo-dock-head:active:not(:disabled) {
+  scale: 0.96;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-btn,
+  .text-btn,
+  .model-trigger,
+  .model-option,
+  .composer-plus-item,
+  .settings-nav-item,
+  .todo-dock-head {
+    transition: none;
+    scale: 1;
+  }
 }

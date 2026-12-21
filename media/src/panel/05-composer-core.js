@@ -8,6 +8,7 @@
   import { showScreen } from "./10-navigation-search.js";
   import { focusPrompt } from "./15-plan-build-scm.js";
   import { escapeHtml, isFilePath } from "./lib/markdown-prep.js";
+  import { pulseElement } from "./lib/motion.js";
   import { appendMessage, showCopyToast } from "./17-message-render.js";
   import { cancelQueueDrainFallback, getSelectedModel, normalizeAgentModeUi, setAgentMode, setBusy } from "./18-pickers-and-send.js";
   import { userSlashCommands } from "./20-message-router.js";
@@ -547,11 +548,15 @@
     if (!sendBtn) {
       return;
     }
+    const prevMode = sendBtn.dataset.mode || "";
     sendBtn.classList.remove("is-stop", "is-queue");
     if (!panelState.busy) {
       sendBtn.dataset.mode = "send";
       sendBtn.title = t("send");
       sendBtn.setAttribute("aria-label", t("send"));
+      if (prevMode && prevMode !== "send") {
+        pulseElement(sendBtn);
+      }
       return;
     }
     if (composerHasContent()) {
@@ -559,12 +564,18 @@
       sendBtn.classList.add("is-queue");
       sendBtn.title = t("queue");
       sendBtn.setAttribute("aria-label", t("queue"));
+      if (prevMode !== "queue") {
+        pulseElement(sendBtn);
+      }
       return;
     }
     sendBtn.dataset.mode = "stop";
     sendBtn.classList.add("is-stop");
     sendBtn.title = t("stop");
     sendBtn.setAttribute("aria-label", t("stop"));
+    if (prevMode !== "stop") {
+      pulseElement(sendBtn);
+    }
   }
 
   function selectionChipId() {

@@ -2,6 +2,7 @@
   import { contextRingEl } from "./02-dom-refs.js";
   import { contextMax, contextUsed, lastCacheReadTokens, lastPromptTokens, totalCacheReadTokens, totalCacheWriteTokens, totalInputTokens, totalOutputTokens } from "./08-scroll-and-turns.js";
   import { escapeHtml } from "./lib/markdown-prep.js";
+  import { animateNumber } from "./lib/motion.js";
 
   // --- «Context» popover: context window split by category ---
   // Opens from the composer context ring. Data: `breakdown` on contextUsage /
@@ -34,6 +35,7 @@
   let contextPopoverEl = null;
   let contextPopoverCollapsed = false;
   const contextPopoverExpanded = { mcpTools: false, memoryFiles: false };
+  const contextTokenCounts = new Map();
 
   export function setContextBreakdown(breakdown) {
     contextBreakdownData =
@@ -83,11 +85,12 @@
     }
     const pct = options.noPct ? "—" : `${formatContextPercent(tokens, max, 1)} %`;
     const title = options.title ? ` title="${escapeHtml(options.title)}"` : "";
+    const countKey = `${id}:${label}`;
     return (
       `<div class="${cls.join(" ")}"${title}>` +
       `<span class="context-pop-swatch ctx-c-${escapeHtml(id)}" aria-hidden="true"></span>` +
       `<span class="context-pop-name">${escapeHtml(label)}</span>` +
-      `<span class="context-pop-tokens">${escapeHtml(formatContextTokens(tokens))}</span>` +
+      `<span class="context-pop-tokens" data-ctx-count="${tokens}" data-ctx-count-key="${escapeHtml(countKey)}">${escapeHtml(formatContextTokens(tokens))}</span>` +
       `<span class="context-pop-pct">${escapeHtml(pct)}</span>` +
       `</div>`
     );
@@ -105,7 +108,7 @@
               `<span class="context-pop-list-name">${escapeHtml(
                 key === "mcpTools" ? contextMcpToolLabel(item.name) : item.name
               )}</span>` +
-              `<span class="context-pop-tokens">${escapeHtml(formatContextTokens(item.tokens))}</span>` +
+              `<span class="context-pop-tokens" data-ctx-count="${item.tokens}" data-ctx-count-key="${escapeHtml(`list:${key}:${item.name}`)}">${escapeHtml(formatContextTokens(item.tokens))}</span>` +
               `</div>`
           )
           .join("") +
@@ -196,9 +199,10 @@
       `<span>${escapeHtml(
         trigger > 0 ? t("contextPopUsedBeforeCompact", usedPct) : t("contextPopUsed", usedPct)
       )}</span>` +
-      `<span class="context-pop-total">${escapeHtml(
-        `${formatContextTokens(used)} / ${formatContextTokens(max)}`
-      )}</span>` +
+      `<span class="context-pop-total">` +
+      `<span data-ctx-count="${used}" data-ctx-count-key="summary-used">${escapeHtml(formatContextTokens(used))}</span>` +
+      ` / ${escapeHtml(formatContextTokens(max))}` +
+      `</span>` +
       `</div>` +
       (trigger > 0
         ? `<div class="context-pop-budget">${escapeHtml(
@@ -288,7 +292,19 @@
   function setContextPopoverHtml(html) {
     contextPopoverEl.innerHTML = html;
     for (const seg of contextPopoverEl.querySelectorAll("[data-ctx-width]")) {
-      seg.style.width = `${seg.getAttribute("data-ctx-width")}%`;
+      const targetWidth = Number(seg.getAttribute("data-ctx-width")) || 0;
+      animateNumber(seg, 0, targetWidth, 260, (value) => {
+        seg.style.width = `${Math.max(0, Math.min(100, Number(value) || 0))}%`;
+      });
+    }
+    for (const span of contextPopoverEl.querySelectorAll("[data-ctx-count]")) {
+      const key = span.getAttribute("data-ctx-count-key") || "";
+      const target = Number(span.getAttribute("data-ctx-count")) || 0;
+      const from = contextTokenCounts.has(key) ? contextTokenCounts.get(key) : 0;
+      contextTokenCounts.set(key, target);
+      animateNumber(span, from, target, 260, (value) => {
+        span.textContent = formatContextTokens(value);
+      });
     }
   }
 
