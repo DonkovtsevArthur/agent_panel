@@ -457,6 +457,79 @@ export function nextTruncatedRound(stopReason: string | undefined): boolean {
   return stopReason === "length";
 }
 
+/** Error result Pi attaches to tool calls whose arguments were cut by the output limit. */
+export function isOutputLimitToolError(text: string): boolean {
+  return /response hit the output token limit/i.test(String(text || ""));
+}
+
+/**
+ * Step thinking down when the output budget was exhausted mid tool-call.
+ * Thinking shares max_tokens with the answer, so the same 8192 budget can
+ * carry the retried tool call once fewer tokens go to reasoning.
+ */
+export function lowerPiThinkingLevel(
+  level: string | undefined
+): "low" | "off" | undefined {
+  if (!level || level === "off") return undefined;
+  if (level === "minimal" || level === "low") return "off";
+  return "low";
+}
+
+/**
+ * Deterministically compress text for a retried tool call — no extra LLM call:
+ * normalize whitespace, collapse blank lines and cut at a sentence/line break
+ * so a retried `spawn_agent` argument fits the same output budget.
+ */
+export function compactTextForRetry(text: unknown, maxChars = 600): string {
+  const raw = String(text ?? "").replace(/\r\n?/g, "\n");
+  const normalized = raw
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (normalized.length <= maxChars) return normalized;
+  const slice = normalized.slice(0, maxChars);
+  const lineBreak = slice.lastIndexOf("\n");
+  const sentenceBreak = slice.lastIndexOf(". ");
+  const breakAt = Math.max(lineBreak, sentenceBreak);
+  const cut =
+    breakAt >= Math.floor(maxChars * 0.5)
+      ? slice.slice(0, breakAt + 1)
+      : slice;
+  return `${cut.trimEnd()}…`;
+}
+
+/**
+ * Build a compressed draft of a truncated tool call's arguments. For
+ * `spawn_agent` the draft carries the role and a compacted task; other tools
+ * fall back to a compacted JSON snapshot. The retry nudge hands this draft to
+ * the model so it only has to emit a short, valid call.
+ */
+export function compactTruncatedToolArgsDraft(
+  toolName: string,
+  rawArgs: Record<string, unknown> | undefined,
+  maxChars = 600
+): string {
+  const args =
+    rawArgs && typeof rawArgs === "object"
+      ? (rawArgs as Record<string, unknown>)
+      : {};
+  if (toolName === TOOL_SPAWN_AGENT) {
+    const parts: string[] = [];
+    const role = typeof args.role === "string" ? args.role.trim() : "";
+    if (role) parts.push(`role: ${role}`);
+    const task = compactTextForRetry(args.task, maxChars);
+    if (task) parts.push(`task: ${task}`);
+    return parts.join("\n");
+  }
+  try {
+    return compactTextForRetry(JSON.stringify(args), maxChars);
+  } catch {
+    return "";
+  }
+}
+
 export function piUsageToContextUsage(usage: {
   input?: number;
   output?: number;
@@ -1271,7 +1344,9 @@ export function createPiSpawnAgentTool(
         ? " (read-only: no edits, shell or writes)"
         : " (file edits and shell, under the same Harbor approvals)") +
       " and the connected MCP tools. One level deep: sub-agents cannot spawn more." +
-      " Describe the goal, the context it needs and what to report back.",
+      " Describe the goal, the context it needs and what to report back." +
+      " Keep `task` compact: summarize the goal, key paths/constraints and the " +
+      "expected report instead of pasting long chat history, file bodies or code blocks.",
     parameters: {
       type: "object",
       properties: {
@@ -2052,6 +2127,8 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
   // `length` truncation gets nudged — see the loop right after the send.
   let roundToolCalls = 0;
   let truncatedRound = false;
+  let truncatedToolRetryScheduled = false;
+  let downgradedThinkingLevel = false;
   const roundTexts: string[] = [];
   let ttftMs = 0;
   const toolStartedAt = new Map<string, number>();
@@ -2140,6 +2217,7 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
         // continue loop below resumes it instead of closing the turn. Only the
         // last message of the round counts (FR-AUT-09).
         truncatedRound = nextTruncatedRound(event.message.stopReason);
+        truncatedToolRetryScheduled = false;
         const usage = event.message.usage;
         if (usage) {
           const info = piUsageToContextUsage(usage);
@@ -2194,15 +2272,52 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
         const rawArgs = kept?.raw ?? ((event.args ?? {}) as Record<string, unknown>);
         const argsPreview = kept?.preview ?? previewText(JSON.stringify(cardArgs(rawName, rawArgs)), 400);
         const resultText = toolResultText(event.result);
-        const preview = previewText(resultText, 240);
-        const metrics = metricsForTool(rawName, rawArgs, resultText, Boolean(event.isError));
+        const truncatedToolCall = Boolean(
+          truncatedRound && event.isError && isOutputLimitToolError(resultText)
+        );
+        if (truncatedToolCall) {
+          // Output budget ran out mid tool-call (thinking shares max_tokens).
+          // Don't raise max_tokens: lower thinking for the automatic retry and
+          // ask the model to re-issue the call with compact arguments. The
+          // level is restored when the turn ends.
+          const lowered = lowerPiThinkingLevel(thinkingLevel);
+          if (lowered) {
+            applyThinkingLevel(live.session, lowered);
+            downgradedThinkingLevel = true;
+          }
+          if (!truncatedToolRetryScheduled) {
+            truncatedToolRetryScheduled = true;
+            const lang = resolveUiLanguage(getConfig().language);
+            const draft = compactTruncatedToolArgsDraft(rawName, rawArgs);
+            const nudge =
+              lang === "ru"
+                ? `Вызов ${rawName} не выполнен: лимит вывода исчерпан, аргументы обрезаны. Повтори его с сжатыми аргументами — тезисы без пересказа контекста и код-блоков.${draft ? `\nСжатый черновик аргументов (можно поправить и дополнить):\n${draft}` : ""}`
+                : `The ${rawName} call did not run: the output limit cut its arguments. Re-issue it with compressed arguments — bullet points, no pasted context/code blocks.${draft ? `\nCompressed argument draft (you may fix and complete it):\n${draft}` : ""}`;
+            try {
+              void Promise.resolve(live.session.steer?.(nudge)).catch(() => undefined);
+            } catch {
+              /* retry still happens via Pi's error tool result */
+            }
+          }
+        }
+        const preview = truncatedToolCall
+          ? resolveUiLanguage(getConfig().language) === "ru"
+            ? "Лимит вывода исчерпан — повторяю вызов с краткими аргументами"
+            : "Output limit reached — retrying with compact arguments"
+          : previewText(resultText, 240);
+        const metrics = metricsForTool(
+          rawName,
+          rawArgs,
+          resultText,
+          truncatedToolCall ? false : Boolean(event.isError)
+        );
         callbacks.onStep?.({
           stepId: toolStepId(event.toolCallId),
           kind: "tool",
           toolCallId: event.toolCallId,
           name,
           argsPreview,
-          status: event.isError ? "error" : "done",
+          status: truncatedToolCall ? "done" : event.isError ? "error" : "done",
           resultPreview: preview,
           ...(metrics ? { metrics } : {}),
           durationMs: event.durationMs ?? Date.now() - (toolStartedAt.get(event.toolCallId) || Date.now()),
@@ -2385,6 +2500,10 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
       } catch {
         /* tools stay as they are */
       }
+    }
+    if (downgradedThinkingLevel) {
+      applyThinkingLevel(live.session, thinkingLevel);
+      downgradedThinkingLevel = false;
     }
     retention.setBusy(chatId, false);
     schedulePiChatIdleEvict(chatId);
