@@ -7,6 +7,8 @@ const OUT = path.join(__dirname, "..", "out");
 const {
   WorkspaceFileLockManager,
   extractWritePaths,
+  describeLockWaits,
+  FileLockTimeoutError,
 } = require(path.join(OUT, "workspaceFileLocks.js"));
 
 const CWD = "/tmp/harbor-workspace";
@@ -187,6 +189,114 @@ test("release is idempotent and does not free another owner's lock", async () =>
   releaseThird();
 });
 
+test("lock wait times out with the holder named instead of spinning forever", async () => {
+  const manager = new WorkspaceFileLockManager();
+  const root = "/tmp/ws-timeout";
+  const target = path.join(root, "src/a.ts");
+  const releaseFirst = await manager.acquire({
+    workspaceRoot: root,
+    paths: [target],
+    owner: "main",
+    toolName: "edit",
+    callId: "call-1",
+  });
+  await assert.rejects(
+    manager.acquire({
+      workspaceRoot: root,
+      paths: [target],
+      owner: "sub-1",
+      toolName: "edit",
+      callId: "call-2",
+      timeoutMs: 30,
+    }),
+    (err) => {
+      assert.equal(err.name, "FileLockTimeoutError");
+      assert.ok(err instanceof FileLockTimeoutError);
+      assert.equal(err.waits.length, 1);
+      assert.equal(err.waits[0].path, target);
+      assert.equal(err.waits[0].holder.owner, "main");
+      assert.equal(err.waits[0].holder.toolName, "edit");
+      assert.match(describeLockWaits(err.waits), /main\/edit/);
+      return true;
+    }
+  );
+  // The timeout frees only the waiter — the holder keeps the lock.
+  let secondAcquired = false;
+  const second = manager
+    .acquire({ workspaceRoot: root, paths: [target], owner: "sub-2", timeoutMs: 0 })
+    .then((release) => {
+      secondAcquired = true;
+      return release;
+    });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(secondAcquired, false, "holder still owns the lock after a waiter timed out");
+  releaseFirst();
+  const releaseSecond = await second;
+  releaseSecond();
+});
+
+test("a stale held lock is force-released so later writers proceed", async () => {
+  const manager = new WorkspaceFileLockManager();
+  const root = "/tmp/ws-stale";
+  const target = path.join(root, "src/a.ts");
+  const events = [];
+  // Never released — simulates `tool_execution_end` lost after a hung edit.
+  await manager.acquire({
+    workspaceRoot: root,
+    paths: [target],
+    owner: "main",
+    toolName: "edit",
+    callId: "call-1",
+    staleMs: 25,
+    onEvent: (event) => events.push(event),
+  });
+  const releaseSecond = await manager.acquire({
+    workspaceRoot: root,
+    paths: [target],
+    owner: "sub-1",
+    toolName: "edit",
+    callId: "call-2",
+    timeoutMs: 2_000,
+    onEvent: (event) => events.push(event),
+  });
+  assert.ok(releaseSecond, "stale watchdog freed the leaked lock");
+  assert.ok(
+    events.some((e) => e.type === "released" && e.forced === true && e.owner === "main"),
+    "force-released event names the cut-loose holder"
+  );
+  assert.ok(
+    events.some((e) => e.type === "acquired" && e.owner === "sub-1"),
+    "waiting writer acquired after the force-release"
+  );
+  releaseSecond();
+});
+
+test("acquire/release events carry owner, tool, call and timings", async () => {
+  const manager = new WorkspaceFileLockManager();
+  const root = "/tmp/ws-events";
+  const target = path.join(root, "src/a.ts");
+  const events = [];
+  const release = await manager.acquire({
+    workspaceRoot: root,
+    paths: [target],
+    owner: "main",
+    toolName: "write",
+    callId: "call-7",
+    onEvent: (event) => events.push(event),
+  });
+  release();
+  release();
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ["acquired", "released"],
+    "idempotent release emits exactly one released event"
+  );
+  assert.equal(events[0].owner, "main");
+  assert.equal(events[0].toolName, "write");
+  assert.equal(events[0].callId, "call-7");
+  assert.equal(events[1].forced, false);
+});
+
 test("pi runner wires lock acquire into tool_call and release into tool_execution_end", () => {
   const src = fs.readFileSync(
     path.join(__dirname, "..", "src/runtime/piTurnRunner.ts"),
@@ -197,4 +307,8 @@ test("pi runner wires lock acquire into tool_call and release into tool_executio
   assert.match(src, /fileLocksByCallId\.set\(callId, release\)/);
   assert.match(src, /fileLocksByCallId\.get\(callId\)/);
   assert.match(src, /release\(\);/);
+  // Bug 2026-12-22: bounded lock wait + guaranteed release on abort/dispose.
+  assert.match(src, /FileLockTimeoutError/);
+  assert.match(src, /releaseFileLocks/);
+  assert.match(src, /formatFileLockEvent/);
 });

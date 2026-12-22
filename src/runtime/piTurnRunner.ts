@@ -158,7 +158,10 @@ import {
 } from "../subagentCoordinator";
 import {
   acquireWorkspaceLocks,
+  describeLockWaits,
   extractWritePaths,
+  FileLockTimeoutError,
+  formatFileLockEvent,
 } from "../workspaceFileLocks";
 import { TurnTiming } from "../turnTiming";
 import { logTimingLine, logTurnRequestParams, logTurnTiming } from "../turnTimingLog";
@@ -197,6 +200,13 @@ interface PiContext {
 interface LiveSession {
   session: any;
   fingerprint: string;
+  /**
+   * Release every workspace file lock this session still holds. A tool killed
+   * mid-execution never emits `tool_execution_end`, so without this the lock
+   * would stay held forever (bug 2026-12-22) and block every later write on
+   * those paths in the whole workspace.
+   */
+  releaseFileLocks?: () => void;
 }
 
 /**
@@ -1699,6 +1709,11 @@ export function createPiSpawnAgentTool(
           /* ignore */
         }
         try {
+          child?.releaseFileLocks?.();
+        } catch {
+          /* ignore */
+        }
+        try {
           await child?.session?.dispose?.();
         } catch {
           /* ignore */
@@ -2058,14 +2073,20 @@ async function createLiveSession(
                   spawnDepth > 0
                     ? String(options.subagentId || "subagent")
                     : "main";
+                const callId = String(event?.toolCallId || "");
                 try {
                   const release = await acquireWorkspaceLocks({
                     workspaceRoot: cwd,
                     paths: writePaths,
                     owner,
+                    toolName,
+                    callId,
                     signal: options.signal,
+                    // Lock lifecycle → «Harbor Agent Timing»: who waited, who
+                    // held, and which lock the stale watchdog had to cut.
+                    onEvent: (lockEvent) =>
+                      logTimingLine(`[file-lock] ${formatFileLockEvent(lockEvent)}`),
                   });
-                  const callId = String(event?.toolCallId || "");
                   if (callId) {
                     fileLocksByCallId.set(callId, release);
                   } else {
@@ -2079,6 +2100,19 @@ async function createLiveSession(
                         resolveUiLanguage(getConfig().language) === "ru"
                           ? "Ожидание блокировки файла отменено"
                           : "File lock wait cancelled",
+                    };
+                  }
+                  if (error instanceof FileLockTimeoutError) {
+                    // Bounded wait (bug 2026-12-22): fail fast with the holder
+                    // named instead of spinning the chat forever.
+                    const lang = resolveUiLanguage(getConfig().language);
+                    const ageS = Math.max(1, Math.round(error.waitMs / 1000));
+                    return {
+                      block: true,
+                      reason:
+                        lang === "ru"
+                          ? `Не удалось получить блокировку файла за ${ageS} с: ${describeLockWaits(error.waits)}. Повтори вызов позже — или, если владелец завис, примени правку иным способом (powershell).`
+                          : `Could not acquire the file lock within ${ageS} s: ${describeLockWaits(error.waits)}. Retry later — or, if the holder is stuck, change the file another way (powershell).`,
                     };
                   }
                   return {
@@ -2224,6 +2258,16 @@ async function createLiveSession(
       mcpFingerprint,
       pluginToolsFingerprint(cwd)
     ),
+    releaseFileLocks: () => {
+      for (const [callId, release] of [...fileLocksByCallId]) {
+        fileLocksByCallId.delete(callId);
+        try {
+          release();
+        } catch {
+          /* ignore */
+        }
+      }
+    },
   };
 }
 
@@ -2545,6 +2589,11 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
     // stops any spawned children still bound to the old turn.
     subagentCoordinator.abortAll(chatId);
     try {
+      live?.releaseFileLocks?.();
+    } catch {
+      /* ignore */
+    }
+    try {
       await live?.session?.dispose?.();
     } catch {
       /* ignore */
@@ -2843,6 +2892,9 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
 
   const abortHandler = (): void => {
     void live?.session?.abort?.();
+    // Killed tools never emit `tool_execution_end` — free their file locks now
+    // instead of blocking every later write on those paths (bug 2026-12-22).
+    live?.releaseFileLocks?.();
   };
   options.signal?.addEventListener("abort", abortHandler);
   callbacks.onPhase?.("running", `Pi · ${apiId}`);
@@ -3084,6 +3136,13 @@ export function disposePiChatSession(chatId: string | undefined): void {
   disposeSessionToolLoadout(chatId);
   const live = sessions.get(chatId);
   sessions.delete(chatId);
+  // A disposed session's in-flight tools are gone for good — release their
+  // file locks here too (same bug 2026-12-22 guarantee as on abort).
+  try {
+    live?.releaseFileLocks?.();
+  } catch {
+    /* ignore */
+  }
   try {
     void live?.session?.dispose?.();
   } catch {

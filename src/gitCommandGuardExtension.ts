@@ -33,9 +33,9 @@ export function setHarborGitGuardChatUserTexts(texts: readonly string[]): void {
 
 /**
  * Settings → auto-approve shell commands (`tools.approvals.commands`, else the
- * master toggle). When on, `git commit` / `git push` via shell are allowed only
- * if the current user message explicitly asks for them; broad staging /
- * discard stay guarded.
+ * master toggle). Kept for callers/tests, but no longer gates git commit /
+ * push: an explicit user request is enough, and broad staging / discard stay
+ * guarded regardless.
  */
 export const harborGitGuardAllowShellGitRef: { current: boolean } = {
   current: false,
@@ -100,9 +100,7 @@ export function harborBlockedGitCommandReason(
   if (shouldBlockGitCommit(cmd, userText, allowShellGit)) {
     return [
       "Command not executed: Harbor blocks `git commit` via shell",
-      allowShellGit
-        ? "unless the user explicitly asked to commit in the current message."
-        : "unless Settings auto-approves shell commands and the user explicitly asked to commit.",
+      "unless the user explicitly asked to commit in the current message.",
       "Do not commit on your own — leave the changes uncommitted and tell the user they are ready",
       "(the panel «Commit and push» control commits them).",
     ].join(" ");
@@ -110,9 +108,7 @@ export function harborBlockedGitCommandReason(
   if (shouldBlockGitPush(cmd, userText, allowShellGit, chatUserTexts)) {
     return [
       "Command not executed: Harbor blocks `git push` via shell",
-      allowShellGit
-        ? "unless the user explicitly asked to push in this chat."
-        : "unless the user explicitly asked only to push in the current message.",
+      "unless the user explicitly asked to push in this chat.",
       "Do not push on your own; prefer the panel «Commit and push» control.",
     ].join(" ");
   }

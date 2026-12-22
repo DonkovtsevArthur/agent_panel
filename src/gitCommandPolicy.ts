@@ -115,13 +115,17 @@ function startsAsQuestion(value: string): boolean {
 }
 
 // `м?` — частые опечатки с одной «м»: «закомить», «комитни», «сделай комит».
+// Формы «закоммить/закоммитить/закоммитим», но не прошедшее «закоммитил».
 const COMMIT_INTENT =
-  /(закомм?ит|комм?итн|(?:сделай|сделать|создай|создать|оформи|оформить)\s+комм?ит|\bcommit\b(?!\s+messages?\b))/;
+  /(закомм?ит(?:ь|ьте|ить|ите|им|и)?(?![а-яё])|комм?итн|(?:сделай|сделать|создай|создать|оформи|оформить)[\s,]+(?:(?:пожалуйста|плиз)[\s,]+)?комм?ит|\bcommit\b(?!\s+messages?\b))/;
+// «не забудь закоммить» — вежливая просьба, а не отказ.
 const COMMIT_NEGATION =
-  /(^|[\s,.;:!])(не|без|не надо|не нужно|не стоит|никаких)\s+(?:\S+\s+)?(закомм?ит|комм?ит|commit)|\b(?:don'?t|do not|no|without)\s+(?:\S+\s+)?commit/;
-const PUSH_INTENT = /(запуш|пушн|пушь|\bpush\b)/;
+  /(^|[\s,.;:!])(не(?!\s+забуд)|без|не надо|не нужно|не стоит|никаких)\s+(?:\S+\s+)?(закомм?ит|комм?ит|commit)|\b(?:don'?t|do not|no|without)\s+(?:\S+\s+)?commit|(?:закомм?ит[а-яё]*|комм?ит[а-яё]*|\bcommit\b)[\s,]+(?:(?:пока|ещё|еще)[\s,]+)?не\s+(?:надо|нужно|стоит|следует|сейчас)/;
+// Формы «запушь/запушить/запушим», но не прошедшее «запушил» / «запушено».
+const PUSH_INTENT =
+  /(запуш(?:ь|ьте|ить|ите|им|и)?(?![а-яё])|пушн|пушь|\bpush\b|(?<![а-яё])пуш(?![а-яё]))/;
 const PUSH_NEGATION =
-  /(^|[\s,.;:!])(не|без|не надо|не нужно|не стоит)\s+(?:\S+\s+)?(запуш|пуш|push)|\b(?:don'?t|do not|no|without)\s+(?:\S+\s+)?push/;
+  /(^|[\s,.;:!])(не(?!\s+забуд)|без|не надо|не нужно|не стоит)\s+(?:\S+\s+)?(запуш|пуш|push)|\b(?:don'?t|do not|no|without)\s+(?:\S+\s+)?push|(?:запуш[а-яё]*|\bpush\b)[\s,]+(?:(?:пока|ещё|еще)[\s,]+)?не\s+(?:надо|нужно|стоит|следует|сейчас)/;
 
 /** В сообщении пользователя есть явная просьба закоммитить (не вопрос и не отрицание). */
 export function userRequestsGitCommit(text: string): boolean {
@@ -162,43 +166,41 @@ export function chatRequestsGitPush(userTexts: readonly string[]): boolean {
   return allowed;
 }
 
-/** `git commit` через shell заблокирован для этого хода. */
+/**
+ * `git commit` через shell разрешён только по явной просьбе в текущем
+ * сообщении пользователя. Автоподтверждение команд в Settings на это не влияет.
+ */
 export function shouldBlockGitCommit(
   command: string,
   userText = "",
-  allowShellGit = false
+  _allowShellGit = false
 ): boolean {
-  return (
-    isGitCommitCommand(command) &&
-    !(allowShellGit && userRequestsGitCommit(userText))
-  );
+  return isGitCommitCommand(command) && !userRequestsGitCommit(userText);
 }
 
 /**
- * `git push` через shell заблокирован для этого хода. С автоподтверждением
- * команд хватает явной просьбы запушить в любом сообщении пользователя этого
- * чата (`chatUserTexts`, включая текущее), если позже её не отменили.
+ * `git push` через shell разрешён только по явной просьбе запушить в любом
+ * сообщении пользователя этого чата (`chatUserTexts`, включая текущее),
+ * если позже её не отменили. Автоподтверждение команд в Settings на это не
+ * влияет.
  */
 export function shouldBlockGitPush(
   command: string,
   userText = "",
-  allowShellGit = false,
+  _allowShellGit = false,
   chatUserTexts: readonly string[] = []
 ): boolean {
   if (!isGitPushCommand(command) || looksLikeExplicitPushRequest(userText)) {
     return false;
   }
-  if (!allowShellGit) {
-    return true;
-  }
   return !chatRequestsGitPush([...chatUserTexts, userText]);
 }
 
 /**
- * Commit и push через run_command — только по явной просьбе в текущем
- * сообщении пользователя. Автоподтверждение команд в Settings (`allowShellGit`)
- * само по себе их не разрешает: без него commit только через UI-тег,
- * а push — только по короткой просьбе «запушь».
+ * Commit и push через run_command — только по явной просьбе пользователя:
+ * commit — в текущем сообщении, push — в этом чате (если позже не отменили).
+ * Автоподтверждение команд в Settings (`allowShellGit`) само по себе их не
+ * разрешает, но и не требуется при явной просьбе.
  */
 export function shouldBlockGitCommitOrPush(
   command: string,

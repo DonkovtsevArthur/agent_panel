@@ -338,8 +338,10 @@ test("chat lifecycle hooks abort subagents on discard and session reset", () => 
     src.indexOf("export function disposeAllPiChatSessions(")
   );
   assert.match(disposeBlock, /subagentCoordinator\.abortAll\(chatId\)/);
+  // The recreate path: abort children, free file locks (bug 2026-12-22), then
+  // dispose the old session — all still in this order.
   assert.match(
     src,
-    /subagentCoordinator\.abortAll\(chatId\);\s*\n\s*try \{\s*\n\s*await live\?\.session\?\.dispose/
+    /subagentCoordinator\.abortAll\(chatId\);[\s\S]{0,300}?live\?\.releaseFileLocks\?\.\(\);[\s\S]{0,300}?await live\?\.session\?\.dispose/
   );
 });

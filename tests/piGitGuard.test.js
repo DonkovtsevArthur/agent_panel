@@ -58,19 +58,18 @@ test("Pi bash: multi-line scripts are checked line by line", () => {
   assert.ok(reason, "git commit на второй строке скрипта должен блокироваться");
 });
 
-test("explicit commit request + auto-approved shell lets git commit through", () => {
-  turn({ userText: "закоммить изменения", allowShellGit: true });
+test("explicit commit request lets git commit through even without auto-approve", () => {
+  turn({ userText: "закоммить изменения" });
   assert.equal(
     harborBlockedToolCallReason("bash", { command: "git commit -m 'msg'" }),
     undefined
   );
 });
 
-test("explicit push request in the chat lets git push through on auto-approve", () => {
+test("explicit push request in the chat lets git push through without auto-approve", () => {
   turn({
     userText: "и запушь",
     chatUserTexts: ["давай запушим"],
-    allowShellGit: true,
   });
   assert.equal(
     harborBlockedToolCallReason("bash", { command: "git push" }),

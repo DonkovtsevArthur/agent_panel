@@ -151,13 +151,13 @@ test("formatGitRemoteOutput returns empty for blank input", () => {
   assert.equal(formatGitRemoteOutput("  ", "\n"), "");
 });
 
-test("auto-approved commands allow git commit / push only on an explicit request", () => {
+test("explicit request allows git commit / push; auto-approve is not required", () => {
   const { shouldBlockGitCommitOrPush } = require("../out/gitCommandPolicy.js");
   const {
     harborBlockedGitCommandReason,
   } = require("../out/gitCommandGuardExtension.js");
 
-  // Задача без просьбы закоммитить — даже с автоподтверждением блок.
+  // Задача без просьбы закоммитить блокируется.
   const task = "так давай решим задачу ASUIP-3238 но ответвится от дев";
   assert.equal(shouldBlockGitCommitOrPush("git commit -m 'x'", task, true), true);
   assert.equal(shouldBlockGitCommitOrPush("git commit -m 'x'", "", true), true);
@@ -168,7 +168,7 @@ test("auto-approved commands allow git commit / push only on an explicit request
     /blocks `git commit`.*explicitly asked to commit/
   );
 
-  // Явная просьба + автоподтверждение — пропускаем.
+  // Явная просьба — пропускаем.
   assert.equal(shouldBlockGitCommitOrPush("git commit -m 'x'", "закоммить", true), false);
   assert.equal(
     shouldBlockGitCommitOrPush("git commit -m 'x'", "почини тест и сделай коммит", true),
@@ -201,13 +201,21 @@ test("auto-approved commands allow git commit / push only on an explicit request
     /blocks `git push`/
   );
 
-  // Без автоподтверждения commit через shell закрыт всегда.
-  assert.equal(shouldBlockGitCommitOrPush("git commit -m 'x'", "закоммить", false), true);
+  // Явная просьба работает и без автоподтверждения команд в Settings.
+  assert.equal(shouldBlockGitCommitOrPush("git commit -m 'x'", "закоммить", false), false);
+  assert.equal(
+    shouldBlockGitCommitOrPush("git commit -m 'x' && git push", "закоммить и запушь", false),
+    false
+  );
   assert.equal(shouldBlockGitCommitOrPush("git push", "поправь и отправь", false), true);
+  // Просьба закоммитить не разрешает push без просьбы запушить.
+  assert.equal(shouldBlockGitCommitOrPush("git push", "закоммить", false), true);
   assert.match(
     String(harborBlockedGitCommandReason("git push", "", false)),
     /blocks `git push`/
   );
+  // Без просьбы commit через shell по-прежнему заблокирован.
+  assert.equal(shouldBlockGitCommitOrPush("git commit -m 'x'", "сделай фичу", false), true);
   assert.equal(
     harborBlockedGitCommandReason("git add -A && git commit -m 'x'", "закоммить", true) !== undefined,
     true
@@ -235,11 +243,23 @@ test("userRequestsGitCommit / userRequestsGitPush: вопросы и отриц�
   assert.equal(userRequestsGitCommit("закомить"), true);
   assert.equal(userRequestsGitCommit("комитни это"), true);
   assert.equal(userRequestsGitCommit("сделай комит"), true);
+  assert.equal(userRequestsGitCommit("Сделай, пожалуйста, коммит"), true);
+  assert.equal(userRequestsGitCommit("не забудь закоммить"), true);
+  assert.equal(userRequestsGitCommit("закоммитьте и запушите"), true);
+  assert.equal(userRequestsGitCommit("закоммитил уже?"), false);
+  assert.equal(userRequestsGitCommit("ты закоммитил изменения"), false);
+  assert.equal(userRequestsGitCommit("закоммить пока не надо"), false);
   assert.equal(userRequestsGitCommit("поправь, но не комить"), false);
   assert.equal(userRequestsGitCommit("почему закомитил?"), false);
   assert.equal(userRequestsGitCommit("обсудим с комитетом"), false);
 
   assert.equal(userRequestsGitPush("закоммить и запушь"), true);
+  assert.equal(userRequestsGitPush("закоммить и пуш"), true);
+  assert.equal(userRequestsGitPush("сделай пуш"), true);
+  assert.equal(userRequestsGitPush("не забудь запушить"), true);
+  assert.equal(userRequestsGitPush("уже запушено туда"), false);
+  assert.equal(userRequestsGitPush("ты запушил ветку"), false);
+  assert.equal(userRequestsGitPush("запушь пока не надо"), false);
   assert.equal(userRequestsGitPush("push it"), true);
   assert.equal(userRequestsGitPush("закоммить, но не пушь"), false);
   assert.equal(userRequestsGitPush("как запушить ветку?"), false);
@@ -291,7 +311,7 @@ test("lastHookOutputLine: последняя непустая строка бе�
   assert.ok(lastHookOutputLine("x".repeat(500)).length <= 140);
 });
 
-test("auto-approved commands: просьба запушить действует весь чат", () => {
+test("просьба запушить действует весь чат", () => {
   const {
     chatRequestsGitPush,
     shouldBlockGitPush,
@@ -317,10 +337,10 @@ test("auto-approved commands: просьба запушить действует
     undefined
   );
 
-  // Без автоподтверждения история чата не помогает.
+  // Явная просьба в истории чата работает и без автоподтверждения.
   assert.equal(
     shouldBlockGitPush("git push --force-with-lease", current, false, chat),
-    true
+    false
   );
 
   // Никто не просил push — блок.
