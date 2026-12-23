@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { execFile } = require("node:child_process");
+const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
@@ -13,6 +14,7 @@ const path = require("node:path");
  */
 const pluginDir = path.join(__dirname, "..", "harbor-plugins", "gennadiy-provider");
 const authScript = path.join(pluginDir, "auth.mjs");
+const loginScript = path.join(pluginDir, "login.mjs");
 const hasPlugin = fs.existsSync(authScript);
 
 function b64url(value) {
@@ -49,6 +51,29 @@ function runAuth(storeFile, env, args = []) {
           PATH: process.env.PATH,
           HOME: SCRATCH_HOME,
           HARBOR_AUTH_STORE: storeFile,
+          ...env,
+        },
+        timeout: 15000,
+      },
+      (error, stdout, stderr) => {
+        resolve({ code: error ? (error.code ?? 1) : 0, stdout, stderr });
+      }
+    );
+  });
+}
+
+function runLogin(storeFile, env) {
+  return new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      [loginScript],
+      {
+        cwd: pluginDir,
+        env: {
+          PATH: process.env.PATH,
+          HOME: SCRATCH_HOME,
+          HARBOR_AUTH_STORE: storeFile,
+          HARBOR_AUTH_NO_BROWSER: "1",
           ...env,
         },
         timeout: 15000,
@@ -174,4 +199,77 @@ test("plugin auth.mjs fails loudly when the SSO is unreachable", { skip: !hasPlu
   });
   assert.equal(run.code, 1);
   assert.match(run.stderr, /gennadiy-plugin/);
+});
+
+/** Minimal Keycloak device-flow endpoints: /auth/device then /token. */
+function startLoginSso() {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (chunk) => (body += chunk));
+    req.on("end", () => {
+      const params = new URLSearchParams(body);
+      requests.push({ url: req.url, params: Object.fromEntries(params) });
+      res.writeHead(200, { "content-type": "application/json" });
+      if (req.url.includes("/auth/device")) {
+        res.end(
+          JSON.stringify({
+            device_code: "device-1",
+            verification_uri_complete: "https://sso.example/device?code=ABCD",
+            interval: 2,
+            expires_in: 600,
+          })
+        );
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          access_token: fakeJwt({ sub: "u1", email: "user@example.com" }),
+          refresh_token: "refresh-1",
+          expires_in: 1800,
+        })
+      );
+    });
+  });
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      resolve({
+        url: `http://127.0.0.1:${server.address().port}`,
+        requests,
+        close: () => new Promise((done) => server.close(() => done())),
+      });
+    });
+  });
+}
+
+test("plugin login.mjs runs the device flow with PKCE and writes the session", { skip: !hasPlugin }, async () => {
+  const store = tempStore({});
+  const sso = await startLoginSso();
+  try {
+    const run = await runLogin(store.file, {
+      GENNADIY_SSO_URL: sso.url,
+      GENNADIY_SSO_REALM: "common",
+    });
+    assert.equal(run.code, 0, run.stderr);
+    assert.match(run.stderr, /sign in at/);
+    const deviceReq = sso.requests.find((r) => r.url.includes("/auth/device"));
+    const tokenReq = sso.requests.find((r) => r.url.includes("/token"));
+    // The SSO rejects the device request without PKCE
+    // ("Missing parameter: code_challenge_method") — keep both halves wired.
+    assert.equal(deviceReq.params.code_challenge_method, "S256");
+    assert.ok(deviceReq.params.code_challenge);
+    assert.ok(tokenReq.params.code_verifier);
+    assert.equal(
+      createHash("sha256")
+        .update(tokenReq.params.code_verifier)
+        .digest("base64url"),
+      deviceReq.params.code_challenge
+    );
+    const stored = store.read();
+    assert.equal(stored.access, fakeJwt({ sub: "u1", email: "user@example.com" }));
+    assert.equal(stored.refresh, "refresh-1");
+    assert.equal(stored.email, "user@example.com");
+  } finally {
+    await sso.close();
+  }
 });
