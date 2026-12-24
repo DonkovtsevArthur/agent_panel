@@ -1,6 +1,6 @@
   import { panelState } from "./lib/panel-state.js";
   import { host, t, UI_SURFACE } from "./01-bootstrap-i18n.js";
-  import { applyUiFontSize, chatAgentNameEl, chatSearchInput, chatTitleEl, messagesEl, promptEl, settingsScreen } from "./02-dom-refs.js";
+  import { applyUiFontSize, chatAgentNameEl, chatSearchInput, chatTitleEl, messagesEl, promptEl, renderChatWorkspaceLabel, settingsScreen, updateCommitScopeWorkspaceOption } from "./02-dom-refs.js";
   import { playRunFinishedSound } from "./03-notifications.js";
   import { addPendingSelection, awaitingQueuedSendAck, clearMessageQueue, clearPendingAttachments, clearPendingMentions, mergePendingAttachments, promptSuggestionVisible, refreshPromptSuggestion, renderMessageQueue, requestPromptSuggestionIfMissing, setPromptSuggestion } from "./05-composer-core.js";
   import { forceHarborUiRepaint, harborHostAvailable } from "./06-jetbrains-polyfills.js";
@@ -14,9 +14,11 @@
   import { applyModes, fillSettings } from "./13-settings-persist-modes.js";
   import { renamingAgentId, renderAgentsList, renderArchiveList, syncActiveAgentHighlight } from "./14-agents-archive.js";
   import { appendReview, applyLivePlanStatus, applyScmButtons, insertComposerMentions, insertComposerText, presentProposedPlan, sendImplementPlanWithText, setComposerPlanBuild, stripPlanImplementWrapper, syncComposerPlanFromCache } from "./15-plan-build-scm.js";
+  import { applyGitBranch, applyGitCommitDiff, applyGitOpResult, applyGitPanelData } from "./15b-git-panel.js";
   import { appendMessage, renderChatWelcome, renderMessages, setMessageContent, showCopyToast } from "./17-message-render.js";
   import { applySelectedMode, applySelectedReasoningEffort, applySelectedTddMode, armQueueDrainFallback, fillModels, handleAttachUrisEmpty, models, setBusy, setIdleAndDrain, syncIdleAfterComposerInsert, updateReasonPickerVisibility } from "./18-pickers-and-send.js";
   import { copyWebviewSelection, handleHostClipboardImageResult, resolveClipboardTextFromHost } from "./19-clipboard-bindings.js";
+  import { clearAskQuestionCard, handleAskQuestionMessage, refreshAskQuestionCard } from "./20b-question-card.js";
   import { paintAssistantMeta, paintLatestAssistantMeta } from "./21-feed-ux.js";
   import { setContextBreakdown } from "./22-context-popover.js";
   export let userSlashCommands = [];
@@ -82,6 +84,7 @@
         applySelectedReasoningEffort(msg.selectedReasoningEffort, {
           notify: false,
         });
+        applyGitBranch(msg.gitBranch, msg.gitAvailable);
         panelState.editingUserIndex = null;
         panelState.editingUserText = "";
         panelState.editingModelId = "";
@@ -108,6 +111,11 @@
         if (chatTitleEl && msg.chatTitle) {
           chatTitleEl.textContent = msg.chatTitle;
         }
+        if (typeof msg.workspaceName === "string") {
+          panelState.settingsWorkspaceName = msg.workspaceName.trim();
+          updateCommitScopeWorkspaceOption();
+          renderChatWorkspaceLabel();
+        }
         if (msg.contextMax !== undefined || msg.contextUsed !== undefined) {
           setContextUsage(msg.contextUsed || 0, msg.contextMax || contextMax, {
             totalInputTokens: msg.totalInputTokens,
@@ -128,6 +136,7 @@
             typeof msg.runStartedAt === "number" ? msg.runStartedAt : 0,
         });
         renderMessageQueue();
+        refreshAskQuestionCard();
         initStateApplied = true;
         host.postMessage({ type: "initApplied", surface: UI_SURFACE });
         break;
@@ -314,6 +323,7 @@
         });
         break;
       case "showChat": {
+        applyGitBranch(msg.gitBranch, msg.gitAvailable);
         const chatChanged = Boolean(msg.chatId) && msg.chatId !== panelState.activeChatId;
         const prevChatId = panelState.activeChatId;
         if (chatChanged) {
@@ -378,6 +388,11 @@
         if (chatTitleEl && msg.chatTitle) {
           chatTitleEl.textContent = msg.chatTitle;
         }
+        if (typeof msg.workspaceName === "string") {
+          panelState.settingsWorkspaceName = msg.workspaceName.trim();
+          updateCommitScopeWorkspaceOption();
+          renderChatWorkspaceLabel();
+        }
         if (msg.contextMax !== undefined || msg.contextUsed !== undefined) {
           setContextUsage(msg.contextUsed || 0, msg.contextMax || contextMax, {
             totalInputTokens: msg.totalInputTokens,
@@ -401,6 +416,7 @@
           requestPromptSuggestionIfMissing();
         }
         renderMessageQueue();
+        refreshAskQuestionCard();
         {
           const highlight =
             typeof msg.highlightMessageIndex === "number"
@@ -525,6 +541,7 @@
         copyWebviewSelection();
         break;
       case "runFinished":
+        clearAskQuestionCard(msg.chatId);
         playRunFinishedSound(msg.outcome === "error" ? "error" : "success");
         break;
       case "runFailed":
@@ -534,6 +551,7 @@
         if (msg.chatId && panelState.activeChatId && msg.chatId !== panelState.activeChatId) {
           break;
         }
+        clearAskQuestionCard(msg.chatId);
         finishRunWithError(msg.text || "", msg.detail || "");
         break;
       case "append":
@@ -656,6 +674,15 @@
         break;
       case "scmButtons":
         applyScmButtons(msg.reviews || []);
+        break;
+      case "gitPanelData":
+        applyGitPanelData(msg.state);
+        break;
+      case "gitCommitDiff":
+        applyGitCommitDiff(msg);
+        break;
+      case "gitOpResult":
+        applyGitOpResult(msg);
         break;
       case "turnDelta":
       case "assistantDelta":
@@ -964,6 +991,7 @@
           // Do not show turn timing (TTFT → total) under the answer — duration
           // stays only in the sealed tool-group summary («выполнено · …»).
           setAgentStatus("", true);
+          clearAskQuestionCard(msg.chatId);
         }
         break;
       case "stopped":
@@ -974,6 +1002,7 @@
           break;
         }
         try {
+          clearAskQuestionCard(msg.chatId);
           clearStoppedRunArtifacts();
           sealToolGroups();
         } finally {
@@ -1011,7 +1040,11 @@
         });
         setContextBreakdown(null);
         clearMessageQueue(panelState.activeChatId || msg.chatId);
+        clearAskQuestionCard(msg.chatId || panelState.activeChatId);
         setBusy(false);
+        break;
+      case "askQuestion":
+        handleAskQuestionMessage(msg);
         break;
       default: {
         // Exhaustiveness guard (docs/ui-ts-module-plan.md, phase 1): a message

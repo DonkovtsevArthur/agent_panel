@@ -50,6 +50,7 @@ const MODULES = [
   "13-settings-persist-modes.js",
   "14-agents-archive.js",
   "15-plan-build-scm.js",
+  "15b-git-panel.js",
   // Pure helpers — also require()-able by tests/*.test.js (phase 2).
   "lib/feed-time.js",
   "lib/markdown-prep.js",
@@ -61,6 +62,7 @@ const MODULES = [
   "18-pickers-and-send.js",
   "19-clipboard-bindings.js",
   "20-message-router.js",
+  "20b-question-card.js",
   "21-feed-ux.js",
   "22-context-popover.js",
   // Boot order (phase 4): calls every module's init…() in the order above.

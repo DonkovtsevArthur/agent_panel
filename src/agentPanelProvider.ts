@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import * as path from "path";
-import { randomBytes } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
 import {
   IncomingAttachment,
   MessageAttachment,
@@ -33,6 +33,25 @@ import {
   normalizeReasoningEffort,
   type ReasoningEffortLevel,
 } from "./reasoningEffort";
+import {
+  gitCheckoutBranch,
+  gitCherryPick,
+  gitCommit,
+  gitCreateBranch,
+  gitDeleteBranch,
+  gitDiscardPaths,
+  gitFetch,
+  gitMergeBranch,
+  gitPull,
+  gitPush,
+  gitRebaseBranch,
+  gitReset,
+  gitStagePaths,
+  readCommitDiff,
+  readGitPanelState,
+} from "./gitPanel";
+import type { GitCommandResult } from "./gitPanel";
+import { readCurrentBranch, readIsGitRepo } from "./gitGraph";
 import { isBuiltinCommitMessagePrompt, isBuiltinSystemPrompt, resolveUiLanguage } from "./i18n";
 import { abbreviatedPathSuffix, escapeGlobPattern, trimTrailingPathPunctuation } from "./abbreviatedPath";
 import { previewText } from "./agentSteps";
@@ -42,6 +61,13 @@ import { runAgentTurn } from "./agentLoop";
 import type { AgentPhase } from "./agentLoop";
 import type { ContextBreakdown } from "./contextBreakdown";
 import { resolveToolApproval } from "./toolApproval";
+import {
+  ASK_QUESTION_TIMEOUT_MS,
+  cancelPendingAskQuestions,
+  resolveAskQuestionAnswer,
+  setAskQuestionHook,
+  waitForAskQuestionAnswer,
+} from "./askQuestionTool";
 import { buildHarborSettingsPayloadCore } from "./settingsPayload";
 import {
   cancelChatSubagent,
@@ -409,6 +435,8 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     | undefined;
   /** Real on-disk markdown used for Plan «Просмотр» (built-in preview needs file:). */
   private planPreviewUri: vscode.Uri | undefined;
+  /** In-flight `ask_question` cards, re-posted when a webview (re)loads. */
+  private readonly pendingAskQuestions = new Map<string, HostToWebview>();
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -432,6 +460,47 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     }
     this.bindWorkspaceListeners();
     void this.provisionPluginContributedSettings();
+    this.installAskQuestionHook();
+  }
+
+  /**
+   * `ask_question` renders as an interactive card in the panel. Without a chat
+   * surface (or if posting fails) the hook returns `undefined`, so the tool
+   * falls back to the native QuickPick/InputBox path.
+   */
+  private installAskQuestionHook(): void {
+    setAskQuestionHook(async (request) => {
+      if (!this.hasChatSurface) {
+        return undefined;
+      }
+      const requestId = `ask-${Date.now()}-${randomUUID().replace(/-/g, "").slice(0, 8)}`;
+      const chatId = String(request.chatId || this.store.activeChatId || "");
+      const payload: HostToWebview = {
+        type: "askQuestion",
+        requestId,
+        ...(chatId ? { chatId } : {}),
+        question: request.question,
+        options: request.options,
+      };
+      this.pendingAskQuestions.set(requestId, payload);
+      this.postChat(payload);
+      try {
+        return await waitForAskQuestionAnswer(
+          requestId,
+          ASK_QUESTION_TIMEOUT_MS,
+          chatId
+        );
+      } finally {
+        this.pendingAskQuestions.delete(requestId);
+      }
+    });
+  }
+
+  /** Re-deliver pending question cards after a webview (re)loaded. */
+  private repostPendingAskQuestions(): void {
+    for (const payload of this.pendingAskQuestions.values()) {
+      this.postChat(payload);
+    }
   }
 
   /**
@@ -2534,6 +2603,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       agentId: agent?.id || "",
       agentName,
       chatTitle: agentName,
+      workspaceName: this.workspaceDisplayName(),
       chatId: this.store.activeChatId || "",
       branches,
       contextUsed: this.contextTokens,
@@ -2548,6 +2618,8 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       lastCacheReadTokens: this.activeLastRequestUsage().cacheReadTokens,
       scrollTop: this.store.chats[this.store.activeChatId || ""]?.scrollTop,
       status: this.chatStatusState.get(this.store.activeChatId || "") || null,
+      gitBranch: await this.workspaceGitBranch(),
+      gitAvailable: await this.workspaceGitAvailable(),
       providerConnStatus,
       fontSize: getConfig().fontSize,
     };
@@ -2576,6 +2648,69 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     });
   }
 
+  private gitWorkspaceCwd(): string | undefined {
+    return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  }
+
+  private async workspaceGitBranch(): Promise<string | undefined> {
+    const cwd = this.gitWorkspaceCwd();
+    if (!cwd) {
+      return undefined;
+    }
+    return readCurrentBranch(cwd);
+  }
+
+  private async workspaceGitAvailable(): Promise<boolean> {
+    const cwd = this.gitWorkspaceCwd();
+    if (!cwd) {
+      return false;
+    }
+    return readIsGitRepo(cwd);
+  }
+
+  private async postGitPanelData(): Promise<void> {
+    const cwd = this.gitWorkspaceCwd();
+    if (!cwd) {
+      this.postChat({
+        type: "gitPanelData",
+        state: {
+          branches: [],
+          files: [],
+          layout: { nodes: [], edges: [], laneRows: [], columnCount: 0 },
+          error: "No workspace folder open",
+        },
+      });
+      return;
+    }
+    const state = await readGitPanelState(cwd);
+    this.postChat({ type: "gitPanelData", state });
+  }
+
+  private async runGitPanelAction(
+    action: string,
+    run: (cwd: string) => Promise<GitCommandResult>
+  ): Promise<void> {
+    const cwd = this.gitWorkspaceCwd();
+    if (!cwd) {
+      this.postChat({
+        type: "gitOpResult",
+        action,
+        ok: false,
+        error: "No workspace folder open",
+      });
+      return;
+    }
+    const result = await run(cwd);
+    this.postChat({
+      type: "gitOpResult",
+      action,
+      ok: result.ok,
+      error: result.error,
+      output: result.output,
+    });
+    await this.postGitPanelData();
+  }
+
   private async onMessage(message: WebviewToHost): Promise<void> {
     switch (message.type) {
       case "promptSuggestionDebug" as WebviewToHost["type"]:
@@ -2596,7 +2731,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           this.pendingSettingsOpenMcp = false;
           this.pendingSettingsSection = undefined;
         } else {
-          void this.postInit();
+          void this.postInit().then(() => this.repostPendingAskQuestions());
           void this.postSlashCommandsList();
         }
         break;
@@ -2912,6 +3047,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         // lag behind after a switch, and then Stop aborted nothing at all.
         const stopChatId = message.chatId || this.store.activeChatId;
         this.abortChatRun(stopChatId, "user-stop");
+        cancelPendingAskQuestions(stopChatId);
         this.setStatusForChat(stopChatId, "", true);
         this.postRegenerateState();
         this.postChat({
@@ -3086,6 +3222,114 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         this.pendingScmReturnRefresh = true;
         await vscode.commands.executeCommand("workbench.view.scm");
         break;
+      case "gitPanelRequest":
+        await this.postGitPanelData();
+        break;
+      case "gitShowCommit": {
+        const cwd = this.gitWorkspaceCwd();
+        if (!cwd) {
+          this.postChat({
+            type: "gitCommitDiff",
+            hash: String(message.hash || ""),
+            text: "",
+            error: "No workspace folder open",
+          });
+          break;
+        }
+        const hash = String(message.hash || "");
+        const diff = await readCommitDiff(cwd, hash);
+        this.postChat({
+          type: "gitCommitDiff",
+          hash,
+          text: diff.text,
+          error: diff.error,
+        });
+        break;
+      }
+      case "gitStagePaths":
+        await this.runGitPanelAction("stage", (cwd) =>
+          gitStagePaths(
+            cwd,
+            Array.isArray(message.paths) ? message.paths : [],
+            message.stage !== false
+          )
+        );
+        break;
+      case "gitDiscardPaths":
+        await this.runGitPanelAction("discard", (cwd) =>
+          gitDiscardPaths(cwd, Array.isArray(message.paths) ? message.paths : [])
+        );
+        break;
+      case "gitCommit":
+        await this.runGitPanelAction("commit", (cwd) =>
+          gitCommit(
+            cwd,
+            String(message.message || ""),
+            Array.isArray(message.paths) ? message.paths : undefined,
+            message.amend === true
+          )
+        );
+        break;
+      case "gitCheckoutBranch":
+        await this.runGitPanelAction("checkout", (cwd) =>
+          gitCheckoutBranch(cwd, String(message.name || ""))
+        );
+        break;
+      case "gitCreateBranch":
+        await this.runGitPanelAction("createBranch", (cwd) =>
+          gitCreateBranch(
+            cwd,
+            String(message.name || ""),
+            message.startPoint ? String(message.startPoint) : undefined
+          )
+        );
+        break;
+      case "gitDeleteBranch":
+        await this.runGitPanelAction("deleteBranch", (cwd) =>
+          gitDeleteBranch(
+            cwd,
+            String(message.name || ""),
+            message.force === true
+          )
+        );
+        break;
+      case "gitMergeBranch":
+        await this.runGitPanelAction("merge", (cwd) =>
+          gitMergeBranch(cwd, String(message.name || ""))
+        );
+        break;
+      case "gitRebaseBranch":
+        await this.runGitPanelAction("rebase", (cwd) =>
+          gitRebaseBranch(cwd, String(message.name || ""))
+        );
+        break;
+      case "gitCherryPick":
+        await this.runGitPanelAction("cherryPick", (cwd) =>
+          gitCherryPick(cwd, String(message.hash || ""))
+        );
+        break;
+      case "gitReset":
+        await this.runGitPanelAction("reset", (cwd) =>
+          gitReset(
+            cwd,
+            String(message.hash || ""),
+            message.mode === "soft" || message.mode === "mixed"
+              ? message.mode
+              : "hard"
+          )
+        );
+        break;
+      case "gitPush":
+        await this.runGitPanelAction("push", (cwd) =>
+          gitPush(cwd, message.setUpstream === true)
+        );
+        break;
+      case "gitPull":
+        await this.runGitPanelAction("pull", (cwd) => gitPull(cwd));
+        break;
+      case "gitFetch":
+        await this.runGitPanelAction("fetch", (cwd) => gitFetch(cwd));
+        break;
       case "openExternal": {
         const raw = message.url?.trim();
         if (raw && /^https?:\/\//i.test(raw)) {
@@ -3151,6 +3395,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         resolveToolApproval(
           String(message.requestId || ""),
           message.approved === true
+        );
+        break;
+      case "askQuestionResult":
+        resolveAskQuestionAnswer(
+          String(message.requestId || ""),
+          message.answer == null ? null : String(message.answer)
         );
         break;
       case "cancelSubagent": {
@@ -5861,6 +6111,15 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     }
   }
 
+  /** Project (workspace folder) name for the panel's header breadcrumb. */
+  private workspaceDisplayName(): string {
+    return (
+      vscode.workspace.workspaceFolders?.[0]?.name ||
+      vscode.workspace.name ||
+      ""
+    );
+  }
+
   private postSettings(): void {
     const config = getConfig();
     const payload = {
@@ -5868,10 +6127,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       settings: {
         ...buildHarborSettingsPayloadCore(config, { resolveVision: true }),
         modes: this.serializeModesForUi(),
-        workspaceName:
-          vscode.workspace.workspaceFolders?.[0]?.name ||
-          vscode.workspace.name ||
-          "",
+        workspaceName: this.workspaceDisplayName(),
         figma: this.getFigmaStatusPayload(),
         providerConnStatuses: this.getProviderConnStatusesPayload(),
       },
@@ -6952,6 +7208,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       agentId: this.store.activeAgentId || "",
       agentName,
       chatTitle: agentName,
+      workspaceName: this.workspaceDisplayName(),
       contextUsed: this.contextTokens,
       contextMax: getContextWindow(this.selectedModel),
       contextBreakdown:
@@ -6965,6 +7222,8 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       chatId: this.store.activeChatId || "",
       scrollTop: getActiveChat(this.store)?.scrollTop,
       status: this.chatStatusState.get(this.store.activeChatId || "") || null,
+      gitBranch: await this.workspaceGitBranch(),
+      gitAvailable: await this.workspaceGitAvailable(),
       modes: this.serializeModesForUi(),
       fontSize: config.fontSize,
       fullscreen: Boolean(this.fullscreenPanel),
@@ -7078,12 +7337,14 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   <section id="chatScreen" class="screen chat-screen" hidden>
     <div class="chat-top">
       <button type="button" class="icon-btn" id="toggleAgentsRailBtn" title="Agents" aria-label="Agents" aria-pressed="false">
-        <span class="material-symbols-outlined" aria-hidden="true">menu</span>
+        <span class="material-symbols-outlined" aria-hidden="true">menu_open</span>
       </button>
       <div class="chat-top-text">
+        <span id="chatWorkspaceIcon" class="material-symbols-outlined chat-workspace-icon" aria-hidden="true" hidden>folder</span>
+        <span id="chatWorkspaceName" class="chat-workspace-name" hidden></span>
+        <span id="chatWorkspaceSep" class="chat-workspace-sep" aria-hidden="true" hidden>/</span>
         <div id="chatAgentName" class="chat-agent-name">Agent</div>
         <div id="chatTitle" class="chat-title" hidden></div>
-        <div id="providerConnStatus" class="provider-conn-status" data-state="unknown" hidden>Status: Unknown</div>
       </div>
     </div>
     <div id="chatBranches" class="chat-branches" hidden role="tablist" aria-label="Conversation branches"></div>
@@ -7110,6 +7371,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       <div id="composerScmActions" class="composer-scm-actions" hidden></div>
       <div id="mentionMenu" class="mention-menu" role="listbox" hidden></div>
       <div id="messageQueue" class="message-queue" hidden role="list" aria-label="Queued messages"></div>
+      <div class="chat-git-branch-row" id="chatGitBranch" hidden title="">
+        <span class="chat-git-branch">
+          <span class="material-symbols-outlined" aria-hidden="true">account_tree</span>
+          <span class="chat-git-branch-name" id="chatGitBranchName"></span>
+        </span>
+      </div>
       <div class="composer" id="composer" data-mode="agent">
         <div id="selectionPreview" class="selection-preview" hidden></div>
         <div id="attachPreview" class="attach-preview" hidden></div>
@@ -7188,6 +7455,105 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     </div>
     <div id="archiveList" class="agents-list"></div>
   </section>
+
+
+  <section id="gitScreen" class="screen git-screen" hidden>
+    <div class="git-top">
+      <button type="button" class="icon-btn" id="gitBackBtn" title="Back to chat" aria-label="Back to chat">
+        <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+      </button>
+      <div class="agents-title" id="gitScreenTitle">Git</div>
+      <button type="button" class="icon-btn" id="gitRefreshBtn" title="Refresh" aria-label="Refresh">
+        <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+      </button>
+    </div>
+    <div class="git-toolbar">
+      <span class="git-current-branch" id="gitCurrentBranch" title="Current branch"></span>
+      <div class="git-tabs" role="tablist">
+        <button type="button" class="git-tab is-active" data-git-tab="graph" role="tab">Graph</button>
+        <button type="button" class="git-tab" data-git-tab="files" role="tab">Files</button>
+        <button type="button" class="git-tab" data-git-tab="branches" role="tab">Branches</button>
+      </div>
+      <div class="git-remote-actions">
+        <button type="button" class="text-btn git-tool-btn" id="gitFetchBtn">Fetch</button>
+        <button type="button" class="text-btn git-tool-btn" id="gitPullBtn">Pull</button>
+        <button type="button" class="text-btn git-tool-btn" id="gitPushBtn">Push</button>
+        <label class="git-upstream-toggle" title="Set upstream on push">
+          <input type="checkbox" id="gitPushSetUpstream" />
+          <span>-u</span>
+        </label>
+      </div>
+    </div>
+    <div id="gitStatusLine" class="git-status-line" hidden></div>
+    <div id="gitPaneGraph" class="git-pane git-pane-graph">
+      <div id="gitGraphList" class="git-graph-list"></div>
+      <div id="gitDiffPanel" class="git-diff-panel" hidden>
+        <div class="git-diff-head">
+          <span class="git-diff-title" id="gitDiffTitle"></span>
+          <span class="git-diff-actions">
+            <select id="gitResetMode" class="settings-input git-reset-mode" title="Reset mode">
+              <option value="soft">soft</option>
+              <option value="mixed">mixed</option>
+              <option value="hard">hard</option>
+            </select>
+            <button type="button" class="text-btn git-tool-btn" id="gitResetBtn">Reset</button>
+            <button type="button" class="text-btn git-tool-btn" id="gitCherryPickFromDiffBtn">Cherry-pick</button>
+            <button type="button" class="icon-btn" id="gitDiffCloseBtn" title="Close" aria-label="Close">
+              <span class="material-symbols-outlined" aria-hidden="true">close</span>
+            </button>
+          </span>
+        </div>
+        <pre id="gitDiffBody" class="git-diff-body"></pre>
+      </div>
+    </div>
+    <div id="gitPaneFiles" class="git-pane git-pane-files" hidden>
+      <div class="git-files-toolbar">
+        <button type="button" class="text-btn git-tool-btn" id="gitStageAllBtn">Stage all</button>
+        <button type="button" class="text-btn git-tool-btn" id="gitUnstageAllBtn">Unstage all</button>
+      </div>
+      <div id="gitFilesTree" class="git-files-tree"></div>
+      <div class="git-commit-box">
+        <textarea id="gitCommitMessage" class="git-commit-input" rows="2" placeholder="Commit message"></textarea>
+        <button type="button" class="text-btn git-commit-btn" id="gitCommitBtn">Commit</button>
+      </div>
+    </div>
+    <div id="gitPaneBranches" class="git-pane git-pane-branches" hidden>
+      <div class="git-branch-create">
+        <input id="gitNewBranchName" class="settings-input git-branch-input" type="text" placeholder="New branch name" />
+        <button type="button" class="text-btn git-tool-btn" id="gitCreateBranchBtn">Create</button>
+      </div>
+      <div id="gitBranchList" class="git-branch-list"></div>
+      <div class="git-branch-ops">
+        <div class="git-branch-op-row">
+          <input id="gitMergeInput" class="settings-input git-branch-input" type="text" placeholder="Branch to merge" />
+          <button type="button" class="text-btn git-tool-btn" id="gitMergeBtn">Merge</button>
+        </div>
+        <div class="git-branch-op-row">
+          <input id="gitRebaseInput" class="settings-input git-branch-input" type="text" placeholder="Rebase onto" />
+          <button type="button" class="text-btn git-tool-btn" id="gitRebaseBtn">Rebase</button>
+        </div>
+        <div class="git-branch-op-row">
+          <input id="gitCherryPickInput" class="settings-input git-branch-input" type="text" placeholder="Commit hash" />
+          <button type="button" class="text-btn git-tool-btn" id="gitCherryPickBtn">Cherry-pick</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <div id="gitConfirmModal" class="settings-modal" hidden>
+    <div class="settings-modal-backdrop" data-git-confirm-dismiss="1"></div>
+    <div class="settings-modal-card git-confirm-card" role="dialog" aria-modal="true">
+      <div class="settings-modal-head">
+        <h3 class="settings-modal-title" id="gitConfirmTitle">Confirm</h3>
+      </div>
+      <div class="settings-modal-body">
+        <p class="settings-section-note" id="gitConfirmText"></p>
+      </div>
+      <div class="settings-modal-foot">
+        <button type="button" class="text-btn" id="gitConfirmCancelBtn">Cancel</button>
+        <button type="button" class="text-btn settings-modal-done" id="gitConfirmOkBtn">OK</button>
+      </div>
+    </div>
+  </div>
 
   <section id="settingsScreen" class="screen" hidden>
     <div id="settingsSaveStatus" class="settings-save-status" hidden>Saved</div>

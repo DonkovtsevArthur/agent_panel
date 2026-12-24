@@ -2,7 +2,7 @@
   import { host, state, t } from "./01-bootstrap-i18n.js";
   import { attachPreviewEl, chatScreen, composerDropHintEl, composerEl, composerPlanActionsEl, composerPlusBtn, composerPlusEl, composerPlusMenu, composerScmActionsEl, composerWrapEl, mentionMenuEl, messageQueueEl, messagesEl, modeLabel, modelLabel, modelMenu, modelPicker, modelTrigger, modeMenu, modePicker, modeTrigger, promptEl, promptSuggestionRequested, reasonLabel, reasonMenu, reasonPicker, reasonTrigger, selectionPreviewEl, sendBtn } from "./02-dom-refs.js";
   import { CHECK_ICON, DEFAULT_MODELS, HEART_ICON, localizeModeMeta, runStartedAtByChat } from "./04-i18n-apply.js";
-  import { attachmentPayload, buildMessageWithMentions, buildMessageWithSelections, clearPendingAttachments, clearPendingMentions, clearPendingSelections, clearPromptSuggestion, composerHasContent, enqueueComposerMessage, parseSlashCommand, removePendingAttachment, removePendingMention, removePendingSelection, removeQueuedMessage, restoreQueuedMessage, setPromptBasePlaceholder, tryDrainQueue, updateSendButton } from "./05-composer-core.js";
+  import { attachmentPayload, buildMessageWithMentions, buildMessageWithSelections, clearPendingAttachments, clearPendingMentions, clearPendingSelections, clearPromptSuggestion, composerHasContent, enqueueComposerMessage, parseSlashCommand, removePendingAttachment, removePendingMention, removePendingSelection, removeQueuedMessage, restoreQueuedMessage, sendQueuedMessageNow, setPromptBasePlaceholder, tryDrainQueue, updateSendButton } from "./05-composer-core.js";
   import { closeImgLightbox, closeMentionMenu, closeSlashMenu, extractDropUris, imgLightboxEl, ingestDroppedFiles, isFileDrag, mentionOpen, mentionTarget } from "./07-composer-dom.js";
   import { autoResizePrompt, cancelEditingUserMessage, clearDraftPrompt, closeEditModelMenu, closeEditModeMenu, closeEditPlusMenu, closeEditReasonMenu, dropStaleEditComposer, editingModelIdFromOption, editModelMenuOpen, editModeMenuOpen, editPlusMenuOpen, editReasonMenuOpen, findEditModelMenu, findEditModeMenu, findEditPlusMenu, findEditReasonMenu, getEditModelPicker, getEditModePicker, getEditPlusPicker, getEditReasonPicker, pinChatToBottom, placeModelMenu, resetModelMenuPlacement, selectEditingMode, selectEditingModeFromEvent, selectEditingModel, selectEditingModelFromEvent, selectEditingReasonFromEvent, selectEditingReasoningEffort, selectEditPlusItemFromEvent } from "./08-scroll-and-turns.js";
   import { clearSuggestStepsRows, ensureActiveToolGroup, finalizeRunningTimelines, updateLiveStopwatch } from "./09-timeline-tools.js";
@@ -1774,6 +1774,18 @@
 
   if (messageQueueEl) {
     messageQueueEl.addEventListener("click", (event) => {
+      const sendNowBtn =
+        event.target instanceof Element
+          ? event.target.closest(".message-queue-send")
+          : null;
+      if (sendNowBtn && messageQueueEl.contains(sendNowBtn)) {
+        event.preventDefault();
+        event.stopPropagation();
+        sendQueuedMessageNow(
+          /** @type {HTMLElement} */ (sendNowBtn).dataset.queueId || ""
+        );
+        return;
+      }
       const removeBtn =
         event.target instanceof Element
           ? event.target.closest(".message-queue-remove")
@@ -1798,10 +1810,12 @@
       if (event.key !== "Enter" && event.key !== " ") {
         return;
       }
-      const item =
-        event.target instanceof Element
-          ? event.target.closest(".message-queue-item")
-          : null;
+      const target = event.target instanceof Element ? event.target : null;
+      // Row buttons (send now / remove) keep their native button activation.
+      if (target && target.closest(".message-queue-send, .message-queue-remove")) {
+        return;
+      }
+      const item = target ? target.closest(".message-queue-item") : null;
       if (!item || !messageQueueEl.contains(item)) {
         return;
       }

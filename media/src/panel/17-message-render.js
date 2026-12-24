@@ -96,6 +96,49 @@
     }
   }
 
+  const STREAM_EDGE_BLOCKS = "p, .md-p, h1, h2, h3, h4, h5, h6, .md-h, .md-quote";
+
+  /** Last item of a list, descending into the last nested list when present. */
+  function lastListItem(list) {
+    const items = Array.from(list.children).filter((child) => child.tagName === "LI");
+    const item = items[items.length - 1];
+    if (!item) {
+      return null;
+    }
+    const nested = Array.from(item.children).filter(
+      (child) => child.tagName === "UL" || child.tagName === "OL"
+    );
+    return nested.length ? lastListItem(nested[nested.length - 1]) || item : item;
+  }
+
+  /**
+   * Mark the single block where the typing edge is (the caret is CSS ::after on
+   * `.harbor-stream-edge`). Without the mark every paragraph and every list got
+   * its own blinking blue bar while the answer streamed.
+   */
+  function decorateStreamEdge(body) {
+    if (!body) {
+      return;
+    }
+    for (const prev of body.querySelectorAll(".harbor-stream-edge")) {
+      prev.classList.remove("harbor-stream-edge");
+    }
+    const children = Array.from(body.children);
+    for (let i = children.length - 1; i >= 0; i -= 1) {
+      const child = children[i];
+      let edge = null;
+      if (child.matches("ul, ol")) {
+        edge = lastListItem(child);
+      } else if (child.matches(STREAM_EDGE_BLOCKS)) {
+        edge = child;
+      }
+      if (edge) {
+        edge.classList.add("harbor-stream-edge");
+        return;
+      }
+    }
+  }
+
   function stopAssistantStreaming(el) {
     if (!el) {
       return;
@@ -131,6 +174,7 @@
     state.renderedRaw = state.raw;
     state.body.innerHTML = renderInlineMarkdown(state.raw.slice(0, len));
     decorateStreamTail(state.body);
+    decorateStreamEdge(state.body);
     if (panelState.stickToBottom) {
       scrollToBottom();
     }

@@ -311,9 +311,9 @@
   // media/src/panel/lib/panel-state.js
   var require_panel_state = __commonJS({
     "media/src/panel/lib/panel-state.js"(exports, module) {
-      var panelState20 = {};
+      var panelState22 = {};
       if (typeof module !== "undefined" && module.exports) {
-        module.exports = { panelState: panelState20 };
+        module.exports = { panelState: panelState22 };
       }
     }
   });
@@ -322,10 +322,10 @@
   var require_markdown_prep = __commonJS({
     "media/src/panel/lib/markdown-prep.js"(exports, module) {
       var FILE_EXT2 = "ts|tsx|js|jsx|mjs|cjs|json|css|scss|less|sass|md|mdx|py|go|rs|java|kt|kts|vue|svelte|html|htm|yml|yaml|toml|xml|svg|sh|bash|zsh|env|lock|swift|dart|php|rb|cs|cpp|cc|cxx|h|hpp|sql|graphql|gql|proto|txt|csv|gitignore|dockerignore|editorconfig";
-      function escapeHtml15(value) {
+      function escapeHtml17(value) {
         return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
       }
-      __name(escapeHtml15, "escapeHtml");
+      __name(escapeHtml17, "escapeHtml");
       function isFilePath3(value) {
         const s = String(value || "").trim();
         if (!s || /\s/.test(s) || s.includes("://")) {
@@ -450,7 +450,7 @@
       if (typeof module !== "undefined" && module.exports) {
         module.exports = {
           FILE_EXT: FILE_EXT2,
-          escapeHtml: escapeHtml15,
+          escapeHtml: escapeHtml17,
           isFilePath: isFilePath3,
           splitTrailingPunctuation: splitTrailingPunctuation2,
           splitFilePathPunctuation: splitFilePathPunctuation2,
@@ -683,7 +683,7 @@
   var agentsRailBackdrop = document.getElementById("agentsRailBackdrop");
   var agentsScreen = document.getElementById("agentsScreen");
   var archiveScreen2 = document.getElementById("archiveScreen");
-  var settingsScreen = document.getElementById("settingsScreen");
+  var settingsScreen = document.getElementById("settingsScreen"), gitScreen = document.getElementById("gitScreen"), openGitBtn = document.getElementById("openGitBtn");
   var chatScreen = document.getElementById("chatScreen");
   var chatBranchesEl = document.getElementById("chatBranches");
   var agentsListEl = document.getElementById("agentsList");
@@ -780,9 +780,11 @@
   var providerEditCancelBtn = document.getElementById("providerEditCancelBtn");
   var providerEditDoneBtn = document.getElementById("providerEditDoneBtn");
   var toggleAgentsRailBtn = document.getElementById("toggleAgentsRailBtn");
+  var chatWorkspaceIconEl = document.getElementById("chatWorkspaceIcon");
+  var chatWorkspaceNameEl = document.getElementById("chatWorkspaceName");
+  var chatWorkspaceSepEl = document.getElementById("chatWorkspaceSep");
   var chatAgentNameEl = document.getElementById("chatAgentName");
   var chatTitleEl = document.getElementById("chatTitle");
-  var providerConnStatusEl = document.getElementById("providerConnStatus");
   var openChatSearchBtn = document.getElementById("openChatSearchBtn");
   var chatSearchPanel = document.getElementById("chatSearchPanel");
   var chatSearchInput = (
@@ -957,6 +959,22 @@
     }
   }
   __name(updateCommitScopeWorkspaceOption, "updateCommitScopeWorkspaceOption");
+  function renderChatWorkspaceLabel() {
+    const name = String(import_panel_state.panelState.settingsWorkspaceName || "").trim();
+    const visible = name.length > 0;
+    if (chatWorkspaceIconEl) {
+      chatWorkspaceIconEl.hidden = !visible;
+    }
+    if (chatWorkspaceNameEl) {
+      chatWorkspaceNameEl.hidden = !visible;
+      chatWorkspaceNameEl.textContent = name;
+      chatWorkspaceNameEl.title = name;
+    }
+    if (chatWorkspaceSepEl) {
+      chatWorkspaceSepEl.hidden = !visible;
+    }
+  }
+  __name(renderChatWorkspaceLabel, "renderChatWorkspaceLabel");
   var settingsMcpNote = document.getElementById("settingsMcpNote");
   var openMcpServersBtn = document.getElementById("openMcpServersBtn");
   var mcpScreen = document.getElementById("mcpScreen");
@@ -1282,10 +1300,12 @@
   }
   __name(animateCardIn, "animateCardIn");
   function animateStaggerIn(elements, staggerMs) {
-    const list = Array.from(elements || []).filter(
-      (el) => el && !enteredElements.has(el)
-    );
+    const all = Array.from(elements || []).filter(Boolean);
+    const list = all.filter((el) => !enteredElements.has(el));
     list.forEach((el) => enteredElements.add(el));
+    if (all.some((el) => el.closest?.("[data-no-enter-anim]"))) {
+      return;
+    }
     playMany(
       list,
       {
@@ -1523,7 +1543,6 @@
     ".copy-toast",
     ".settings-save-status",
     ".agent-status",
-    ".provider-conn-status",
     ".proposed-plan-body",
     ".chat-search-panel",
     ".chat-search-results",
@@ -1542,7 +1561,6 @@
     ".selection-preview",
     ".composer-drop-hint",
     ".feed-jump",
-    ".feed-sticky-question",
     ".feed-turn-tip",
     ".settings-model-tip"
   ].join(",");
@@ -1606,13 +1624,16 @@
       return;
     }
     if (el.matches(
-      ".copy-toast, .settings-save-status, .feed-sticky-question, .feed-jump, .feed-turn-tip"
+      ".copy-toast, .settings-save-status, .feed-jump, .feed-turn-tip"
     )) {
       play(el, {
         opacity: [0, 1],
         duration: 160,
         ease: MOTION.easeOut
       });
+      return;
+    }
+    if (el.matches(".agents-rail")) {
       return;
     }
     if (el.matches(".screen")) {
@@ -1637,7 +1658,7 @@
       return;
     }
     if (el.matches(
-      ".todo-dock, .composer-plan-actions, .composer-scm-actions, .message-queue, .attach-preview, .selection-preview, .agent-status, .provider-conn-status"
+      ".todo-dock, .composer-plan-actions, .composer-scm-actions, .message-queue, .attach-preview, .selection-preview, .agent-status"
     )) {
       play(el, {
         opacity: [0, 1],
@@ -2149,6 +2170,742 @@
     initPluginsSettings();
   }
   __name(init12bSettingsPlugins, "init12bSettingsPlugins");
+
+  // media/src/panel/15b-git-panel.js
+  var import_markdown_prep2 = __toESM(require_markdown_prep());
+  function gitEl(id) {
+    return (
+      /** @type {any} */
+      document.getElementById(id)
+    );
+  }
+  __name(gitEl, "gitEl");
+  var gitState = null;
+  var gitActiveTab = "graph";
+  var gitSelectedHash = "";
+  var gitStatusIsError = false;
+  var gitPendingConfirm = null;
+  var GIT_LANE_COLORS = [
+    "#4f9cf9",
+    "#e5a23b",
+    "#4caf50",
+    "#c16cf0",
+    "#e5534b",
+    "#39c5cf"
+  ];
+  var GIT_ROW_H = 26;
+  var GIT_LANE_W = 14;
+  var GIT_PAD_X = 8;
+  function gitLaneColor(column) {
+    return GIT_LANE_COLORS[Math.abs(Number(column) || 0) % GIT_LANE_COLORS.length];
+  }
+  __name(gitLaneColor, "gitLaneColor");
+  function gitShortDate(raw) {
+    const d = new Date(String(raw || ""));
+    if (Number.isNaN(d.getTime())) {
+      return "";
+    }
+    try {
+      return d.toLocaleDateString(UI_LANG === "ru" ? "ru-RU" : "en-US", {
+        year: "numeric",
+        month: "short",
+        day: "numeric"
+      });
+    } catch {
+      return d.toISOString().slice(0, 10);
+    }
+  }
+  __name(gitShortDate, "gitShortDate");
+  function setGitStatus(text, isError = false) {
+    const el = gitEl("gitStatusLine");
+    if (!el) {
+      return;
+    }
+    const msg = String(text || "").trim();
+    el.textContent = msg;
+    el.hidden = !msg;
+    el.classList.toggle("is-error", Boolean(isError));
+  }
+  __name(setGitStatus, "setGitStatus");
+  function updateGitTabs() {
+    const root = gitEl("gitScreen");
+    if (!root) {
+      return;
+    }
+    root.querySelectorAll(".git-tab").forEach((btn) => {
+      btn.classList.toggle(
+        "is-active",
+        btn.getAttribute("data-git-tab") === gitActiveTab
+      );
+    });
+    const panes = {
+      graph: gitEl("gitPaneGraph"),
+      files: gitEl("gitPaneFiles"),
+      branches: gitEl("gitPaneBranches")
+    };
+    Object.keys(panes).forEach((key) => {
+      if (panes[key]) {
+        panes[key].hidden = key !== gitActiveTab;
+      }
+    });
+  }
+  __name(updateGitTabs, "updateGitTabs");
+  function renderGitGraph() {
+    const list = gitEl("gitGraphList");
+    if (!list) {
+      return;
+    }
+    const layout = gitState && gitState.layout || {
+      nodes: [],
+      edges: [],
+      laneRows: [],
+      columnCount: 0
+    };
+    const nodes = Array.isArray(layout.nodes) ? layout.nodes : [];
+    if (!nodes.length) {
+      list.innerHTML = `<div class="git-empty">${(0, import_markdown_prep2.escapeHtml)(t("gitNoCommits"))}</div>`;
+      return;
+    }
+    const columnCount = Math.max(1, Number(layout.columnCount) || 1);
+    const svgWidth = Math.max(
+      28,
+      columnCount * GIT_LANE_W + GIT_PAD_X * 2 - 4
+    );
+    const edgesByRow = /* @__PURE__ */ new Map();
+    for (const edge of Array.isArray(layout.edges) ? layout.edges : []) {
+      const row = Number(edge.fromRow);
+      if (!edgesByRow.has(row)) {
+        edgesByRow.set(row, []);
+      }
+      edgesByRow.get(row).push(edge);
+    }
+    const rows = nodes.map((node) => {
+      const row = Number(node.row);
+      const col = Number(node.column);
+      const cx = GIT_PAD_X + col * GIT_LANE_W;
+      const laneRow = (layout.laneRows || [])[row];
+      const lanes = laneRow && Array.isArray(laneRow.lanes) ? laneRow.lanes : [];
+      const parts = [];
+      lanes.forEach((expected, lane) => {
+        if (!expected) {
+          return;
+        }
+        const x = GIT_PAD_X + lane * GIT_LANE_W;
+        const color = gitLaneColor(lane);
+        parts.push(
+          `<line x1="${x}" y1="0" x2="${x}" y2="${GIT_ROW_H}" stroke="${color}" stroke-width="1.6" stroke-opacity="0.75" />`
+        );
+      });
+      for (const edge of edgesByRow.get(row) || []) {
+        const xTo = GIT_PAD_X + Number(edge.toColumn) * GIT_LANE_W;
+        if (Number(edge.toColumn) === col) {
+          continue;
+        }
+        parts.push(
+          `<path d="M ${cx} 13 C ${cx + (xTo > cx ? 6 : -6)} 13, ${xTo + (xTo > cx ? -6 : 6)} 13, ${xTo} 13" fill="none" stroke="${gitLaneColor(
+            Number(edge.toColumn)
+          )}" stroke-width="1.6" stroke-opacity="0.9" />`
+        );
+      }
+      const hasHead = Array.isArray(node.refs) && node.refs.some((r) => r && r.kind === "head");
+      const headRing = hasHead ? ` stroke="var(--vscode-editor-foreground, #ffffff)" stroke-width="1.5"` : "";
+      parts.push(
+        `<circle cx="${cx}" cy="13" r="4.5" fill="${gitLaneColor(col)}"${headRing} />`
+      );
+      const refsHtml = (Array.isArray(node.refs) ? node.refs : []).map(
+        (ref) => `<span class="git-ref git-ref-${(0, import_markdown_prep2.escapeHtml)(
+          String(ref.kind || "other")
+        )}">${(0, import_markdown_prep2.escapeHtml)(String(ref.name || ref.raw || ""))}</span>`
+      ).join(" ");
+      const selected = node.hash && node.hash === gitSelectedHash ? " is-selected" : "";
+      const subject = (0, import_markdown_prep2.escapeHtml)(String(node.subject || ""));
+      const meta = [
+        String(node.shortHash || String(node.hash || "").slice(0, 7)),
+        String(node.author || ""),
+        gitShortDate(node.date)
+      ].filter(Boolean).map((s) => (0, import_markdown_prep2.escapeHtml)(s)).join(" \xB7 ");
+      return `<div class="git-graph-row${selected}" data-git-commit="${(0, import_markdown_prep2.escapeHtml)(
+        String(node.hash || "")
+      )}" role="button" tabindex="0"><svg class="git-graph-svg" width="${svgWidth}" height="${GIT_ROW_H}" viewBox="0 0 ${svgWidth} ${GIT_ROW_H}" aria-hidden="true">${parts.join(
+        ""
+      )}</svg><div class="git-commit-meta"><div class="git-commit-subject">${refsHtml ? `${refsHtml} ` : ""}${subject}</div><div class="git-commit-sub">${meta}</div></div></div>`;
+    }).join("");
+    list.innerHTML = rows;
+  }
+  __name(renderGitGraph, "renderGitGraph");
+  function gitStatusLabel(file) {
+    const status = String(file && file.status || "  ");
+    if (status === "??") {
+      return "U";
+    }
+    const ch = status.trim();
+    return ch || "M";
+  }
+  __name(gitStatusLabel, "gitStatusLabel");
+  function buildGitFileTree(files) {
+    const root = { dirs: /* @__PURE__ */ new Map(), files: [] };
+    for (const file of files) {
+      const parts = String(file.path || "").split("/").filter(Boolean);
+      if (!parts.length) {
+        continue;
+      }
+      let node = root;
+      for (let i = 0; i < parts.length - 1; i += 1) {
+        const dir = parts[i];
+        if (!node.dirs.has(dir)) {
+          node.dirs.set(dir, { dirs: /* @__PURE__ */ new Map(), files: [] });
+        }
+        node = node.dirs.get(dir);
+      }
+      node.files.push({ file, name: parts[parts.length - 1] });
+    }
+    return root;
+  }
+  __name(buildGitFileTree, "buildGitFileTree");
+  function renderGitFileTree(node) {
+    let html = "";
+    for (const [dir, child] of node.dirs) {
+      html += `<div class="git-tree-dir"><div class="git-tree-dirname"><span class="material-symbols-outlined" aria-hidden="true">folder</span>${(0, import_markdown_prep2.escapeHtml)(
+        dir
+      )}</div><div class="git-tree-children">${renderGitFileTree(child)}</div></div>`;
+    }
+    for (const { file, name } of node.files) {
+      const pathAttr = (0, import_markdown_prep2.escapeHtml)(String(file.path || ""));
+      const canStage = file.index === " " || file.index === "?" || file.worktree !== " ";
+      const canUnstage = file.index !== " " && file.index !== "?";
+      const canDiscard = file.worktree !== " " || file.index === "?";
+      html += `<div class="git-file-row" data-git-file="${pathAttr}"><span class="git-file-status git-file-status-${(0, import_markdown_prep2.escapeHtml)(
+        gitStatusLabel(file)
+      )}">${(0, import_markdown_prep2.escapeHtml)(gitStatusLabel(file))}</span><button type="button" class="git-file-name" data-git-file-open="${pathAttr}" title="${file.origPath ? `${(0, import_markdown_prep2.escapeHtml)(String(file.origPath))} \u2192 ${pathAttr}` : pathAttr}">${(0, import_markdown_prep2.escapeHtml)(name)}</button><span class="git-file-actions">` + (canStage ? `<button type="button" class="git-file-action" data-git-file-action="stage" data-git-path="${pathAttr}" title="${(0, import_markdown_prep2.escapeHtml)(
+        t("gitStage")
+      )}" aria-label="${(0, import_markdown_prep2.escapeHtml)(t("gitStage"))}"><span class="material-symbols-outlined" aria-hidden="true">add</span></button>` : "") + (canUnstage ? `<button type="button" class="git-file-action" data-git-file-action="unstage" data-git-path="${pathAttr}" title="${(0, import_markdown_prep2.escapeHtml)(
+        t("gitUnstage")
+      )}" aria-label="${(0, import_markdown_prep2.escapeHtml)(t("gitUnstage"))}"><span class="material-symbols-outlined" aria-hidden="true">remove</span></button>` : "") + (canDiscard ? `<button type="button" class="git-file-action" data-git-file-action="discard" data-git-path="${pathAttr}" title="${(0, import_markdown_prep2.escapeHtml)(
+        t("gitDiscard")
+      )}" aria-label="${(0, import_markdown_prep2.escapeHtml)(t("gitDiscard"))}"><span class="material-symbols-outlined" aria-hidden="true">undo</span></button>` : "") + `</span></div>`;
+    }
+    return html;
+  }
+  __name(renderGitFileTree, "renderGitFileTree");
+  function renderGitFiles() {
+    const treeEl = gitEl("gitFilesTree");
+    if (!treeEl) {
+      return;
+    }
+    const files = gitState && Array.isArray(gitState.files) && gitState.files || [];
+    if (!files.length) {
+      treeEl.innerHTML = `<div class="git-empty">${(0, import_markdown_prep2.escapeHtml)(
+        t("gitNoChanges")
+      )}</div>`;
+      return;
+    }
+    treeEl.innerHTML = renderGitFileTree(buildGitFileTree(files));
+  }
+  __name(renderGitFiles, "renderGitFiles");
+  function renderGitBranches() {
+    const list = gitEl("gitBranchList");
+    if (!list) {
+      return;
+    }
+    const branches = gitState && Array.isArray(gitState.branches) && gitState.branches || [];
+    if (!branches.length) {
+      list.innerHTML = `<div class="git-empty">${(0, import_markdown_prep2.escapeHtml)(
+        t("gitNoBranches")
+      )}</div>`;
+      return;
+    }
+    list.innerHTML = branches.map((branch) => {
+      const name = String(branch.name || "");
+      const nameAttr = (0, import_markdown_prep2.escapeHtml)(name);
+      const current = Boolean(branch.current);
+      const remote = Boolean(branch.remote);
+      const actions = [];
+      if (!current && !remote) {
+        actions.push(
+          `<button type="button" class="text-btn git-branch-btn" data-git-branch-action="checkout" data-git-branch="${nameAttr}">${(0, import_markdown_prep2.escapeHtml)(
+            t("gitCheckout")
+          )}</button>`,
+          `<button type="button" class="text-btn git-branch-btn" data-git-branch-action="merge" data-git-branch="${nameAttr}">${(0, import_markdown_prep2.escapeHtml)(
+            t("gitMerge")
+          )}</button>`,
+          `<button type="button" class="text-btn git-branch-btn" data-git-branch-action="rebase" data-git-branch="${nameAttr}">${(0, import_markdown_prep2.escapeHtml)(
+            t("gitRebase")
+          )}</button>`,
+          `<button type="button" class="text-btn git-branch-btn git-branch-danger" data-git-branch-action="delete" data-git-branch="${nameAttr}">${(0, import_markdown_prep2.escapeHtml)(
+            t("gitDelete")
+          )}</button>`
+        );
+      }
+      return `<div class="git-branch-row${current ? " is-current" : ""}"><span class="git-branch-name">` + (current ? `<span class="material-symbols-outlined" aria-hidden="true">check</span>` : "") + `${nameAttr}` + (remote ? ` <span class="git-branch-remote">${(0, import_markdown_prep2.escapeHtml)(t("gitRemote"))}</span>` : "") + `</span><span class="git-branch-upstream">${(0, import_markdown_prep2.escapeHtml)(
+        String(branch.upstream || "")
+      )}</span><span class="git-branch-actions">${actions.join("")}</span></div>`;
+    }).join("");
+  }
+  __name(renderGitBranches, "renderGitBranches");
+  function renderGitPanel() {
+    const root = gitEl("gitScreen");
+    if (!root) {
+      return;
+    }
+    const branchEl = gitEl("gitCurrentBranch");
+    if (branchEl) {
+      const head = gitState && gitState.head;
+      branchEl.textContent = head ? head : t("gitDetachedHead");
+    }
+    const error = gitState && gitState.error;
+    if (error && !gitStatusIsError) {
+      setGitStatus(String(error), true);
+    }
+    renderGitGraph();
+    renderGitFiles();
+    renderGitBranches();
+    updateGitTabs();
+  }
+  __name(renderGitPanel, "renderGitPanel");
+  function applyGitBranch(branch, available) {
+    const chip = gitEl("chatGitBranch");
+    const nameEl = gitEl("chatGitBranchName");
+    const openBtn = gitEl("openGitBtn");
+    const name = String(branch || "").trim();
+    const hasGit = available !== false;
+    if (openBtn) {
+      openBtn.hidden = !hasGit;
+    }
+    if (!chip || !nameEl) {
+      return;
+    }
+    if (!hasGit || !name) {
+      chip.hidden = true;
+      nameEl.textContent = "";
+      return;
+    }
+    nameEl.textContent = name;
+    chip.title = `${t("gitBranchLabel")}: ${name}`;
+    chip.setAttribute("aria-label", `${t("gitBranchLabel")}: ${name}`);
+    chip.hidden = false;
+  }
+  __name(applyGitBranch, "applyGitBranch");
+  function applyGitPanelData(state2) {
+    gitState = state2 || { branches: [], files: [], layout: { nodes: [], edges: [], laneRows: [], columnCount: 0 } };
+    if (gitState.head !== void 0 || Array.isArray(gitState.branches)) {
+      const available = !gitState.error || Boolean(gitState.head) || Array.isArray(gitState.branches) && gitState.branches.length > 0;
+      applyGitBranch(gitState.head, available);
+    }
+    if (gitSelectedHash) {
+      const nodes = gitState.layout && gitState.layout.nodes || [];
+      if (!nodes.some((n) => n && n.hash === gitSelectedHash)) {
+        gitSelectedHash = "";
+      }
+    }
+    renderGitPanel();
+  }
+  __name(applyGitPanelData, "applyGitPanelData");
+  function applyGitCommitDiff(msg) {
+    const panel = gitEl("gitDiffPanel");
+    const title = gitEl("gitDiffTitle");
+    const body = gitEl("gitDiffBody");
+    if (!panel || !body) {
+      return;
+    }
+    gitSelectedHash = String(msg && msg.hash || "");
+    if (title) {
+      title.textContent = gitSelectedHash.slice(0, 7);
+    }
+    body.textContent = msg && msg.error ? `${t("gitDiffError")}: ${msg.error}` : String(msg && msg.text || "");
+    panel.hidden = false;
+    renderGitGraph();
+  }
+  __name(applyGitCommitDiff, "applyGitCommitDiff");
+  function applyGitOpResult(msg) {
+    const action = String(msg && msg.action || "");
+    if (!msg || !msg.ok) {
+      gitStatusIsError = true;
+      setGitStatus(
+        `${t("gitActionFailed")}${action ? ` (${action})` : ""}: ${msg && msg.error || ""}`,
+        true
+      );
+      return;
+    }
+    gitStatusIsError = false;
+    if (action === "commit") {
+      const input = gitEl("gitCommitMessage");
+      if (input) {
+        input.value = "";
+      }
+    }
+    const firstLine = String((msg.output || "").split(/\r?\n/)[0] || "").trim();
+    setGitStatus(firstLine || t("gitDone"), false);
+  }
+  __name(applyGitOpResult, "applyGitOpResult");
+  function openGitConfirm(text, run) {
+    const modal = gitEl("gitConfirmModal");
+    const textEl = gitEl("gitConfirmText");
+    if (!modal) {
+      if (typeof window !== "undefined" && window.confirm(text)) {
+        run();
+      }
+      return;
+    }
+    gitPendingConfirm = run;
+    if (textEl) {
+      textEl.textContent = text;
+    }
+    modal.hidden = false;
+  }
+  __name(openGitConfirm, "openGitConfirm");
+  function closeGitConfirm() {
+    const modal = gitEl("gitConfirmModal");
+    if (modal) {
+      modal.hidden = true;
+    }
+    gitPendingConfirm = null;
+  }
+  __name(closeGitConfirm, "closeGitConfirm");
+  function requestStage(paths, stage) {
+    const list = (Array.isArray(paths) ? paths : []).filter(Boolean);
+    if (!list.length) {
+      return;
+    }
+    host.postMessage({ type: "gitStagePaths", paths: list, stage: Boolean(stage) });
+  }
+  __name(requestStage, "requestStage");
+  function confirmDiscard(paths) {
+    const list = (Array.isArray(paths) ? paths : []).filter(Boolean);
+    if (!list.length) {
+      return;
+    }
+    openGitConfirm(
+      t("gitConfirmDiscard", list.length),
+      () => host.postMessage({ type: "gitDiscardPaths", paths: list })
+    );
+  }
+  __name(confirmDiscard, "confirmDiscard");
+  function requestBranchAction(action, name) {
+    const branch = String(name || "").trim();
+    if (!action || !branch) {
+      return;
+    }
+    if (action === "checkout") {
+      host.postMessage({ type: "gitCheckoutBranch", name: branch });
+    } else if (action === "merge") {
+      host.postMessage({ type: "gitMergeBranch", name: branch });
+    } else if (action === "rebase") {
+      host.postMessage({ type: "gitRebaseBranch", name: branch });
+    } else if (action === "delete") {
+      openGitConfirm(
+        t("gitConfirmDeleteBranch", branch),
+        () => host.postMessage({ type: "gitDeleteBranch", name: branch })
+      );
+    }
+  }
+  __name(requestBranchAction, "requestBranchAction");
+  function initGitPanel() {
+    const root = gitEl("gitScreen");
+    if (!root) {
+      return;
+    }
+    if (openGitBtn) {
+      openGitBtn.title = t("git");
+      openGitBtn.setAttribute("aria-label", t("git"));
+      openGitBtn.addEventListener("click", () => showScreen("git"));
+    }
+    const titleEl = gitEl("gitScreenTitle");
+    if (titleEl) {
+      titleEl.textContent = t("git");
+    }
+    const backBtn = gitEl("gitBackBtn");
+    if (backBtn) {
+      backBtn.title = t("backToChat");
+      backBtn.setAttribute("aria-label", t("backToChat"));
+      backBtn.addEventListener("click", () => showScreen("chat"));
+    }
+    const refreshBtn = gitEl("gitRefreshBtn");
+    if (refreshBtn) {
+      refreshBtn.title = t("gitRefresh");
+      refreshBtn.setAttribute("aria-label", t("gitRefresh"));
+      refreshBtn.addEventListener(
+        "click",
+        () => host.postMessage({ type: "gitPanelRequest" })
+      );
+    }
+    root.querySelectorAll(".git-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tab = btn.getAttribute("data-git-tab") || "graph";
+        gitActiveTab = tab;
+        updateGitTabs();
+      });
+    });
+    const graphList = gitEl("gitGraphList");
+    if (graphList) {
+      const openCommit = /* @__PURE__ */ __name((target) => {
+        const row = target && target.closest ? target.closest("[data-git-commit]") : null;
+        if (!row) {
+          return;
+        }
+        const hash = row.getAttribute("data-git-commit") || "";
+        if (!hash) {
+          return;
+        }
+        gitSelectedHash = hash;
+        renderGitGraph();
+        host.postMessage({ type: "gitShowCommit", hash });
+      }, "openCommit");
+      graphList.addEventListener("click", (event) => openCommit(event.target));
+      graphList.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          openCommit(event.target);
+        }
+      });
+    }
+    const diffCloseBtn = gitEl("gitDiffCloseBtn");
+    if (diffCloseBtn) {
+      diffCloseBtn.addEventListener("click", () => {
+        const panel = gitEl("gitDiffPanel");
+        if (panel) {
+          panel.hidden = true;
+        }
+        gitSelectedHash = "";
+        renderGitGraph();
+      });
+    }
+    const resetBtn = gitEl("gitResetBtn");
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        const hash = gitSelectedHash;
+        const modeEl = gitEl("gitResetMode");
+        const mode = modeEl && modeEl.value === "soft" ? "soft" : modeEl && modeEl.value === "mixed" ? "mixed" : "hard";
+        if (!hash) {
+          return;
+        }
+        openGitConfirm(
+          t("gitConfirmReset", mode, hash.slice(0, 7)),
+          () => host.postMessage({ type: "gitReset", hash, mode })
+        );
+      });
+    }
+    const cherryPickBtn = gitEl("gitCherryPickFromDiffBtn");
+    if (cherryPickBtn) {
+      cherryPickBtn.addEventListener("click", () => {
+        const hash = gitSelectedHash;
+        if (hash) {
+          host.postMessage({ type: "gitCherryPick", hash });
+        }
+      });
+    }
+    const filesTree = gitEl("gitFilesTree");
+    if (filesTree) {
+      filesTree.addEventListener("click", (event) => {
+        const target = event.target;
+        const openBtn = target && target.closest ? target.closest("[data-git-file-open]") : null;
+        if (openBtn) {
+          const filePath2 = openBtn.getAttribute("data-git-file-open") || "";
+          if (filePath2) {
+            host.postMessage({ type: "openFile", path: filePath2 });
+          }
+          return;
+        }
+        const actionBtn = target && target.closest ? target.closest("[data-git-file-action]") : null;
+        if (!actionBtn) {
+          return;
+        }
+        const action = actionBtn.getAttribute("data-git-file-action");
+        const filePath = actionBtn.getAttribute("data-git-path") || "";
+        if (!filePath) {
+          return;
+        }
+        if (action === "stage") {
+          requestStage([filePath], true);
+        } else if (action === "unstage") {
+          requestStage([filePath], false);
+        } else if (action === "discard") {
+          confirmDiscard([filePath]);
+        }
+      });
+    }
+    const stageAllBtn = gitEl("gitStageAllBtn");
+    if (stageAllBtn) {
+      stageAllBtn.addEventListener("click", () => {
+        const files = gitState && gitState.files || [];
+        requestStage(
+          files.map((f) => f && f.path),
+          true
+        );
+      });
+    }
+    const unstageAllBtn = gitEl("gitUnstageAllBtn");
+    if (unstageAllBtn) {
+      unstageAllBtn.addEventListener("click", () => {
+        const files = gitState && gitState.files || [];
+        requestStage(
+          files.map((f) => f && f.path),
+          false
+        );
+      });
+    }
+    const commitBtn = gitEl("gitCommitBtn");
+    if (commitBtn) {
+      commitBtn.addEventListener("click", () => {
+        const input = gitEl("gitCommitMessage");
+        const message = String(input && input.value || "").trim();
+        if (!message) {
+          setGitStatus(t("gitCommitMessageRequired"), true);
+          return;
+        }
+        host.postMessage({ type: "gitCommit", message });
+      });
+    }
+    const createBranchBtn = gitEl("gitCreateBranchBtn");
+    if (createBranchBtn) {
+      createBranchBtn.addEventListener("click", () => {
+        const input = gitEl("gitNewBranchName");
+        const name = String(input && input.value || "").trim();
+        if (!name) {
+          setGitStatus(t("gitBranchNameRequired"), true);
+          return;
+        }
+        host.postMessage({ type: "gitCreateBranch", name });
+        if (input) {
+          input.value = "";
+        }
+      });
+    }
+    const branchList = gitEl("gitBranchList");
+    if (branchList) {
+      branchList.addEventListener("click", (event) => {
+        const btn = event.target && event.target.closest ? event.target.closest("[data-git-branch-action]") : null;
+        if (!btn) {
+          return;
+        }
+        requestBranchAction(
+          btn.getAttribute("data-git-branch-action"),
+          btn.getAttribute("data-git-branch")
+        );
+      });
+    }
+    const cherryPickBtn2 = gitEl("gitCherryPickBtn");
+    if (cherryPickBtn2) {
+      cherryPickBtn2.addEventListener("click", () => {
+        const input = gitEl("gitCherryPickInput");
+        const hash = String(input && input.value || "").trim();
+        if (!hash) {
+          setGitStatus(t("gitHashRequired"), true);
+          return;
+        }
+        host.postMessage({ type: "gitCherryPick", hash });
+        if (input) {
+          input.value = "";
+        }
+      });
+    }
+    const mergeBtn = gitEl("gitMergeBtn");
+    if (mergeBtn) {
+      mergeBtn.addEventListener("click", () => {
+        const input = gitEl("gitMergeInput");
+        const name = String(input && input.value || "").trim();
+        if (name) {
+          host.postMessage({ type: "gitMergeBranch", name });
+          input.value = "";
+        }
+      });
+    }
+    const rebaseBtn = gitEl("gitRebaseBtn");
+    if (rebaseBtn) {
+      rebaseBtn.addEventListener("click", () => {
+        const input = gitEl("gitRebaseInput");
+        const name = String(input && input.value || "").trim();
+        if (name) {
+          host.postMessage({ type: "gitRebaseBranch", name });
+          input.value = "";
+        }
+      });
+    }
+    const pushBtn = gitEl("gitPushBtn");
+    if (pushBtn) {
+      pushBtn.addEventListener("click", () => {
+        const setUpstreamEl = gitEl("gitPushSetUpstream");
+        host.postMessage({
+          type: "gitPush",
+          setUpstream: Boolean(setUpstreamEl && setUpstreamEl.checked)
+        });
+      });
+    }
+    const pullBtn = gitEl("gitPullBtn");
+    if (pullBtn) {
+      pullBtn.addEventListener(
+        "click",
+        () => host.postMessage({ type: "gitPull" })
+      );
+    }
+    const fetchBtn = gitEl("gitFetchBtn");
+    if (fetchBtn) {
+      fetchBtn.addEventListener(
+        "click",
+        () => host.postMessage({ type: "gitFetch" })
+      );
+    }
+    const confirmOkBtn = gitEl("gitConfirmOkBtn");
+    if (confirmOkBtn) {
+      confirmOkBtn.addEventListener("click", () => {
+        const run = gitPendingConfirm;
+        closeGitConfirm();
+        if (run) {
+          run();
+        }
+      });
+    }
+    const confirmCancelBtn = gitEl("gitConfirmCancelBtn");
+    if (confirmCancelBtn) {
+      confirmCancelBtn.addEventListener("click", closeGitConfirm);
+    }
+    const confirmModal = gitEl("gitConfirmModal");
+    if (confirmModal) {
+      confirmModal.addEventListener("click", (event) => {
+        if (event.target && event.target.getAttribute && event.target.getAttribute("data-git-confirm-dismiss") === "1") {
+          closeGitConfirm();
+        }
+      });
+    }
+    const labels = {
+      gitTabGraph: ".git-tab[data-git-tab='graph']",
+      gitTabFiles: ".git-tab[data-git-tab='files']",
+      gitTabBranches: ".git-tab[data-git-tab='branches']",
+      gitStageAll: "#gitStageAllBtn",
+      gitUnstageAll: "#gitUnstageAllBtn",
+      gitCommit: "#gitCommitBtn",
+      gitCreateBranch: "#gitCreateBranchBtn",
+      gitMerge: "#gitMergeBtn",
+      gitRebase: "#gitRebaseBtn",
+      gitCherryPick: "#gitCherryPickBtn",
+      gitPush: "#gitPushBtn",
+      gitPull: "#gitPullBtn",
+      gitFetch: "#gitFetchBtn",
+      gitReset: "#gitResetBtn",
+      gitConfirmOk: "#gitConfirmOkBtn",
+      gitCancel: "#gitConfirmCancelBtn",
+      gitConfirmTitle: "#gitConfirmTitle"
+    };
+    Object.entries(labels).forEach(([key, selector]) => {
+      const node = document.querySelector(selector);
+      if (node) {
+        node.textContent = t(key);
+      }
+    });
+    const placeholders = {
+      gitCommitPlaceholder: "#gitCommitMessage",
+      gitNewBranchPlaceholder: "#gitNewBranchName",
+      gitCherryPickPlaceholder: "#gitCherryPickInput",
+      gitMergePlaceholder: "#gitMergeInput",
+      gitRebasePlaceholder: "#gitRebaseInput"
+    };
+    Object.entries(placeholders).forEach(([key, selector]) => {
+      const node = document.querySelector(selector);
+      if (node) {
+        node.setAttribute("placeholder", t(key));
+      }
+    });
+  }
+  __name(initGitPanel, "initGitPanel");
 
   // media/src/panel/19-clipboard-bindings.js
   var import_panel_state2 = __toESM(require_panel_state());
@@ -3668,7 +4425,9 @@
         }
         return;
       }
-      const fromAgents = Boolean(agentsScreen && !agentsScreen.hidden);
+      const fromAgents = Boolean(
+        agentsScreen && !agentsScreen.hidden && import_panel_state2.panelState.agentsRailOpen
+      );
       openChatSearch({ fromAgents });
     });
     if (archiveListEl) {
@@ -4380,17 +5139,360 @@
   }
   __name(init19ClipboardBindings, "init19ClipboardBindings");
 
-  // media/src/panel/21-feed-ux.js
+  // media/src/panel/20b-question-card.js
   var import_panel_state3 = __toESM(require_panel_state());
+  var import_markdown_prep3 = __toESM(require_markdown_prep());
+  var askQuestionPending = /* @__PURE__ */ new Map();
+  var askQuestionAnswered = null;
+  var askQuestionCardEl = null;
+  var askQuestionCurrent = null;
+  function askQuestionChatMatches(chatId) {
+    const active = String(import_panel_state3.panelState.activeChatId || "");
+    const id = String(chatId || "");
+    if (!id || !active) {
+      return true;
+    }
+    return id === active;
+  }
+  __name(askQuestionChatMatches, "askQuestionChatMatches");
+  function findAskQuestionForActiveChat() {
+    const active = String(import_panel_state3.panelState.activeChatId || "");
+    for (const payload of askQuestionPending.values()) {
+      if (!payload.chatId || !active || payload.chatId === active) {
+        return payload;
+      }
+    }
+    return null;
+  }
+  __name(findAskQuestionForActiveChat, "findAskQuestionForActiveChat");
+  function formatAskQuestionText(text) {
+    return (0, import_markdown_prep3.escapeHtml)(String(text || "")).replace(/\n/g, "<br />");
+  }
+  __name(formatAskQuestionText, "formatAskQuestionText");
+  function onAskQuestionKeydown(event) {
+    if (!askQuestionCardEl || askQuestionCardEl.hidden) {
+      return;
+    }
+    if (askQuestionCardEl.dataset.state !== "pending" || !askQuestionCurrent) {
+      return;
+    }
+    if (event.isComposing) {
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      submitAskQuestionAnswer(null);
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    const target = (
+      /** @type {HTMLElement | null} */
+      event.target
+    );
+    const inField = Boolean(
+      target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)
+    );
+    if (!inField && /^[1-5]$/.test(event.key)) {
+      const option = (askQuestionCurrent.options || [])[Number(event.key) - 1];
+      if (option) {
+        event.preventDefault();
+        event.stopPropagation();
+        submitAskQuestionAnswer(option.label);
+      }
+    }
+  }
+  __name(onAskQuestionKeydown, "onAskQuestionKeydown");
+  function ensureAskQuestionCardEl() {
+    if (askQuestionCardEl && askQuestionCardEl.isConnected) {
+      return askQuestionCardEl;
+    }
+    if (!composerWrapEl) {
+      return null;
+    }
+    const el = document.createElement("div");
+    el.id = "questionCard";
+    el.className = "question-card";
+    el.hidden = true;
+    el.setAttribute("role", "group");
+    el.innerHTML = `<div class="question-card-head"><span class="material-symbols-outlined question-card-icon" aria-hidden="true">help</span><div class="question-card-question"></div><button type="button" class="icon-btn question-card-dismiss"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div><div class="question-card-options"></div><div class="question-card-answer" hidden></div><div class="question-card-input-row"><input type="text" class="question-card-input" autocomplete="off" spellcheck="false" /><button type="button" class="question-card-send primary"></button></div>`;
+    el.querySelector(".question-card-dismiss")?.addEventListener("click", () => {
+      submitAskQuestionAnswer(null);
+    });
+    el.querySelector(".question-card-options")?.addEventListener("click", (event) => {
+      const rawTarget = (
+        /** @type {Element | null} */
+        event.target
+      );
+      const target = (
+        /** @type {HTMLElement | null} */
+        rawTarget && rawTarget.closest ? rawTarget.closest("[data-option-index]") : null
+      );
+      if (!target || !askQuestionCurrent) {
+        return;
+      }
+      const option = askQuestionCurrent.options[Number(target.dataset.optionIndex)];
+      if (option) {
+        submitAskQuestionAnswer(option.label);
+      }
+    });
+    const input = (
+      /** @type {HTMLInputElement | null} */
+      el.querySelector(".question-card-input")
+    );
+    input?.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing) {
+        return;
+      }
+      event.preventDefault();
+      const text = String(input.value || "").trim();
+      if (text) {
+        submitAskQuestionAnswer(text);
+      }
+    });
+    el.querySelector(".question-card-send")?.addEventListener("click", () => {
+      const text = String(input?.value || "").trim();
+      if (text) {
+        submitAskQuestionAnswer(text);
+      }
+    });
+    if (composerEl && composerEl.parentElement === composerWrapEl) {
+      composerWrapEl.insertBefore(el, composerEl);
+    } else {
+      composerWrapEl.appendChild(el);
+    }
+    window.addEventListener("keydown", onAskQuestionKeydown);
+    askQuestionCardEl = el;
+    return el;
+  }
+  __name(ensureAskQuestionCardEl, "ensureAskQuestionCardEl");
+  function hideAskQuestionCard() {
+    askQuestionCurrent = null;
+    if (askQuestionCardEl) {
+      askQuestionCardEl.hidden = true;
+      askQuestionCardEl.dataset.state = "";
+      askQuestionCardEl.dataset.requestId = "";
+    }
+  }
+  __name(hideAskQuestionCard, "hideAskQuestionCard");
+  function renderAskQuestionAnswered(info) {
+    const el = ensureAskQuestionCardEl();
+    if (!el) {
+      return;
+    }
+    askQuestionCurrent = null;
+    el.dataset.state = "answered";
+    el.dataset.requestId = info.payload.requestId;
+    el.hidden = false;
+    const questionEl = el.querySelector(".question-card-question");
+    if (questionEl) {
+      questionEl.innerHTML = formatAskQuestionText(info.payload.question);
+    }
+    const optionsEl = (
+      /** @type {HTMLElement | null} */
+      el.querySelector(".question-card-options")
+    );
+    if (optionsEl) {
+      optionsEl.innerHTML = "";
+      optionsEl.hidden = true;
+    }
+    const answerEl = (
+      /** @type {HTMLElement | null} */
+      el.querySelector(".question-card-answer")
+    );
+    if (answerEl) {
+      answerEl.textContent = t("questionCardAnswered", info.answer);
+      answerEl.hidden = false;
+    }
+    const inputRow = (
+      /** @type {HTMLElement | null} */
+      el.querySelector(".question-card-input-row")
+    );
+    if (inputRow) {
+      inputRow.hidden = true;
+    }
+    const dismiss = (
+      /** @type {HTMLElement | null} */
+      el.querySelector(".question-card-dismiss")
+    );
+    if (dismiss) {
+      dismiss.hidden = true;
+    }
+  }
+  __name(renderAskQuestionAnswered, "renderAskQuestionAnswered");
+  function renderAskQuestionCard(opts) {
+    const el = ensureAskQuestionCardEl();
+    if (!el) {
+      return;
+    }
+    const pending = findAskQuestionForActiveChat();
+    if (!pending) {
+      if (askQuestionAnswered && askQuestionChatMatches(askQuestionAnswered.chatId)) {
+        renderAskQuestionAnswered(askQuestionAnswered);
+        return;
+      }
+      hideAskQuestionCard();
+      return;
+    }
+    askQuestionCurrent = pending;
+    el.dataset.state = "pending";
+    el.dataset.requestId = pending.requestId;
+    el.hidden = false;
+    const questionEl = el.querySelector(".question-card-question");
+    if (questionEl) {
+      questionEl.innerHTML = formatAskQuestionText(pending.question);
+    }
+    const dismiss = (
+      /** @type {HTMLElement | null} */
+      el.querySelector(".question-card-dismiss")
+    );
+    if (dismiss) {
+      dismiss.hidden = false;
+      const dismissLabel = t("questionCardDismiss");
+      dismiss.title = dismissLabel;
+      dismiss.setAttribute("aria-label", dismissLabel);
+    }
+    const answerEl = (
+      /** @type {HTMLElement | null} */
+      el.querySelector(".question-card-answer")
+    );
+    if (answerEl) {
+      answerEl.hidden = true;
+      answerEl.textContent = "";
+    }
+    const optionsEl = (
+      /** @type {HTMLElement | null} */
+      el.querySelector(".question-card-options")
+    );
+    if (optionsEl) {
+      const options = pending.options || [];
+      optionsEl.innerHTML = options.map(
+        (option, index) => `<button type="button" class="question-card-option" data-option-index="${index}"><span class="question-card-badge">${index + 1}</span><span class="question-card-option-body"><span class="question-card-option-label">${formatAskQuestionText(option.label)}</span>` + (option.description ? `<span class="question-card-option-desc">${formatAskQuestionText(option.description)}</span>` : "") + `</span></button>`
+      ).join("");
+      optionsEl.hidden = options.length === 0;
+    }
+    const inputRow = (
+      /** @type {HTMLElement | null} */
+      el.querySelector(".question-card-input-row")
+    );
+    if (inputRow) {
+      inputRow.hidden = false;
+    }
+    const input = (
+      /** @type {HTMLInputElement | null} */
+      el.querySelector(".question-card-input")
+    );
+    if (input) {
+      const placeholder = t("questionCardPlaceholder");
+      input.value = "";
+      input.placeholder = placeholder;
+      input.setAttribute("aria-label", placeholder);
+      if (opts && opts.focusInput) {
+        try {
+          input.focus({ preventScroll: true });
+        } catch {
+        }
+      }
+    }
+    const send = (
+      /** @type {HTMLElement | null} */
+      el.querySelector(".question-card-send")
+    );
+    if (send) {
+      send.textContent = t("questionCardSend");
+    }
+  }
+  __name(renderAskQuestionCard, "renderAskQuestionCard");
+  function submitAskQuestionAnswer(answer) {
+    const payload = askQuestionCurrent;
+    if (!payload || askQuestionCardEl?.dataset.state !== "pending") {
+      return;
+    }
+    askQuestionPending.delete(payload.requestId);
+    askQuestionCurrent = null;
+    host.postMessage({
+      type: "askQuestionResult",
+      requestId: payload.requestId,
+      answer: answer == null ? null : String(answer)
+    });
+    if (answer == null) {
+      askQuestionAnswered = null;
+      hideAskQuestionCard();
+      return;
+    }
+    askQuestionAnswered = {
+      chatId: payload.chatId,
+      payload,
+      answer: String(answer)
+    };
+    renderAskQuestionAnswered(askQuestionAnswered);
+  }
+  __name(submitAskQuestionAnswer, "submitAskQuestionAnswer");
+  function handleAskQuestionMessage(msg) {
+    const requestId = String(msg.requestId || "").trim();
+    const question = String(msg.question || "").trim();
+    if (!requestId || !question) {
+      return;
+    }
+    const rawOptions = Array.isArray(msg.options) ? msg.options : [];
+    const options = rawOptions.map((raw) => {
+      if (typeof raw === "string") {
+        return { label: raw.trim() };
+      }
+      if (raw && typeof raw === "object") {
+        const obj = (
+          /** @type {{ label?: unknown, description?: unknown }} */
+          raw
+        );
+        const label = String(obj.label || "").trim();
+        const description = String(obj.description || "").trim();
+        return description ? { label, description } : { label };
+      }
+      return { label: "" };
+    }).filter((option) => option.label);
+    const payload = {
+      requestId,
+      chatId: String(msg.chatId || ""),
+      question,
+      options
+    };
+    askQuestionPending.set(requestId, payload);
+    askQuestionAnswered = null;
+    if (askQuestionChatMatches(payload.chatId)) {
+      renderAskQuestionCard({ focusInput: true });
+    }
+  }
+  __name(handleAskQuestionMessage, "handleAskQuestionMessage");
+  function refreshAskQuestionCard() {
+    renderAskQuestionCard({ focusInput: false });
+  }
+  __name(refreshAskQuestionCard, "refreshAskQuestionCard");
+  function clearAskQuestionCard(chatId) {
+    const target = String(chatId || import_panel_state3.panelState.activeChatId || "");
+    for (const [id, payload] of [...askQuestionPending.entries()]) {
+      if (!target || !payload.chatId || payload.chatId === target) {
+        askQuestionPending.delete(id);
+      }
+    }
+    if (askQuestionAnswered && (!target || !askQuestionAnswered.chatId || askQuestionAnswered.chatId === target)) {
+      askQuestionAnswered = null;
+    }
+    renderAskQuestionCard({ focusInput: false });
+  }
+  __name(clearAskQuestionCard, "clearAskQuestionCard");
+
+  // media/src/panel/21-feed-ux.js
+  var import_panel_state4 = __toESM(require_panel_state());
   var import_feed_time = __toESM(require_feed_time());
-  var import_markdown_prep2 = __toESM(require_markdown_prep());
+  var import_markdown_prep4 = __toESM(require_markdown_prep());
   var import_plan_summary = __toESM(require_plan_summary());
   var FEED_TICK_STEP = 8;
   var FEED_MAP_MIN_HEIGHT = 80;
   var feedMapRetryTimer = 0;
   var FEED_JUMP_DISTANCE_PX = 240;
   var feedOverlayEl = null;
-  var feedStickyEl = null;
   var feedMapEl = null;
   var feedTipEl = null;
   var feedJumpEl = null;
@@ -4432,7 +5534,7 @@
   __name(feedSeparatorLabel, "feedSeparatorLabel");
   function feedPrevTs(index) {
     for (let i = index - 1; i >= 0; i -= 1) {
-      const ts = Number(import_panel_state3.panelState.uiMessagesCache[i]?.ts) || 0;
+      const ts = Number(import_panel_state4.panelState.uiMessagesCache[i]?.ts) || 0;
       if (ts > 0) {
         return ts;
       }
@@ -4444,7 +5546,7 @@
     if (!turnEl || typeof index !== "number") {
       return;
     }
-    const item = import_panel_state3.panelState.uiMessagesCache[index];
+    const item = import_panel_state4.panelState.uiMessagesCache[index];
     if (!item) {
       return;
     }
@@ -4564,8 +5666,8 @@
   }
   __name(paintAssistantMeta, "paintAssistantMeta");
   function paintLatestAssistantMeta() {
-    for (let i = import_panel_state3.panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
-      if (import_panel_state3.panelState.uiMessagesCache[i]?.role === "assistant") {
+    for (let i = import_panel_state4.panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+      if (import_panel_state4.panelState.uiMessagesCache[i]?.role === "assistant") {
         paintAssistantMeta(i);
         return;
       }
@@ -4598,7 +5700,7 @@
     const top = messagesEl.getBoundingClientRect().top;
     const offset = wrap.getBoundingClientRect().top - top - 8;
     messagesEl.scrollTop += offset;
-    import_panel_state3.panelState.stickToBottom = isNearBottom();
+    import_panel_state4.panelState.stickToBottom = isNearBottom();
     scheduleFeedUpdate();
   }
   __name(scrollFeedToTurn, "scrollFeedToTurn");
@@ -4609,19 +5711,6 @@
     if (!feedOverlayEl || !feedOverlayEl.isConnected) {
       feedOverlayEl = document.createElement("div");
       feedOverlayEl.className = "feed-overlay";
-      feedStickyEl = document.createElement("button");
-      feedStickyEl.type = "button";
-      feedStickyEl.className = "feed-sticky-question";
-      feedStickyEl.hidden = true;
-      feedStickyEl.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span><span class="feed-sticky-text"></span><span class="feed-sticky-count"></span>`;
-      feedStickyEl.addEventListener("click", () => {
-        const wraps = feedUserWraps();
-        const idx = Number(feedStickyEl.dataset.turn);
-        if (Number.isInteger(idx) && wraps[idx]) {
-          scrollFeedToTurn(wraps[idx]);
-        }
-      });
-      feedOverlayEl.appendChild(feedStickyEl);
       feedMapEl = document.createElement("div");
       feedMapEl.className = "feed-turn-map";
       feedMapEl.hidden = true;
@@ -4727,27 +5816,6 @@
     }
     const wraps = feedUserWraps();
     const current = feedCurrentTurnIndex(wraps, top);
-    let showSticky = false;
-    if (current >= 0) {
-      const wrap = wraps[current];
-      const turn = wrap.parentElement;
-      const wrapBottom = wrap.getBoundingClientRect().bottom;
-      const turnBottom = turn ? turn.getBoundingClientRect().bottom : 0;
-      if (wrapBottom < top + 2 && turnBottom > top + 56) {
-        const msg = wrap.querySelector(".msg.user");
-        const raw = feedUserSummary(msg);
-        if (raw) {
-          showSticky = true;
-          feedStickyEl.dataset.turn = String(current);
-          feedStickyEl.querySelector(".feed-sticky-text").textContent = raw;
-          feedStickyEl.querySelector(".feed-sticky-count").textContent = wraps.length > 1 ? `${current + 1} / ${wraps.length}` : "";
-          feedStickyEl.title = t("feedStickyTitle");
-        }
-      }
-    }
-    if (feedStickyEl) {
-      feedStickyEl.hidden = !showSticky;
-    }
     const scrollable = messagesEl.scrollHeight > messagesEl.clientHeight * 1.3;
     const mapHeight = Math.round(mRect.height) || messagesEl.clientHeight;
     const tooLow = mapHeight < FEED_MAP_MIN_HEIGHT;
@@ -4778,7 +5846,7 @@
             0,
             80
           );
-          html += `<button type="button" class="feed-turn-tick${i === Math.max(0, current) ? " is-current" : ""}" data-turn="${i}" data-tip="${(0, import_markdown_prep2.escapeHtml)(raw)}" aria-label="${(0, import_markdown_prep2.escapeHtml)(`${i + 1}. ${raw}`)}"></button>`;
+          html += `<button type="button" class="feed-turn-tick${i === Math.max(0, current) ? " is-current" : ""}" data-turn="${i}" data-tip="${(0, import_markdown_prep4.escapeHtml)(raw)}" aria-label="${(0, import_markdown_prep4.escapeHtml)(`${i + 1}. ${raw}`)}"></button>`;
         });
         feedMapEl.innerHTML = html;
         feedMapEl.querySelectorAll(".feed-turn-tick").forEach((tick, i) => {
@@ -4877,7 +5945,7 @@
   __name(init21FeedUx, "init21FeedUx");
 
   // media/src/panel/22-context-popover.js
-  var import_markdown_prep3 = __toESM(require_markdown_prep());
+  var import_markdown_prep5 = __toESM(require_markdown_prep());
   var CONTEXT_CATEGORY_LABEL_KEYS = {
     messages: "contextCatMessages",
     systemTools: "contextCatSystemTools",
@@ -4945,19 +6013,19 @@
       cls.push("is-muted");
     }
     const pct = options.noPct ? "\u2014" : `${formatContextPercent(tokens, max, 1)} %`;
-    const title = options.title ? ` title="${(0, import_markdown_prep3.escapeHtml)(options.title)}"` : "";
+    const title = options.title ? ` title="${(0, import_markdown_prep5.escapeHtml)(options.title)}"` : "";
     const countKey = `${id}:${label}`;
-    return `<div class="${cls.join(" ")}"${title}><span class="context-pop-swatch ctx-c-${(0, import_markdown_prep3.escapeHtml)(id)}" aria-hidden="true"></span><span class="context-pop-name">${(0, import_markdown_prep3.escapeHtml)(label)}</span><span class="context-pop-tokens" data-ctx-count="${tokens}" data-ctx-count-key="${(0, import_markdown_prep3.escapeHtml)(countKey)}">${(0, import_markdown_prep3.escapeHtml)(formatContextTokens(tokens))}</span><span class="context-pop-pct">${(0, import_markdown_prep3.escapeHtml)(pct)}</span></div>`;
+    return `<div class="${cls.join(" ")}"${title}><span class="context-pop-swatch ctx-c-${(0, import_markdown_prep5.escapeHtml)(id)}" aria-hidden="true"></span><span class="context-pop-name">${(0, import_markdown_prep5.escapeHtml)(label)}</span><span class="context-pop-tokens" data-ctx-count="${tokens}" data-ctx-count-key="${(0, import_markdown_prep5.escapeHtml)(countKey)}">${(0, import_markdown_prep5.escapeHtml)(formatContextTokens(tokens))}</span><span class="context-pop-pct">${(0, import_markdown_prep5.escapeHtml)(pct)}</span></div>`;
   }
   __name(contextRowHtml, "contextRowHtml");
   function contextListHtml(key, label, items) {
     const open = contextPopoverExpanded[key] === true;
     const rows = open ? `<div class="context-pop-list-body">` + items.map(
-      (item) => `<div class="context-pop-list-item${item.deferred ? " is-muted" : ""}"${item.deferred ? ` title="${(0, import_markdown_prep3.escapeHtml)(t("contextDeferredHint"))}"` : ""}><span class="context-pop-list-name">${(0, import_markdown_prep3.escapeHtml)(
+      (item) => `<div class="context-pop-list-item${item.deferred ? " is-muted" : ""}"${item.deferred ? ` title="${(0, import_markdown_prep5.escapeHtml)(t("contextDeferredHint"))}"` : ""}><span class="context-pop-list-name">${(0, import_markdown_prep5.escapeHtml)(
         key === "mcpTools" ? contextMcpToolLabel(item.name) : item.name
-      )}</span><span class="context-pop-tokens" data-ctx-count="${item.tokens}" data-ctx-count-key="${(0, import_markdown_prep3.escapeHtml)(`list:${key}:${item.name}`)}">${(0, import_markdown_prep3.escapeHtml)(formatContextTokens(item.tokens))}</span></div>`
+      )}</span><span class="context-pop-tokens" data-ctx-count="${item.tokens}" data-ctx-count-key="${(0, import_markdown_prep5.escapeHtml)(`list:${key}:${item.name}`)}">${(0, import_markdown_prep5.escapeHtml)(formatContextTokens(item.tokens))}</span></div>`
     ).join("") + `</div>` : "";
-    return `<div class="context-pop-list"><button type="button" class="context-pop-list-toggle" data-ctx-list="${key}" aria-expanded="${open}"${items.length ? "" : " disabled"}><span class="material-symbols-outlined" aria-hidden="true">${open ? "expand_more" : "chevron_right"}</span><span class="context-pop-name">${(0, import_markdown_prep3.escapeHtml)(label)}</span><span class="context-pop-count">${items.length}</span></button>` + rows + `</div>`;
+    return `<div class="context-pop-list"><button type="button" class="context-pop-list-toggle" data-ctx-list="${key}" aria-expanded="${open}"${items.length ? "" : " disabled"}><span class="material-symbols-outlined" aria-hidden="true">${open ? "expand_more" : "chevron_right"}</span><span class="context-pop-name">${(0, import_markdown_prep5.escapeHtml)(label)}</span><span class="context-pop-count">${items.length}</span></button>` + rows + `</div>`;
   }
   __name(contextListHtml, "contextListHtml");
   function contextUsageStatsHtml() {
@@ -4991,7 +6059,7 @@
       return "";
     }
     return `<div class="context-pop-stats">` + rows.map(
-      ([label, value]) => `<div class="context-pop-stat"><span>${(0, import_markdown_prep3.escapeHtml)(label)}</span><span class="context-pop-tokens">${(0, import_markdown_prep3.escapeHtml)(value)}</span></div>`
+      ([label, value]) => `<div class="context-pop-stat"><span>${(0, import_markdown_prep5.escapeHtml)(label)}</span><span class="context-pop-tokens">${(0, import_markdown_prep5.escapeHtml)(value)}</span></div>`
     ).join("") + `</div>`;
   }
   __name(contextUsageStatsHtml, "contextUsageStatsHtml");
@@ -5008,11 +6076,11 @@
     }
     const trigger = data ? contextCompactTrigger(data, byId) : 0;
     const max = trigger > 0 ? trigger : windowTokens;
-    const head = `<button type="button" class="context-pop-head" data-ctx-collapse aria-expanded="${!contextPopoverCollapsed}"><span class="context-pop-title">${(0, import_markdown_prep3.escapeHtml)(t("contextPopTitle"))}</span><span class="material-symbols-outlined" aria-hidden="true">${contextPopoverCollapsed ? "expand_more" : "expand_less"}</span></button>`;
+    const head = `<button type="button" class="context-pop-head" data-ctx-collapse aria-expanded="${!contextPopoverCollapsed}"><span class="context-pop-title">${(0, import_markdown_prep5.escapeHtml)(t("contextPopTitle"))}</span><span class="material-symbols-outlined" aria-hidden="true">${contextPopoverCollapsed ? "expand_more" : "expand_less"}</span></button>`;
     const usedPct = formatContextPercent(used, max, 0);
-    const summary = `<div class="context-pop-summary"><span>${(0, import_markdown_prep3.escapeHtml)(
+    const summary = `<div class="context-pop-summary"><span>${(0, import_markdown_prep5.escapeHtml)(
       trigger > 0 ? t("contextPopUsedBeforeCompact", usedPct) : t("contextPopUsed", usedPct)
-    )}</span><span class="context-pop-total"><span data-ctx-count="${used}" data-ctx-count-key="summary-used">${(0, import_markdown_prep3.escapeHtml)(formatContextTokens(used))}</span> / ${(0, import_markdown_prep3.escapeHtml)(formatContextTokens(max))}</span></div>` + (trigger > 0 ? `<div class="context-pop-budget">${(0, import_markdown_prep3.escapeHtml)(
+    )}</span><span class="context-pop-total"><span data-ctx-count="${used}" data-ctx-count-key="summary-used">${(0, import_markdown_prep5.escapeHtml)(formatContextTokens(used))}</span> / ${(0, import_markdown_prep5.escapeHtml)(formatContextTokens(max))}</span></div>` + (trigger > 0 ? `<div class="context-pop-budget">${(0, import_markdown_prep5.escapeHtml)(
       t("contextPopBudget", formatContextTokens(trigger), formatContextTokens(windowTokens))
     )}</div>` : "");
     const barIds = data ? CONTEXT_USED_CATEGORIES : ["messages"];
@@ -5027,7 +6095,7 @@
     }
     if (!data) {
       setContextPopoverHtml(
-        head + summary + bar + contextUsageStatsHtml() + `<div class="context-pop-note">${(0, import_markdown_prep3.escapeHtml)(t("contextPopEmpty"))}</div>`
+        head + summary + bar + contextUsageStatsHtml() + `<div class="context-pop-note">${(0, import_markdown_prep5.escapeHtml)(t("contextPopEmpty"))}</div>`
       );
       return;
     }
@@ -5054,7 +6122,7 @@
     ) : "");
     const lists = contextListHtml("mcpTools", t("contextListMcpTools"), data.mcpTools || []) + contextListHtml("memoryFiles", t("contextListMemoryFiles"), data.memoryFiles || []);
     setContextPopoverHtml(
-      head + summary + bar + `<div class="context-pop-rows">${rows}</div>` + (deferredRows ? `<div class="context-pop-rows context-pop-deferred">${deferredRows}</div>` : "") + `<div class="context-pop-lists">${lists}</div>` + contextUsageStatsHtml() + `<div class="context-pop-note">${(0, import_markdown_prep3.escapeHtml)(
+      head + summary + bar + `<div class="context-pop-rows">${rows}</div>` + (deferredRows ? `<div class="context-pop-rows context-pop-deferred">${deferredRows}</div>` : "") + `<div class="context-pop-lists">${lists}</div>` + contextUsageStatsHtml() + `<div class="context-pop-note">${(0, import_markdown_prep5.escapeHtml)(
         data.calibrated ? t("contextPopCalibrated") : t("contextPopEstimated")
       )}</div>`
     );
@@ -5219,7 +6287,7 @@
   __name(init22ContextPopover, "init22ContextPopover");
 
   // media/src/panel/20-message-router.js
-  var import_panel_state4 = __toESM(require_panel_state());
+  var import_panel_state5 = __toESM(require_panel_state());
   var userSlashCommands = [];
   var agentsData = [];
   var archiveAgentsData = [];
@@ -5243,7 +6311,7 @@
       switch (msg.type) {
         case "init":
           if (msg.chatId) {
-            import_panel_state4.panelState.activeChatId = msg.chatId;
+            import_panel_state5.panelState.activeChatId = msg.chatId;
           }
           fillModels(msg.models, msg.selectedModel, true);
           if (msg.fontSize != null) {
@@ -5257,13 +6325,14 @@
           applySelectedReasoningEffort(msg.selectedReasoningEffort, {
             notify: false
           });
-          import_panel_state4.panelState.editingUserIndex = null;
-          import_panel_state4.panelState.editingUserText = "";
-          import_panel_state4.panelState.editingModelId = "";
-          import_panel_state4.panelState.editingModeId = "";
-          import_panel_state4.panelState.editingReasoningEffort = "";
-          import_panel_state4.panelState.editingAttachments = [];
-          import_panel_state4.panelState.pickAttachmentsForEdit = false;
+          applyGitBranch(msg.gitBranch, msg.gitAvailable);
+          import_panel_state5.panelState.editingUserIndex = null;
+          import_panel_state5.panelState.editingUserText = "";
+          import_panel_state5.panelState.editingModelId = "";
+          import_panel_state5.panelState.editingModeId = "";
+          import_panel_state5.panelState.editingReasoningEffort = "";
+          import_panel_state5.panelState.editingAttachments = [];
+          import_panel_state5.panelState.pickAttachmentsForEdit = false;
           clearPendingAttachments();
           clearPendingMentions();
           setCanRegenerate(msg.canRegenerate);
@@ -5282,6 +6351,11 @@
           }
           if (chatTitleEl && msg.chatTitle) {
             chatTitleEl.textContent = msg.chatTitle;
+          }
+          if (typeof msg.workspaceName === "string") {
+            import_panel_state5.panelState.settingsWorkspaceName = msg.workspaceName.trim();
+            updateCommitScopeWorkspaceOption();
+            renderChatWorkspaceLabel();
           }
           if (msg.contextMax !== void 0 || msg.contextUsed !== void 0) {
             setContextUsage(msg.contextUsed || 0, msg.contextMax || contextMax, {
@@ -5302,6 +6376,7 @@
             runStartedAt: typeof msg.runStartedAt === "number" ? msg.runStartedAt : 0
           });
           renderMessageQueue();
+          refreshAskQuestionCard();
           initStateApplied = true;
           host.postMessage({ type: "initApplied", surface: UI_SURFACE });
           break;
@@ -5312,8 +6387,8 @@
           handleHostClipboardImageResult(msg);
           break;
         case "attachmentsAdded":
-          if (import_panel_state4.panelState.pickAttachmentsForEdit) {
-            import_panel_state4.panelState.pickAttachmentsForEdit = false;
+          if (import_panel_state5.panelState.pickAttachmentsForEdit) {
+            import_panel_state5.panelState.pickAttachmentsForEdit = false;
             mergeEditingAttachments(msg.attachments || []);
           } else {
             mergePendingAttachments(msg.attachments || []);
@@ -5416,7 +6491,7 @@
           onProviderAuthStatus(msg);
           break;
         case "mcpServers":
-          import_panel_state4.panelState.mcpServersCache = Array.isArray(msg.servers) ? msg.servers : [];
+          import_panel_state5.panelState.mcpServersCache = Array.isArray(msg.servers) ? msg.servers : [];
           renderMcpServersList();
           break;
         case "mcpNotice":
@@ -5425,7 +6500,7 @@
           }
           break;
         case "skillsList":
-          import_panel_state4.panelState.skillsCache = {
+          import_panel_state5.panelState.skillsCache = {
             enabled: msg.enabled !== false,
             directories: Array.isArray(msg.directories) ? msg.directories : [],
             skills: Array.isArray(msg.skills) ? msg.skills : []
@@ -5455,17 +6530,18 @@
           }
           host.postMessage({
             type: "promptSuggestionDebug",
-            text: `received chat=${msg.chatId} active=${import_panel_state4.panelState.activeChatId} busy=${import_panel_state4.panelState.busy} enabled=${import_panel_state4.panelState.promptSuggestionsEnabled} valueLen=${String(promptEl.value || "").length} attachments=${import_panel_state4.panelState.pendingAttachments.length} visible=${promptSuggestionVisible()} placeholder=${JSON.stringify(promptEl.placeholder)}`
+            text: `received chat=${msg.chatId} active=${import_panel_state5.panelState.activeChatId} busy=${import_panel_state5.panelState.busy} enabled=${import_panel_state5.panelState.promptSuggestionsEnabled} valueLen=${String(promptEl.value || "").length} attachments=${import_panel_state5.panelState.pendingAttachments.length} visible=${promptSuggestionVisible()} placeholder=${JSON.stringify(promptEl.placeholder)}`
           });
           break;
         case "showChat": {
-          const chatChanged = Boolean(msg.chatId) && msg.chatId !== import_panel_state4.panelState.activeChatId;
-          const prevChatId = import_panel_state4.panelState.activeChatId;
+          applyGitBranch(msg.gitBranch, msg.gitAvailable);
+          const chatChanged = Boolean(msg.chatId) && msg.chatId !== import_panel_state5.panelState.activeChatId;
+          const prevChatId = import_panel_state5.panelState.activeChatId;
           if (chatChanged) {
             persistDraftPrompt();
           }
           if (msg.chatId) {
-            import_panel_state4.panelState.activeChatId = msg.chatId;
+            import_panel_state5.panelState.activeChatId = msg.chatId;
           }
           if (chatChanged) {
             refreshPromptSuggestion();
@@ -5483,10 +6559,10 @@
           applySelectedReasoningEffort(msg.selectedReasoningEffort, {
             notify: false
           });
-          import_panel_state4.panelState.editingUserIndex = null;
-          import_panel_state4.panelState.editingUserText = "";
-          import_panel_state4.panelState.editingModelId = "";
-          import_panel_state4.panelState.editingModeId = "";
+          import_panel_state5.panelState.editingUserIndex = null;
+          import_panel_state5.panelState.editingUserText = "";
+          import_panel_state5.panelState.editingModelId = "";
+          import_panel_state5.panelState.editingModeId = "";
           setCanRegenerate(msg.canRegenerate);
           applyAgentStatusState(
             msg.status?.text || "",
@@ -5511,6 +6587,11 @@
           if (chatTitleEl && msg.chatTitle) {
             chatTitleEl.textContent = msg.chatTitle;
           }
+          if (typeof msg.workspaceName === "string") {
+            import_panel_state5.panelState.settingsWorkspaceName = msg.workspaceName.trim();
+            updateCommitScopeWorkspaceOption();
+            renderChatWorkspaceLabel();
+          }
           if (msg.contextMax !== void 0 || msg.contextUsed !== void 0) {
             setContextUsage(msg.contextUsed || 0, msg.contextMax || contextMax, {
               totalInputTokens: msg.totalInputTokens,
@@ -5532,12 +6613,13 @@
             requestPromptSuggestionIfMissing();
           }
           renderMessageQueue();
+          refreshAskQuestionCard();
           {
-            const highlight = typeof msg.highlightMessageIndex === "number" ? msg.highlightMessageIndex : import_panel_state4.panelState.pendingHighlightIndex;
-            import_panel_state4.panelState.pendingHighlightIndex = null;
-            if (import_panel_state4.panelState.pendingOpenSearch) {
-              const opts = import_panel_state4.panelState.pendingOpenSearch;
-              import_panel_state4.panelState.pendingOpenSearch = null;
+            const highlight = typeof msg.highlightMessageIndex === "number" ? msg.highlightMessageIndex : import_panel_state5.panelState.pendingHighlightIndex;
+            import_panel_state5.panelState.pendingHighlightIndex = null;
+            if (import_panel_state5.panelState.pendingOpenSearch) {
+              const opts = import_panel_state5.panelState.pendingOpenSearch;
+              import_panel_state5.panelState.pendingOpenSearch = null;
               openChatSearch(opts);
             } else if (typeof highlight === "number") {
               requestAnimationFrame(() => {
@@ -5621,16 +6703,16 @@
           if (msg.selectedModel) {
             fillModels(models, msg.selectedModel, true);
           }
-          import_panel_state4.panelState.editingUserIndex = null;
-          import_panel_state4.panelState.editingUserText = "";
-          import_panel_state4.panelState.editingModelId = "";
-          import_panel_state4.panelState.editingModeId = "";
-          import_panel_state4.panelState.editingReasoningEffort = "";
-          import_panel_state4.panelState.editingAttachments = [];
-          import_panel_state4.panelState.pickAttachmentsForEdit = false;
+          import_panel_state5.panelState.editingUserIndex = null;
+          import_panel_state5.panelState.editingUserText = "";
+          import_panel_state5.panelState.editingModelId = "";
+          import_panel_state5.panelState.editingModeId = "";
+          import_panel_state5.panelState.editingReasoningEffort = "";
+          import_panel_state5.panelState.editingAttachments = [];
+          import_panel_state5.panelState.pickAttachmentsForEdit = false;
           setCanRegenerate(msg.canRegenerate);
           renderMessages(msg.uiMessages || []);
-          if (import_panel_state4.panelState.busy) {
+          if (import_panel_state5.panelState.busy) {
             ensureActiveToolGroup();
             scrollToBottom();
           }
@@ -5647,29 +6729,31 @@
           copyWebviewSelection();
           break;
         case "runFinished":
+          clearAskQuestionCard(msg.chatId);
           playRunFinishedSound(msg.outcome === "error" ? "error" : "success");
           break;
         case "runFailed":
-          if (msg.chatId && !import_panel_state4.panelState.activeChatId) {
-            import_panel_state4.panelState.activeChatId = msg.chatId;
+          if (msg.chatId && !import_panel_state5.panelState.activeChatId) {
+            import_panel_state5.panelState.activeChatId = msg.chatId;
           }
-          if (msg.chatId && import_panel_state4.panelState.activeChatId && msg.chatId !== import_panel_state4.panelState.activeChatId) {
+          if (msg.chatId && import_panel_state5.panelState.activeChatId && msg.chatId !== import_panel_state5.panelState.activeChatId) {
             break;
           }
+          clearAskQuestionCard(msg.chatId);
           finishRunWithError(msg.text || "", msg.detail || "");
           break;
         case "append":
-          if (msg.chatId && !import_panel_state4.panelState.activeChatId) {
-            import_panel_state4.panelState.activeChatId = msg.chatId;
+          if (msg.chatId && !import_panel_state5.panelState.activeChatId) {
+            import_panel_state5.panelState.activeChatId = msg.chatId;
           }
-          if (msg.chatId && import_panel_state4.panelState.activeChatId && msg.chatId !== import_panel_state4.panelState.activeChatId) {
+          if (msg.chatId && import_panel_state5.panelState.activeChatId && msg.chatId !== import_panel_state5.panelState.activeChatId) {
             break;
           }
           if (msg.role === "error") {
             finishRunWithError(msg.text || "", msg.detail || "");
             break;
           }
-          import_panel_state4.panelState.uiMessagesCache.push({
+          import_panel_state5.panelState.uiMessagesCache.push({
             role: msg.role,
             text: msg.text,
             attachments: msg.attachments,
@@ -5680,7 +6764,7 @@
           appendMessage(
             msg.role,
             msg.text,
-            import_panel_state4.panelState.uiMessagesCache.length - 1,
+            import_panel_state5.panelState.uiMessagesCache.length - 1,
             -1,
             msg.attachments,
             true,
@@ -5712,8 +6796,8 @@
         case "step":
           upsertAgentStep(msg);
           if (typeof msg.runDurationMs === "number" && msg.runDurationMs > 0) {
-            for (let i = import_panel_state4.panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
-              const cached = import_panel_state4.panelState.uiMessagesCache[i];
+            for (let i = import_panel_state5.panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+              const cached = import_panel_state5.panelState.uiMessagesCache[i];
               if (cached && cached.role === "tool" && cached.step && cached.step.stepId === msg.stepId) {
                 cached.step = {
                   ...cached.step,
@@ -5726,8 +6810,8 @@
               }
             }
           } else if (typeof msg.durationMs === "number" && msg.durationMs >= 0) {
-            for (let i = import_panel_state4.panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
-              const cached = import_panel_state4.panelState.uiMessagesCache[i];
+            for (let i = import_panel_state5.panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+              const cached = import_panel_state5.panelState.uiMessagesCache[i];
               if (cached && cached.role === "tool" && cached.step && cached.step.stepId === msg.stepId) {
                 cached.step = {
                   ...cached.step,
@@ -5739,7 +6823,7 @@
           }
           break;
         case "status":
-          if (!msg.chatId || msg.chatId === import_panel_state4.panelState.activeChatId) {
+          if (!msg.chatId || msg.chatId === import_panel_state5.panelState.activeChatId) {
             setAgentStatus(
               msg.text || "",
               Boolean(msg.hidden),
@@ -5749,7 +6833,7 @@
           }
           break;
         case "review":
-          import_panel_state4.panelState.uiMessagesCache.push({
+          import_panel_state5.panelState.uiMessagesCache.push({
             role: "review",
             text: JSON.stringify({ files: msg.files || [], showScm: msg.showScm })
           });
@@ -5758,43 +6842,52 @@
         case "scmButtons":
           applyScmButtons(msg.reviews || []);
           break;
+        case "gitPanelData":
+          applyGitPanelData(msg.state);
+          break;
+        case "gitCommitDiff":
+          applyGitCommitDiff(msg);
+          break;
+        case "gitOpResult":
+          applyGitOpResult(msg);
+          break;
         case "turnDelta":
         case "assistantDelta":
-          if (msg.chatId && import_panel_state4.panelState.activeChatId && msg.chatId !== import_panel_state4.panelState.activeChatId) {
+          if (msg.chatId && import_panel_state5.panelState.activeChatId && msg.chatId !== import_panel_state5.panelState.activeChatId) {
             break;
           }
-          if (import_panel_state4.panelState.streamingEl && !import_panel_state4.panelState.streamingEl.isConnected) {
-            import_panel_state4.panelState.streamingEl = null;
+          if (import_panel_state5.panelState.streamingEl && !import_panel_state5.panelState.streamingEl.isConnected) {
+            import_panel_state5.panelState.streamingEl = null;
           }
           const incomingChunk = String(msg.text || "");
-          if (!import_panel_state4.panelState.streamingEl) {
+          if (!import_panel_state5.panelState.streamingEl) {
             if (!incomingChunk) {
               break;
             }
-            import_panel_state4.panelState.streamingEl = appendMessage("assistant", "");
-            import_panel_state4.panelState.streamingEl.dataset.raw = incomingChunk;
-            setMessageContent(import_panel_state4.panelState.streamingEl, "assistant", incomingChunk, {
+            import_panel_state5.panelState.streamingEl = appendMessage("assistant", "");
+            import_panel_state5.panelState.streamingEl.dataset.raw = incomingChunk;
+            setMessageContent(import_panel_state5.panelState.streamingEl, "assistant", incomingChunk, {
               streaming: true
             });
             streamingLastRenderAt = Date.now();
             scrollToBottom();
             break;
           }
-          import_panel_state4.panelState.streamingEl.dataset.raw = (import_panel_state4.panelState.streamingEl.dataset.raw || "") + incomingChunk;
-          if (!import_panel_state4.panelState.streamingRenderScheduled) {
-            import_panel_state4.panelState.streamingRenderScheduled = true;
+          import_panel_state5.panelState.streamingEl.dataset.raw = (import_panel_state5.panelState.streamingEl.dataset.raw || "") + incomingChunk;
+          if (!import_panel_state5.panelState.streamingRenderScheduled) {
+            import_panel_state5.panelState.streamingRenderScheduled = true;
             const delay = Math.max(
               0,
               streamingLastRenderAt + STREAM_RENDER_MIN_INTERVAL_MS - Date.now()
             );
             setTimeout(() => {
-              import_panel_state4.panelState.streamingRenderScheduled = false;
-              if (import_panel_state4.panelState.streamingEl && import_panel_state4.panelState.streamingEl.isConnected) {
+              import_panel_state5.panelState.streamingRenderScheduled = false;
+              if (import_panel_state5.panelState.streamingEl && import_panel_state5.panelState.streamingEl.isConnected) {
                 streamingLastRenderAt = Date.now();
                 setMessageContent(
-                  import_panel_state4.panelState.streamingEl,
+                  import_panel_state5.panelState.streamingEl,
                   "assistant",
-                  import_panel_state4.panelState.streamingEl.dataset.raw || "",
+                  import_panel_state5.panelState.streamingEl.dataset.raw || "",
                   { streaming: true }
                 );
                 scrollToBottom();
@@ -5803,48 +6896,48 @@
           }
           break;
         case "assistantStreamClear":
-          if (msg.chatId && import_panel_state4.panelState.activeChatId && msg.chatId !== import_panel_state4.panelState.activeChatId) {
+          if (msg.chatId && import_panel_state5.panelState.activeChatId && msg.chatId !== import_panel_state5.panelState.activeChatId) {
             break;
           }
-          if (import_panel_state4.panelState.streamingEl) {
-            const wrap = import_panel_state4.panelState.streamingEl.closest(".msg-wrap-assistant");
-            (wrap || import_panel_state4.panelState.streamingEl).remove();
-            import_panel_state4.panelState.streamingEl = null;
+          if (import_panel_state5.panelState.streamingEl) {
+            const wrap = import_panel_state5.panelState.streamingEl.closest(".msg-wrap-assistant");
+            (wrap || import_panel_state5.panelState.streamingEl).remove();
+            import_panel_state5.panelState.streamingEl = null;
           }
-          import_panel_state4.panelState.streamingRenderScheduled = false;
+          import_panel_state5.panelState.streamingRenderScheduled = false;
           break;
         case "assistantDone": {
-          if (msg.chatId && import_panel_state4.panelState.activeChatId && msg.chatId !== import_panel_state4.panelState.activeChatId) {
+          if (msg.chatId && import_panel_state5.panelState.activeChatId && msg.chatId !== import_panel_state5.panelState.activeChatId) {
             break;
           }
           if (awaitingQueuedSendAck()) {
             break;
           }
-          if (import_panel_state4.panelState.streamingEl && !import_panel_state4.panelState.streamingEl.isConnected) {
-            import_panel_state4.panelState.streamingEl = null;
+          if (import_panel_state5.panelState.streamingEl && !import_panel_state5.panelState.streamingEl.isConnected) {
+            import_panel_state5.panelState.streamingEl = null;
           }
           const incomingText = String(msg.text || "");
-          const alreadyCached = import_panel_state4.panelState.uiMessagesCache.some(
-            (m, i) => i >= Math.max(0, import_panel_state4.panelState.uiMessagesCache.length - 6) && m?.role === "assistant" && String(m.text || "") === incomingText && Boolean(incomingText)
+          const alreadyCached = import_panel_state5.panelState.uiMessagesCache.some(
+            (m, i) => i >= Math.max(0, import_panel_state5.panelState.uiMessagesCache.length - 6) && m?.role === "assistant" && String(m.text || "") === incomingText && Boolean(incomingText)
           );
           let assistantDoneText = "";
           if (alreadyCached) {
             assistantDoneText = incomingText;
-            if (import_panel_state4.panelState.streamingEl) {
-              if (import_panel_state4.panelState.streamingEl.isConnected) {
+            if (import_panel_state5.panelState.streamingEl) {
+              if (import_panel_state5.panelState.streamingEl.isConnected) {
                 setMessageContent(
-                  import_panel_state4.panelState.streamingEl,
+                  import_panel_state5.panelState.streamingEl,
                   "assistant",
-                  incomingText || import_panel_state4.panelState.streamingEl.dataset.raw || ""
+                  incomingText || import_panel_state5.panelState.streamingEl.dataset.raw || ""
                 );
               }
-              import_panel_state4.panelState.streamingEl = null;
+              import_panel_state5.panelState.streamingEl = null;
             }
             sealToolGroups();
             cleanSealedThinkingPlaceholders();
-          } else if (!import_panel_state4.panelState.streamingEl && incomingText) {
+          } else if (!import_panel_state5.panelState.streamingEl && incomingText) {
             assistantDoneText = incomingText;
-            import_panel_state4.panelState.uiMessagesCache.push({
+            import_panel_state5.panelState.uiMessagesCache.push({
               role: "assistant",
               text: incomingText,
               ...msg.reasoning ? { reasoning: msg.reasoning } : {}
@@ -5852,31 +6945,31 @@
             appendMessage(
               "assistant",
               incomingText,
-              import_panel_state4.panelState.uiMessagesCache.length - 1,
-              canRegenerate ? import_panel_state4.panelState.uiMessagesCache.length - 1 : -1,
+              import_panel_state5.panelState.uiMessagesCache.length - 1,
+              canRegenerate ? import_panel_state5.panelState.uiMessagesCache.length - 1 : -1,
               void 0,
               true,
               void 0
             );
             sealToolGroups();
             cleanSealedThinkingPlaceholders();
-          } else if (import_panel_state4.panelState.streamingEl) {
-            const raw = incomingText || import_panel_state4.panelState.streamingEl.dataset.raw || "";
+          } else if (import_panel_state5.panelState.streamingEl) {
+            const raw = incomingText || import_panel_state5.panelState.streamingEl.dataset.raw || "";
             assistantDoneText = raw;
-            setMessageContent(import_panel_state4.panelState.streamingEl, "assistant", raw);
-            import_panel_state4.panelState.uiMessagesCache.push({
+            setMessageContent(import_panel_state5.panelState.streamingEl, "assistant", raw);
+            import_panel_state5.panelState.uiMessagesCache.push({
               role: "assistant",
               text: raw,
               ...msg.reasoning ? { reasoning: msg.reasoning } : {}
             });
-            import_panel_state4.panelState.streamingEl.dataset.index = String(import_panel_state4.panelState.uiMessagesCache.length - 1);
+            import_panel_state5.panelState.streamingEl.dataset.index = String(import_panel_state5.panelState.uiMessagesCache.length - 1);
             sealToolGroups();
             cleanSealedThinkingPlaceholders();
           }
-          import_panel_state4.panelState.streamingEl = null;
-          import_panel_state4.panelState.streamingRenderScheduled = false;
-          for (let i = import_panel_state4.panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
-            const cached = import_panel_state4.panelState.uiMessagesCache[i];
+          import_panel_state5.panelState.streamingEl = null;
+          import_panel_state5.panelState.streamingRenderScheduled = false;
+          for (let i = import_panel_state5.panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+            const cached = import_panel_state5.panelState.uiMessagesCache[i];
             if (cached?.role !== "assistant") {
               continue;
             }
@@ -5892,11 +6985,11 @@
             break;
           }
           completeRunningTodoPlans();
-          if (!Number.isInteger(import_panel_state4.panelState.editingUserIndex)) {
-            import_panel_state4.panelState.editingUserIndex = null;
-            import_panel_state4.panelState.editingUserText = "";
-            import_panel_state4.panelState.editingModelId = "";
-            import_panel_state4.panelState.editingModeId = "";
+          if (!Number.isInteger(import_panel_state5.panelState.editingUserIndex)) {
+            import_panel_state5.panelState.editingUserIndex = null;
+            import_panel_state5.panelState.editingUserText = "";
+            import_panel_state5.panelState.editingModelId = "";
+            import_panel_state5.panelState.editingModeId = "";
           }
           setBusy(false);
           armQueueDrainFallback();
@@ -5912,25 +7005,25 @@
           break;
         }
         case "runDuration": {
-          if (msg.chatId && import_panel_state4.panelState.activeChatId && msg.chatId !== import_panel_state4.panelState.activeChatId) {
+          if (msg.chatId && import_panel_state5.panelState.activeChatId && msg.chatId !== import_panel_state5.panelState.activeChatId) {
             break;
           }
           if (awaitingQueuedSendAck()) {
             break;
           }
           if (typeof msg.runDurationMs === "number" && msg.runDurationMs > 0) {
-            import_panel_state4.panelState.lastRunDurationMs = msg.runDurationMs;
-            import_panel_state4.panelState.lastRunDurationChatId = String(import_panel_state4.panelState.activeChatId || "");
+            import_panel_state5.panelState.lastRunDurationMs = msg.runDurationMs;
+            import_panel_state5.panelState.lastRunDurationChatId = String(import_panel_state5.panelState.activeChatId || "");
             if (typeof msg.ttftMs === "number" && msg.ttftMs > 0) {
-              import_panel_state4.panelState.lastTtftMs = msg.ttftMs;
+              import_panel_state5.panelState.lastTtftMs = msg.ttftMs;
             }
             if (typeof msg.runOutputTokens === "number" && msg.runOutputTokens > 0) {
-              import_panel_state4.panelState.lastRunOutputTokens = msg.runOutputTokens;
+              import_panel_state5.panelState.lastRunOutputTokens = msg.runOutputTokens;
             }
-            for (let i = import_panel_state4.panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
-              if (import_panel_state4.panelState.uiMessagesCache[i]?.role === "assistant") {
-                import_panel_state4.panelState.uiMessagesCache[i] = {
-                  ...import_panel_state4.panelState.uiMessagesCache[i],
+            for (let i = import_panel_state5.panelState.uiMessagesCache.length - 1; i >= 0; i -= 1) {
+              if (import_panel_state5.panelState.uiMessagesCache[i]?.role === "assistant") {
+                import_panel_state5.panelState.uiMessagesCache[i] = {
+                  ...import_panel_state5.panelState.uiMessagesCache[i],
                   runDurationMs: msg.runDurationMs,
                   ...typeof msg.ttftMs === "number" && msg.ttftMs > 0 ? { ttftMs: msg.ttftMs } : {},
                   ...typeof msg.runOutputTokens === "number" && msg.runOutputTokens > 0 ? { runOutputTokens: msg.runOutputTokens } : {}
@@ -5957,37 +7050,37 @@
           }
           break;
         case "sendAccepted":
-          if (import_panel_state4.panelState.pendingQueuedSend && String(msg.clientSendId || "") === import_panel_state4.panelState.pendingQueuedSend.id) {
-            import_panel_state4.panelState.pendingQueuedSend = null;
+          if (import_panel_state5.panelState.pendingQueuedSend && String(msg.clientSendId || "") === import_panel_state5.panelState.pendingQueuedSend.id) {
+            import_panel_state5.panelState.pendingQueuedSend = null;
           }
           break;
         case "idle":
-          if (msg.chatId && !import_panel_state4.panelState.activeChatId) {
-            import_panel_state4.panelState.activeChatId = msg.chatId;
+          if (msg.chatId && !import_panel_state5.panelState.activeChatId) {
+            import_panel_state5.panelState.activeChatId = msg.chatId;
           }
-          if (msg.chatId && import_panel_state4.panelState.activeChatId && msg.chatId !== import_panel_state4.panelState.activeChatId) {
+          if (msg.chatId && import_panel_state5.panelState.activeChatId && msg.chatId !== import_panel_state5.panelState.activeChatId) {
             break;
           }
           if (awaitingQueuedSendAck()) {
             break;
           }
           try {
-            if (import_panel_state4.panelState.streamingEl && import_panel_state4.panelState.streamingEl.isConnected) {
-              const raw = String(import_panel_state4.panelState.streamingEl.dataset.raw || "").trim();
+            if (import_panel_state5.panelState.streamingEl && import_panel_state5.panelState.streamingEl.isConnected) {
+              const raw = String(import_panel_state5.panelState.streamingEl.dataset.raw || "").trim();
               if (raw) {
-                const last = import_panel_state4.panelState.uiMessagesCache[import_panel_state4.panelState.uiMessagesCache.length - 1];
+                const last = import_panel_state5.panelState.uiMessagesCache[import_panel_state5.panelState.uiMessagesCache.length - 1];
                 if (!(last?.role === "assistant" && String(last.text || "") === raw)) {
-                  import_panel_state4.panelState.uiMessagesCache.push({ role: "assistant", text: raw });
-                  import_panel_state4.panelState.streamingEl.dataset.index = String(import_panel_state4.panelState.uiMessagesCache.length - 1);
+                  import_panel_state5.panelState.uiMessagesCache.push({ role: "assistant", text: raw });
+                  import_panel_state5.panelState.streamingEl.dataset.index = String(import_panel_state5.panelState.uiMessagesCache.length - 1);
                 }
               }
             }
-            import_panel_state4.panelState.streamingEl = null;
-            import_panel_state4.panelState.streamingRenderScheduled = false;
+            import_panel_state5.panelState.streamingEl = null;
+            import_panel_state5.panelState.streamingRenderScheduled = false;
             sealToolGroups();
             markFailedToolGroups();
-            if (import_panel_state4.panelState.busy && !import_panel_state4.panelState.uiMessagesCache.some(
-              (m, i) => i >= import_panel_state4.panelState.uiMessagesCache.length - 3 && m && m.role === "error"
+            if (import_panel_state5.panelState.busy && !import_panel_state5.panelState.uiMessagesCache.some(
+              (m, i) => i >= import_panel_state5.panelState.uiMessagesCache.length - 3 && m && m.role === "error"
             )) {
               const failedGroup = [...messagesEl.querySelectorAll(".tool-group")].find(
                 /** @param {HTMLElement} g */
@@ -6002,16 +7095,18 @@
           } finally {
             setIdleAndDrain();
             setAgentStatus("", true);
+            clearAskQuestionCard(msg.chatId);
           }
           break;
         case "stopped":
-          if (msg.chatId && !import_panel_state4.panelState.activeChatId) {
-            import_panel_state4.panelState.activeChatId = msg.chatId;
+          if (msg.chatId && !import_panel_state5.panelState.activeChatId) {
+            import_panel_state5.panelState.activeChatId = msg.chatId;
           }
-          if (msg.chatId && import_panel_state4.panelState.activeChatId && msg.chatId !== import_panel_state4.panelState.activeChatId) {
+          if (msg.chatId && import_panel_state5.panelState.activeChatId && msg.chatId !== import_panel_state5.panelState.activeChatId) {
             break;
           }
           try {
+            clearAskQuestionCard(msg.chatId);
             clearStoppedRunArtifacts();
             sealToolGroups();
           } finally {
@@ -6027,15 +7122,15 @@
           break;
         case "cleared":
           messagesEl.innerHTML = "";
-          import_panel_state4.panelState.uiMessagesCache = [];
+          import_panel_state5.panelState.uiMessagesCache = [];
           renderChatWelcome();
-          import_panel_state4.panelState.editingUserIndex = null;
-          import_panel_state4.panelState.editingUserText = "";
-          import_panel_state4.panelState.editingModelId = "";
-          import_panel_state4.panelState.editingModeId = "";
-          import_panel_state4.panelState.streamingEl = null;
+          import_panel_state5.panelState.editingUserIndex = null;
+          import_panel_state5.panelState.editingUserText = "";
+          import_panel_state5.panelState.editingModelId = "";
+          import_panel_state5.panelState.editingModeId = "";
+          import_panel_state5.panelState.streamingEl = null;
           setComposerPlanBuild("", false);
-          import_panel_state4.panelState.lastOpenedPlanKey = "";
+          import_panel_state5.panelState.lastOpenedPlanKey = "";
           setAgentStatus("", true);
           setContextUsage(0, contextMax, {
             totalInputTokens: 0,
@@ -6046,8 +7141,12 @@
             lastCacheReadTokens: 0
           });
           setContextBreakdown(null);
-          clearMessageQueue(import_panel_state4.panelState.activeChatId || msg.chatId);
+          clearMessageQueue(import_panel_state5.panelState.activeChatId || msg.chatId);
+          clearAskQuestionCard(msg.chatId || import_panel_state5.panelState.activeChatId);
           setBusy(false);
+          break;
+        case "askQuestion":
+          handleAskQuestionMessage(msg);
           break;
         default: {
           const _unhandled = msg;
@@ -6070,7 +7169,8 @@
   __name(init20MessageRouter, "init20MessageRouter");
 
   // media/src/panel/14-agents-archive.js
-  var import_markdown_prep4 = __toESM(require_markdown_prep());
+  var import_panel_state6 = __toESM(require_panel_state());
+  var import_markdown_prep6 = __toESM(require_markdown_prep());
   var renamingAgentId = null;
   function renderArchiveList() {
     if (!archiveListEl) {
@@ -6184,21 +7284,22 @@
   function agentStatusHtml(a) {
     if (a.runState === "running") {
       const mode = String(a.runMode || "").trim();
-      return `<span class="agent-list-status is-running"${mode ? ` data-mode="${(0, import_markdown_prep4.escapeHtml)(mode)}"` : ""} role="img" aria-label="${(0, import_markdown_prep4.escapeHtml)(t("agentRunRunning"))}" title="${(0, import_markdown_prep4.escapeHtml)(t("agentRunRunning"))}"><span class="material-symbols-outlined" aria-hidden="true">progress_activity</span></span>`;
+      const modeAttr = mode ? ` data-mode="${(0, import_markdown_prep6.escapeHtml)(mode)}"` : "";
+      return `<span class="agent-list-status is-running"${modeAttr} role="img" aria-label="${(0, import_markdown_prep6.escapeHtml)(t("agentRunRunning"))}" title="${(0, import_markdown_prep6.escapeHtml)(t("agentRunRunning"))}"><span class="agent-run-dot"></span></span>`;
     }
     if (a.runState === "error") {
-      return `<span class="agent-list-status is-error" role="img" aria-label="${(0, import_markdown_prep4.escapeHtml)(t("agentRunError"))}" title="${(0, import_markdown_prep4.escapeHtml)(t("agentRunError"))}"><span class="material-symbols-outlined" aria-hidden="true">error</span></span>`;
+      return `<span class="agent-list-status is-error" role="img" aria-label="${(0, import_markdown_prep6.escapeHtml)(t("agentRunError"))}" title="${(0, import_markdown_prep6.escapeHtml)(t("agentRunError"))}"><span class="agent-run-dot"></span></span>`;
     }
     if (a.runState === "success") {
-      return `<span class="agent-list-status is-unread" role="img" aria-label="${(0, import_markdown_prep4.escapeHtml)(t("agentUnread"))}" title="${(0, import_markdown_prep4.escapeHtml)(t("agentUnread"))}"><span class="agent-unread-dot"></span></span>`;
+      return `<span class="agent-list-status is-unread" role="img" aria-label="${(0, import_markdown_prep6.escapeHtml)(t("agentRunDone"))}" title="${(0, import_markdown_prep6.escapeHtml)(t("agentRunDone"))}"><span class="agent-run-dot"></span></span>`;
     }
     if (a.pinned) {
-      return `<span class="agent-list-status is-pinned" role="img" aria-label="${(0, import_markdown_prep4.escapeHtml)(t("agentPinned"))}" title="${(0, import_markdown_prep4.escapeHtml)(t("agentPinned"))}"><span class="material-symbols-outlined" aria-hidden="true">keep</span></span>`;
+      return `<span class="agent-list-status is-pinned" role="img" aria-label="${(0, import_markdown_prep6.escapeHtml)(t("agentPinned"))}" title="${(0, import_markdown_prep6.escapeHtml)(t("agentPinned"))}"><span class="material-symbols-outlined" aria-hidden="true">keep</span></span>`;
     }
     return `<span class="agent-list-status" aria-hidden="true"></span>`;
   }
   __name(agentStatusHtml, "agentStatusHtml");
-  function fillAgentMeta(metaEl, a, group) {
+  function fillAgentMeta(metaEl, a) {
     metaEl.replaceChildren();
     const parts = [];
     const add = /* @__PURE__ */ __name((text, cls) => {
@@ -6209,21 +7310,10 @@
       span.textContent = text;
       parts.push(span);
     }, "add");
-    const model = shortModelChip(a.model);
-    const hasModel = model && model !== "\u2014";
     if (a.runState === "running") {
       add(t("agentRunRunning"), "agent-meta-running");
-      if (hasModel) {
-        add(model);
-      }
     } else if (a.runState === "error") {
       add(t("agentRunErrorShort"), "agent-meta-error");
-      add(agentTimeLabel(a, group));
-    } else {
-      if (hasModel) {
-        add(model);
-      }
-      add(agentTimeLabel(a, group));
     }
     const added = Number(a.diffAdded) || 0;
     const removed = Number(a.diffRemoved) || 0;
@@ -6323,12 +7413,11 @@ ${a.preview || ""}`.toLowerCase();
     const query = agentsFilterQuery;
     const shown = visible.filter((a) => agentMatchesFilter(a, query));
     if (!shown.length) {
-      agentsListEl.innerHTML = `<div class="agents-empty">${(0, import_markdown_prep4.escapeHtml)(t("agentsFilterEmpty"))}</div>`;
+      agentsListEl.innerHTML = `<div class="agents-empty">${(0, import_markdown_prep6.escapeHtml)(t("agentsFilterEmpty"))}</div>`;
       return;
     }
     const frag = document.createDocumentFragment();
     for (const a of shown) {
-      const dateGroup = agentDateGroup(a.ts);
       const block = document.createElement("div");
       block.className = "agent-block";
       block.dataset.agent = a.id;
@@ -6336,19 +7425,13 @@ ${a.preview || ""}`.toLowerCase();
       block.classList.toggle("is-unread", a.runState === "success");
       block.classList.toggle("is-running", a.runState === "running");
       const showBadge = a.mode && a.mode !== "agent" && a.mode !== "auto";
-      block.innerHTML = `<div class="agent-row-wrap"><div class="agent-row flat" role="button" tabindex="0" data-agent="${(0, import_markdown_prep4.escapeHtml)(a.id)}">` + agentStatusHtml(a) + `<div class="agent-text"><div class="agent-name-row"><div class="agent-name"></div>` + (showBadge ? `<span class="agent-mode-badge" data-mode="${(0, import_markdown_prep4.escapeHtml)(a.mode)}"></span>` : "") + `</div><div class="agent-meta"></div><div class="agent-preview"></div></div></div><button type="button" class="agent-more" data-agent-menu="${(0, import_markdown_prep4.escapeHtml)(a.id)}" title="${(0, import_markdown_prep4.escapeHtml)(t("agentMenu"))}" aria-label="${(0, import_markdown_prep4.escapeHtml)(t("agentMenu"))}" aria-haspopup="menu" aria-expanded="false">` + AGENT_MORE_ICON + `</button></div>`;
+      block.innerHTML = `<div class="agent-row-wrap"><div class="agent-row flat" role="button" tabindex="0" data-agent="${(0, import_markdown_prep6.escapeHtml)(a.id)}">` + agentStatusHtml(a) + `<div class="agent-text"><div class="agent-name-row"><div class="agent-name"></div>` + (showBadge ? `<span class="agent-mode-badge" data-mode="${(0, import_markdown_prep6.escapeHtml)(a.mode)}"></span>` : "") + `</div><div class="agent-meta"></div></div></div><button type="button" class="agent-more" data-agent-menu="${(0, import_markdown_prep6.escapeHtml)(a.id)}" title="${(0, import_markdown_prep6.escapeHtml)(t("agentMenu"))}" aria-label="${(0, import_markdown_prep6.escapeHtml)(t("agentMenu"))}" aria-haspopup="menu" aria-expanded="false">` + AGENT_MORE_ICON + `</button></div>`;
       block.querySelector(".agent-name").textContent = a.name || t("agent");
       const badge = block.querySelector(".agent-mode-badge");
       if (badge) {
         badge.textContent = modeDisplayName(a.mode);
       }
-      fillAgentMeta(block.querySelector(".agent-meta"), a, dateGroup);
-      const preview = block.querySelector(".agent-preview");
-      if (a.active && a.preview && !a.empty) {
-        preview.innerHTML = renderPreviewMarkdown(a.preview);
-      } else {
-        preview.remove();
-      }
+      fillAgentMeta(block.querySelector(".agent-meta"), a);
       if (a.active) {
         block.querySelector(".agent-row").setAttribute("aria-current", "true");
       }
@@ -6356,7 +7439,7 @@ ${a.preview || ""}`.toLowerCase();
     }
     const hadBlocks = Boolean(agentsListEl.querySelector(".agent-block"));
     agentsListEl.replaceChildren(frag);
-    if (!hadBlocks && !query && agentsScreen && !agentsScreen.hidden) {
+    if (!hadBlocks && !query && agentsScreen && !agentsScreen.hidden && import_panel_state6.panelState.agentsRailOpen) {
       animateStaggerIn(agentsListEl.querySelectorAll(".agent-block"), 24);
     }
     if (agentMenuEl && !agentMenuEl.hidden) {
@@ -6453,7 +7536,7 @@ ${a.preview || ""}`.toLowerCase();
       });
       agentsScreen.appendChild(agentMenuEl);
     }
-    const item = /* @__PURE__ */ __name((action, icon, label, extra = "") => `<button type="button" class="agent-menu-item${extra}" role="menuitem" data-agent-action="${action}"><span class="material-symbols-outlined" aria-hidden="true">${icon}</span><span class="agent-menu-label">${(0, import_markdown_prep4.escapeHtml)(label)}</span>` + (action === "rename" ? `<span class="agent-menu-key">F2</span>` : "") + `</button>`, "item");
+    const item = /* @__PURE__ */ __name((action, icon, label, extra = "") => `<button type="button" class="agent-menu-item${extra}" role="menuitem" data-agent-action="${action}"><span class="material-symbols-outlined" aria-hidden="true">${icon}</span><span class="agent-menu-label">${(0, import_markdown_prep6.escapeHtml)(label)}</span>` + (action === "rename" ? `<span class="agent-menu-key">F2</span>` : "") + `</button>`, "item");
     agentMenuEl.setAttribute("aria-label", t("agentMenu"));
     agentMenuEl.innerHTML = item("rename", "edit", t("agentRename")) + item("pin", "keep", a.pinned ? t("agentUnpin") : t("agentPin")) + (a.empty ? "" : item("duplicate", "content_copy", t("agentDuplicate"))) + `<div class="agent-menu-sep" role="separator"></div>` + (a.empty ? item("delete", "delete", t("agentDelete"), " is-danger") : item("archive", "inventory_2", t("agentArchive")));
     agentMenuAgentId = agentId;
@@ -6631,8 +7714,8 @@ ${a.preview || ""}`.toLowerCase();
   __name(init14AgentsArchive, "init14AgentsArchive");
 
   // media/src/panel/18-pickers-and-send.js
-  var import_panel_state5 = __toESM(require_panel_state());
-  var import_markdown_prep5 = __toESM(require_markdown_prep());
+  var import_panel_state7 = __toESM(require_panel_state());
+  var import_markdown_prep7 = __toESM(require_markdown_prep());
   var drainScheduled = false;
   var models;
   var selectedModelId = "";
@@ -6679,14 +7762,14 @@ ${a.preview || ""}`.toLowerCase();
     const next = String(id || "").trim();
     selectedModelId = next;
     state.selectedModel = selectedModelId;
-    if (import_panel_state5.panelState.activeChatId) {
-      state.modelByChat[import_panel_state5.panelState.activeChatId] = selectedModelId;
+    if (import_panel_state7.panelState.activeChatId) {
+      state.modelByChat[import_panel_state7.panelState.activeChatId] = selectedModelId;
     }
     host.setState(state);
     updateTriggerLabel();
     updateVisionUi();
     applySelectedReasoningEffort(
-      import_panel_state5.panelState.activeChatId ? state.reasonByChat[import_panel_state5.panelState.activeChatId] : selectedReasoningEffort,
+      import_panel_state7.panelState.activeChatId ? state.reasonByChat[import_panel_state7.panelState.activeChatId] : selectedReasoningEffort,
       { notify: false }
     );
     if (notify && selectedModelId) {
@@ -6694,7 +7777,7 @@ ${a.preview || ""}`.toLowerCase();
       host.postMessage({
         type: "modelChanged",
         model: selectedModelId,
-        chatId: import_panel_state5.panelState.activeChatId || ""
+        chatId: import_panel_state7.panelState.activeChatId || ""
       });
     }
   }
@@ -6706,8 +7789,8 @@ ${a.preview || ""}`.toLowerCase();
       if (fromHost && models.some((m) => m.id === fromHost)) {
         return fromHost;
       }
-      if (import_panel_state5.panelState.activeChatId && state.modelByChat[import_panel_state5.panelState.activeChatId]) {
-        const fromChat = String(state.modelByChat[import_panel_state5.panelState.activeChatId] || "").trim();
+      if (import_panel_state7.panelState.activeChatId && state.modelByChat[import_panel_state7.panelState.activeChatId]) {
+        const fromChat = String(state.modelByChat[import_panel_state7.panelState.activeChatId] || "").trim();
         if (fromChat && models.some((m) => m.id === fromChat)) {
           return fromChat;
         }
@@ -6721,8 +7804,8 @@ ${a.preview || ""}`.toLowerCase();
     if (fromHost && models.some((m) => m.id === fromHost)) {
       return fromHost;
     }
-    if (import_panel_state5.panelState.activeChatId && state.modelByChat[import_panel_state5.panelState.activeChatId]) {
-      const fromChat = String(state.modelByChat[import_panel_state5.panelState.activeChatId] || "").trim();
+    if (import_panel_state7.panelState.activeChatId && state.modelByChat[import_panel_state7.panelState.activeChatId]) {
+      const fromChat = String(state.modelByChat[import_panel_state7.panelState.activeChatId] || "").trim();
       if (fromChat && models.some((m) => m.id === fromChat)) {
         return fromChat;
       }
@@ -6861,12 +7944,12 @@ ${a.preview || ""}`.toLowerCase();
       return;
     }
     modeMenu.innerHTML = "";
-    const modes = import_panel_state5.panelState.chatModes.length ? import_panel_state5.panelState.chatModes : DEFAULT_CHAT_MODES;
+    const modes = import_panel_state7.panelState.chatModes.length ? import_panel_state7.panelState.chatModes : DEFAULT_CHAT_MODES;
     for (const sourceMode of modes) {
       const mode = localizeModeMeta(sourceMode);
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "model-option" + (mode.id === import_panel_state5.panelState.agentMode ? " is-active" : "");
+      btn.className = "model-option" + (mode.id === import_panel_state7.panelState.agentMode ? " is-active" : "");
       btn.dataset.mode = mode.id;
       applyModeAccentToElement(btn, mode.id);
       btn.setAttribute("role", "option");
@@ -6883,7 +7966,7 @@ ${a.preview || ""}`.toLowerCase();
         text.appendChild(desc);
       }
       btn.appendChild(text);
-      if (mode.id === import_panel_state5.panelState.agentMode) {
+      if (mode.id === import_panel_state7.panelState.agentMode) {
         const check = document.createElement("span");
         check.className = "model-check";
         check.innerHTML = CHECK_ICON;
@@ -6904,7 +7987,7 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(renderModeMenu, "renderModeMenu");
   function normalizeAgentModeUi(value) {
-    const modes = import_panel_state5.panelState.chatModes.length ? import_panel_state5.panelState.chatModes : DEFAULT_CHAT_MODES;
+    const modes = import_panel_state7.panelState.chatModes.length ? import_panel_state7.panelState.chatModes : DEFAULT_CHAT_MODES;
     if (modes.some((m) => m.id === value)) {
       return value;
     }
@@ -6954,24 +8037,24 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(toggleModeMenu, "toggleModeMenu");
   function setAgentMode(next, { focus = false, close = true, notify = true } = {}) {
-    import_panel_state5.panelState.agentMode = normalizeAgentModeUi(next);
-    const modes = import_panel_state5.panelState.chatModes.length ? import_panel_state5.panelState.chatModes : DEFAULT_CHAT_MODES;
+    import_panel_state7.panelState.agentMode = normalizeAgentModeUi(next);
+    const modes = import_panel_state7.panelState.chatModes.length ? import_panel_state7.panelState.chatModes : DEFAULT_CHAT_MODES;
     const meta = localizeModeMeta(
-      modes.find((m) => m.id === import_panel_state5.panelState.agentMode) || modes[0] || {
+      modes.find((m) => m.id === import_panel_state7.panelState.agentMode) || modes[0] || {
         id: "agent",
         label: t("agent"),
         placeholder: t("taskPlaceholder")
       }
     );
-    if (import_panel_state5.panelState.activeChatId) {
-      state.modeByChat[import_panel_state5.panelState.activeChatId] = import_panel_state5.panelState.agentMode;
+    if (import_panel_state7.panelState.activeChatId) {
+      state.modeByChat[import_panel_state7.panelState.activeChatId] = import_panel_state7.panelState.agentMode;
       host.setState(state);
     }
     if (modePicker) {
-      applyModeAccentToElement(modePicker, import_panel_state5.panelState.agentMode);
+      applyModeAccentToElement(modePicker, import_panel_state7.panelState.agentMode);
     }
     if (composerEl) {
-      applyModeAccentToElement(composerEl, import_panel_state5.panelState.agentMode);
+      applyModeAccentToElement(composerEl, import_panel_state7.panelState.agentMode);
     }
     if (modeLabel) {
       modeLabel.textContent = meta.label || meta.id;
@@ -6992,23 +8075,23 @@ ${a.preview || ""}`.toLowerCase();
     if (focus && promptEl && typeof promptEl.focus === "function") {
       promptEl.focus();
     }
-    if (notify && import_panel_state5.panelState.agentMode) {
+    if (notify && import_panel_state7.panelState.agentMode) {
       host.postMessage({
         type: "modeChanged",
-        mode: import_panel_state5.panelState.agentMode,
-        chatId: import_panel_state5.panelState.activeChatId || ""
+        mode: import_panel_state7.panelState.agentMode,
+        chatId: import_panel_state7.panelState.activeChatId || ""
       });
     }
   }
   __name(setAgentMode, "setAgentMode");
   function resolvePreferredModeId(preferredId) {
-    const modes = import_panel_state5.panelState.chatModes.length ? import_panel_state5.panelState.chatModes : DEFAULT_CHAT_MODES;
+    const modes = import_panel_state7.panelState.chatModes.length ? import_panel_state7.panelState.chatModes : DEFAULT_CHAT_MODES;
     const fromHost = String(preferredId || "").trim();
     if (fromHost && modes.some((m) => m.id === fromHost)) {
       return fromHost;
     }
-    if (import_panel_state5.panelState.activeChatId && state.modeByChat[import_panel_state5.panelState.activeChatId]) {
-      const fromChat = String(state.modeByChat[import_panel_state5.panelState.activeChatId] || "").trim();
+    if (import_panel_state7.panelState.activeChatId && state.modeByChat[import_panel_state7.panelState.activeChatId]) {
+      const fromChat = String(state.modeByChat[import_panel_state7.panelState.activeChatId] || "").trim();
       if (fromChat && modes.some((m) => m.id === fromChat)) {
         return fromChat;
       }
@@ -7092,9 +8175,9 @@ ${a.preview || ""}`.toLowerCase();
     if (fromHost) {
       return fromHost;
     }
-    if (import_panel_state5.panelState.activeChatId && state.reasonByChat[import_panel_state5.panelState.activeChatId]) {
+    if (import_panel_state7.panelState.activeChatId && state.reasonByChat[import_panel_state7.panelState.activeChatId]) {
       const fromChat = clampReasonLevel(
-        state.reasonByChat[import_panel_state5.panelState.activeChatId],
+        state.reasonByChat[import_panel_state7.panelState.activeChatId],
         targetModel
       );
       if (fromChat) {
@@ -7198,8 +8281,8 @@ ${a.preview || ""}`.toLowerCase();
     }
     const level = clampReasonLevel(next, modelId || selectedModelId) || defaultReasonForModel(modelId || selectedModelId);
     selectedReasoningEffort = level;
-    if (import_panel_state5.panelState.activeChatId) {
-      state.reasonByChat[import_panel_state5.panelState.activeChatId] = level;
+    if (import_panel_state7.panelState.activeChatId) {
+      state.reasonByChat[import_panel_state7.panelState.activeChatId] = level;
       host.setState(state);
     }
     if (reasonLabel) {
@@ -7219,7 +8302,7 @@ ${a.preview || ""}`.toLowerCase();
       host.postMessage({
         type: "reasoningEffortChanged",
         reasoningEffort: level,
-        chatId: import_panel_state5.panelState.activeChatId || ""
+        chatId: import_panel_state7.panelState.activeChatId || ""
       });
     }
   }
@@ -7233,23 +8316,23 @@ ${a.preview || ""}`.toLowerCase();
   __name(applySelectedReasoningEffort, "applySelectedReasoningEffort");
   function setTddMode(next, { notify = true } = {}) {
     selectedTddMode = next === true;
-    if (import_panel_state5.panelState.activeChatId) {
-      state.tddByChat[import_panel_state5.panelState.activeChatId] = selectedTddMode;
+    if (import_panel_state7.panelState.activeChatId) {
+      state.tddByChat[import_panel_state7.panelState.activeChatId] = selectedTddMode;
       host.setState(state);
     }
     if (notify) {
       host.postMessage({
         type: "tddChanged",
         tddMode: selectedTddMode,
-        chatId: import_panel_state5.panelState.activeChatId || ""
+        chatId: import_panel_state7.panelState.activeChatId || ""
       });
     }
   }
   __name(setTddMode, "setTddMode");
   function applySelectedTddMode(preferred, { notify = false } = {}) {
     let next = preferred;
-    if (next === void 0 && import_panel_state5.panelState.activeChatId && state.tddByChat[import_panel_state5.panelState.activeChatId] !== void 0) {
-      next = state.tddByChat[import_panel_state5.panelState.activeChatId] === true;
+    if (next === void 0 && import_panel_state7.panelState.activeChatId && state.tddByChat[import_panel_state7.panelState.activeChatId] !== void 0) {
+      next = state.tddByChat[import_panel_state7.panelState.activeChatId] === true;
     }
     setTddMode(next === true, { notify });
   }
@@ -7266,18 +8349,18 @@ ${a.preview || ""}`.toLowerCase();
     if (!startedAt && !restart && typeof hostStartedAt === "number" && hostStartedAt > 0) {
       startedAt = hostStartedAt;
       runStartedAtByChat.set(key, startedAt);
-      import_panel_state5.panelState.lastRunDurationMs = 0;
-      import_panel_state5.panelState.lastTtftMs = 0;
-      import_panel_state5.panelState.lastRunOutputTokens = 0;
-      import_panel_state5.panelState.lastRunDurationChatId = "";
+      import_panel_state7.panelState.lastRunDurationMs = 0;
+      import_panel_state7.panelState.lastTtftMs = 0;
+      import_panel_state7.panelState.lastRunOutputTokens = 0;
+      import_panel_state7.panelState.lastRunDurationChatId = "";
     }
     if (!startedAt) {
       startedAt = Date.now();
       runStartedAtByChat.set(key, startedAt);
-      import_panel_state5.panelState.lastRunDurationMs = 0;
-      import_panel_state5.panelState.lastTtftMs = 0;
-      import_panel_state5.panelState.lastRunOutputTokens = 0;
-      import_panel_state5.panelState.lastRunDurationChatId = "";
+      import_panel_state7.panelState.lastRunDurationMs = 0;
+      import_panel_state7.panelState.lastTtftMs = 0;
+      import_panel_state7.panelState.lastRunOutputTokens = 0;
+      import_panel_state7.panelState.lastRunDurationChatId = "";
     }
     runStartedAt = startedAt;
     if (runStopwatchInterval) {
@@ -7288,10 +8371,10 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(startRunStopwatch, "startRunStopwatch");
   function setBusy(nextBusy, opts) {
-    import_panel_state5.panelState.busy = nextBusy;
+    import_panel_state7.panelState.busy = nextBusy;
     if (nextBusy) {
       clearPromptSuggestion();
-      promptSuggestionRequested.delete(import_panel_state5.panelState.activeChatId);
+      promptSuggestionRequested.delete(import_panel_state7.panelState.activeChatId);
     }
     promptEl.disabled = false;
     modelTrigger.disabled = false;
@@ -7307,26 +8390,26 @@ ${a.preview || ""}`.toLowerCase();
     if (composerScmActionsEl) {
       const commitBtn = composerScmActionsEl.querySelector(".review-commit-push");
       if (commitBtn) {
-        commitBtn.disabled = import_panel_state5.panelState.busy;
+        commitBtn.disabled = import_panel_state7.panelState.busy;
       }
     }
     if (composerPlanActionsEl) {
       const planBtn = composerPlanActionsEl.querySelector(".composer-plan-build");
       if (planBtn) {
-        planBtn.disabled = import_panel_state5.panelState.busy;
+        planBtn.disabled = import_panel_state7.panelState.busy;
       }
     }
     if (messagesEl) {
       messagesEl.querySelectorAll(
         ".proposed-plan-card [data-plan-action='build'], .proposed-plan-card [data-plan-action='continue']"
       ).forEach((btn) => {
-        btn.disabled = import_panel_state5.panelState.busy;
+        btn.disabled = import_panel_state7.panelState.busy;
       });
     }
-    if (import_panel_state5.panelState.busy) {
+    if (import_panel_state7.panelState.busy) {
       const hostStartedAt = opts && typeof opts.runStartedAt === "number" ? opts.runStartedAt : 0;
       startRunStopwatch(
-        import_panel_state5.panelState.activeChatId,
+        import_panel_state7.panelState.activeChatId,
         Boolean(opts && opts.restartRun),
         hostStartedAt
       );
@@ -7338,12 +8421,12 @@ ${a.preview || ""}`.toLowerCase();
       updateLiveStopwatch();
     }
     updateSendButton();
-    if (!import_panel_state5.panelState.busy) {
+    if (!import_panel_state7.panelState.busy) {
       if (runStopwatchInterval) {
         clearInterval(runStopwatchInterval);
         runStopwatchInterval = 0;
       }
-      runStartedAtByChat.delete(String(import_panel_state5.panelState.activeChatId || ""));
+      runStartedAtByChat.delete(String(import_panel_state7.panelState.activeChatId || ""));
       runStartedAt = 0;
       finalizeRunningTimelines();
       focusPrompt();
@@ -7351,7 +8434,7 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(setBusy, "setBusy");
   function syncIdleAfterComposerInsert() {
-    if (import_panel_state5.panelState.busy) {
+    if (import_panel_state7.panelState.busy) {
       updateSendButton();
       return;
     }
@@ -7378,7 +8461,7 @@ ${a.preview || ""}`.toLowerCase();
     }
     queueDrainFallbackTimer = setTimeout(() => {
       queueDrainFallbackTimer = 0;
-      if (!import_panel_state5.panelState.busy) {
+      if (!import_panel_state7.panelState.busy) {
         tryDrainQueue();
       }
     }, 1500);
@@ -7538,7 +8621,7 @@ ${a.preview || ""}`.toLowerCase();
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = primary ? "composer-risk-btn primary" : "composer-risk-btn";
-    btn.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">${icon}</span><span>${(0, import_markdown_prep5.escapeHtml)(label)}</span>`;
+    btn.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">${icon}</span><span>${(0, import_markdown_prep7.escapeHtml)(label)}</span>`;
     btn.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -7566,7 +8649,7 @@ ${a.preview || ""}`.toLowerCase();
     el.replaceChildren();
     const title = document.createElement("div");
     title.className = "composer-risk-title";
-    title.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">shield</span><span>${(0, import_markdown_prep5.escapeHtml)(t("inputRiskTitle"))}</span>`;
+    title.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">shield</span><span>${(0, import_markdown_prep7.escapeHtml)(t("inputRiskTitle"))}</span>`;
     el.appendChild(title);
     const list = document.createElement("ul");
     list.className = "composer-risk-list";
@@ -7721,7 +8804,7 @@ ${a.preview || ""}`.toLowerCase();
     const rawInput = promptEl.value || "";
     const command = parseSlashCommand(rawInput);
     let typed = rawInput.trim();
-    let modeForSend = import_panel_state5.panelState.agentMode;
+    let modeForSend = import_panel_state7.panelState.agentMode;
     if (command) {
       if (command.kind === "tdd") {
         toggleTddModeFromCommand();
@@ -7752,7 +8835,7 @@ ${a.preview || ""}`.toLowerCase();
       typed = command.sendText;
     }
     const text = buildMessageWithSelections(buildMessageWithMentions(typed));
-    const attachments = import_panel_state5.panelState.pendingAttachments.slice();
+    const attachments = import_panel_state7.panelState.pendingAttachments.slice();
     if (!text && !attachments.length) {
       return false;
     }
@@ -7760,7 +8843,7 @@ ${a.preview || ""}`.toLowerCase();
     if (!composerInputPassesSafetyCheck(text)) {
       return false;
     }
-    if (import_panel_state5.panelState.busy) {
+    if (import_panel_state7.panelState.busy) {
       const queued = enqueueComposerMessage({
         text,
         attachments,
@@ -7784,13 +8867,13 @@ ${a.preview || ""}`.toLowerCase();
       focusPrompt();
       return true;
     }
-    import_panel_state5.panelState.editingUserIndex = null;
-    import_panel_state5.panelState.editingUserText = "";
-    import_panel_state5.panelState.editingModelId = "";
-    import_panel_state5.panelState.editingModeId = "";
-    import_panel_state5.panelState.editingAttachments = [];
-    import_panel_state5.panelState.stickToBottom = true;
-    import_panel_state5.panelState.uiMessagesCache.push({
+    import_panel_state7.panelState.editingUserIndex = null;
+    import_panel_state7.panelState.editingUserText = "";
+    import_panel_state7.panelState.editingModelId = "";
+    import_panel_state7.panelState.editingModeId = "";
+    import_panel_state7.panelState.editingAttachments = [];
+    import_panel_state7.panelState.stickToBottom = true;
+    import_panel_state7.panelState.uiMessagesCache.push({
       role: "user",
       text,
       attachments,
@@ -7800,7 +8883,7 @@ ${a.preview || ""}`.toLowerCase();
     const sentUserEl = appendMessage(
       "user",
       text,
-      import_panel_state5.panelState.uiMessagesCache.length - 1,
+      import_panel_state7.panelState.uiMessagesCache.length - 1,
       -1,
       attachments
     );
@@ -7831,19 +8914,19 @@ ${a.preview || ""}`.toLowerCase();
   __name(sendPrompt, "sendPrompt");
   function sendNextStepPrompt(prompt) {
     const text = String(prompt || "").trim();
-    if (!text || import_panel_state5.panelState.busy) {
+    if (!text || import_panel_state7.panelState.busy) {
       return false;
     }
-    import_panel_state5.panelState.stickToBottom = true;
-    import_panel_state5.panelState.uiMessagesCache.push({ role: "user", text, attachments: [] });
-    appendMessage("user", text, import_panel_state5.panelState.uiMessagesCache.length - 1, -1, []);
+    import_panel_state7.panelState.stickToBottom = true;
+    import_panel_state7.panelState.uiMessagesCache.push({ role: "user", text, attachments: [] });
+    appendMessage("user", text, import_panel_state7.panelState.uiMessagesCache.length - 1, -1, []);
     setBusy(true, { restartRun: true });
     pinChatToBottom();
     host.postMessage({
       type: "send",
       text,
       model: getSelectedModel(),
-      agentMode: import_panel_state5.panelState.agentMode,
+      agentMode: import_panel_state7.panelState.agentMode,
       reasoningEffort: selectedReasoningEffort || void 0,
       attachments: []
     });
@@ -7859,12 +8942,12 @@ ${a.preview || ""}`.toLowerCase();
       return;
     }
     lastSendActivateAt = Date.now();
-    import_panel_state5.panelState.harborEditSaveAt = Date.now();
-    if (import_panel_state5.panelState.busy) {
+    import_panel_state7.panelState.harborEditSaveAt = Date.now();
+    if (import_panel_state7.panelState.busy) {
       if (composerHasContent() && sendPrompt()) {
         return;
       }
-      host.postMessage({ type: "stop", chatId: import_panel_state5.panelState.activeChatId || "" });
+      host.postMessage({ type: "stop", chatId: import_panel_state7.panelState.activeChatId || "" });
       return;
     }
     sendPrompt();
@@ -8092,7 +9175,7 @@ ${a.preview || ""}`.toLowerCase();
         }
       }
       const inEditSave = target instanceof Element && Boolean(target.closest(".msg-edit-save, .msg-edit-footer-right"));
-      if (Number.isInteger(import_panel_state5.panelState.editingUserIndex) && !import_panel_state5.panelState.busy) {
+      if (Number.isInteger(import_panel_state7.panelState.editingUserIndex) && !import_panel_state7.panelState.busy) {
         const composer = messagesEl.querySelector(".msg-edit-composer");
         if (composer && targetNode && !composer.contains(targetNode) && !inEditModelMenu && !inEditModeMenu && !inEditPlusMenu && !inEditReasonMenu && !inEditSave) {
           cancelEditingUserMessage();
@@ -8153,6 +9236,16 @@ ${a.preview || ""}`.toLowerCase();
     });
     if (messageQueueEl) {
       messageQueueEl.addEventListener("click", (event) => {
+        const sendNowBtn = event.target instanceof Element ? event.target.closest(".message-queue-send") : null;
+        if (sendNowBtn && messageQueueEl.contains(sendNowBtn)) {
+          event.preventDefault();
+          event.stopPropagation();
+          sendQueuedMessageNow(
+            /** @type {HTMLElement} */
+            sendNowBtn.dataset.queueId || ""
+          );
+          return;
+        }
         const removeBtn = event.target instanceof Element ? event.target.closest(".message-queue-remove") : null;
         if (removeBtn && messageQueueEl.contains(removeBtn)) {
           event.preventDefault();
@@ -8171,7 +9264,11 @@ ${a.preview || ""}`.toLowerCase();
         if (event.key !== "Enter" && event.key !== " ") {
           return;
         }
-        const item = event.target instanceof Element ? event.target.closest(".message-queue-item") : null;
+        const target = event.target instanceof Element ? event.target : null;
+        if (target && target.closest(".message-queue-send, .message-queue-remove")) {
+          return;
+        }
+        const item = target ? target.closest(".message-queue-item") : null;
         if (!item || !messageQueueEl.contains(item)) {
           return;
         }
@@ -8288,7 +9385,7 @@ ${a.preview || ""}`.toLowerCase();
         setReasoningEffort(option.dataset.reason, { focus: false });
       });
     }
-    setAgentMode(import_panel_state5.panelState.agentMode, { close: false, notify: false });
+    setAgentMode(import_panel_state7.panelState.agentMode, { close: false, notify: false });
     syncModeAccentStyles();
     renderModeMenu();
     applySelectedReasoningEffort(selectedReasoningEffort, { notify: false });
@@ -8310,7 +9407,7 @@ ${a.preview || ""}`.toLowerCase();
         const action = item.getAttribute("data-action");
         closePlusMenu();
         if (action === "file") {
-          import_panel_state5.panelState.pickAttachmentsForEdit = false;
+          import_panel_state7.panelState.pickAttachmentsForEdit = false;
           host.postMessage({ type: "pickAttachments" });
         }
       });
@@ -8408,7 +9505,7 @@ ${a.preview || ""}`.toLowerCase();
   __name(init18PickersAndSend, "init18PickersAndSend");
 
   // media/src/panel/13-settings-persist-modes.js
-  var import_panel_state6 = __toESM(require_panel_state());
+  var import_panel_state8 = __toESM(require_panel_state());
   var hostResolvedUiLang;
   var settingsProviders = [];
   var settingsModes = [];
@@ -8472,13 +9569,13 @@ ${a.preview || ""}`.toLowerCase();
     }
     settingsHydrating = true;
     try {
-      import_panel_state6.panelState.settingsLanguageValue = settings.language === "ru" ? "ru" : settings.language === "en" ? "en" : "auto";
+      import_panel_state8.panelState.settingsLanguageValue = settings.language === "ru" ? "ru" : settings.language === "en" ? "en" : "auto";
       if (settings.resolvedLanguage === "ru" || settings.resolvedLanguage === "en") {
         hostResolvedUiLang = settings.resolvedLanguage;
       }
-      applyUiLanguage(effectiveUiLangFromSetting(import_panel_state6.panelState.settingsLanguageValue));
+      applyUiLanguage(effectiveUiLangFromSetting(import_panel_state8.panelState.settingsLanguageValue));
       if (settingsLanguage) {
-        settingsLanguage.value = import_panel_state6.panelState.settingsLanguageValue;
+        settingsLanguage.value = import_panel_state8.panelState.settingsLanguageValue;
       }
       applyUiFontSize(settings.fontSize);
       settingsProviders = Array.isArray(settings.providers) ? settings.providers.map((p) => ({
@@ -8502,7 +9599,7 @@ ${a.preview || ""}`.toLowerCase();
         });
       }
       const primaryId = primaryProviderId();
-      import_panel_state6.panelState.settingsModels = Array.isArray(settings.models) ? settings.models.map((m) => ({
+      import_panel_state8.panelState.settingsModels = Array.isArray(settings.models) ? settings.models.map((m) => ({
         id: m.id || "",
         label: modelLabelWithProvider(
           m.providerId || primaryId,
@@ -8518,8 +9615,9 @@ ${a.preview || ""}`.toLowerCase();
         requestOptions: cloneRequestOptions(m.requestOptions),
         ...m.pluginId ? { pluginId: m.pluginId } : {}
       })) : [];
-      import_panel_state6.panelState.settingsDefaultModelId = settings.defaultModel || "";
-      import_panel_state6.panelState.settingsWorkspaceName = String(settings.workspaceName || "").trim();
+      import_panel_state8.panelState.settingsDefaultModelId = settings.defaultModel || "";
+      import_panel_state8.panelState.settingsWorkspaceName = String(settings.workspaceName || "").trim();
+      renderChatWorkspaceLabel();
       if (settingsCommitScope) {
         settingsCommitScope.value = settings.commitMessageScope === "workspace" ? "workspace" : "global";
         updateCommitScopeWorkspaceOption();
@@ -8542,13 +9640,13 @@ ${a.preview || ""}`.toLowerCase();
       fillCommitMessageModelCheckboxes(settings.commitMessageModelIds || []);
       fillVisionModelCheckboxes(settings.visionRoutingPreferredModelIds || []);
       if (typeof settings.figmaEnabled === "boolean") {
-        import_panel_state6.panelState.figmaStatus = {
-          ...import_panel_state6.panelState.figmaStatus,
+        import_panel_state8.panelState.figmaStatus = {
+          ...import_panel_state8.panelState.figmaStatus,
           enabled: settings.figmaEnabled === true
         };
       }
       if (settings.figma) {
-        renderFigmaStatus({ ...import_panel_state6.panelState.figmaStatus, ...settings.figma });
+        renderFigmaStatus({ ...import_panel_state8.panelState.figmaStatus, ...settings.figma });
       } else {
         host.postMessage({ type: "figmaRefreshStatus" });
       }
@@ -8585,11 +9683,11 @@ ${a.preview || ""}`.toLowerCase();
       if (settingsAutoCompactEnabled) {
         settingsAutoCompactEnabled.checked = settings.autoCompactEnabled !== false;
       }
-      import_panel_state6.panelState.promptSuggestionsEnabled = settings.promptSuggestionsEnabled !== false;
+      import_panel_state8.panelState.promptSuggestionsEnabled = settings.promptSuggestionsEnabled !== false;
       if (settingsPromptSuggestionsEnabled) {
-        settingsPromptSuggestionsEnabled.checked = import_panel_state6.panelState.promptSuggestionsEnabled;
+        settingsPromptSuggestionsEnabled.checked = import_panel_state8.panelState.promptSuggestionsEnabled;
       }
-      if (!import_panel_state6.panelState.promptSuggestionsEnabled) {
+      if (!import_panel_state8.panelState.promptSuggestionsEnabled) {
         clearPromptSuggestion(null);
       }
       if (settingsToolsAutoApprove) {
@@ -8611,8 +9709,8 @@ ${a.preview || ""}`.toLowerCase();
         settingsCheckpointsEnabled.checked = settings.checkpointsEnabled !== false;
       }
       if (Array.isArray(settings.skillsExtraDirectories) || Array.isArray(settings.skillsDisabled)) {
-        import_panel_state6.panelState.skillsCache = {
-          ...import_panel_state6.panelState.skillsCache,
+        import_panel_state8.panelState.skillsCache = {
+          ...import_panel_state8.panelState.skillsCache,
           enabled: settings.skillsEnabled !== false
         };
       }
@@ -8691,9 +9789,9 @@ ${a.preview || ""}`.toLowerCase();
     return {
       providers,
       models: models2,
-      language: settingsLanguage ? settingsLanguage.value : import_panel_state6.panelState.settingsLanguageValue,
+      language: settingsLanguage ? settingsLanguage.value : import_panel_state8.panelState.settingsLanguageValue,
       fontSize: clampUiFontSize(settingsFontSize ? settingsFontSize.value : FONT_SIZE_DEFAULT),
-      defaultModel: firstEnabledSettingsModelId() || import_panel_state6.panelState.settingsDefaultModelId,
+      defaultModel: firstEnabledSettingsModelId() || import_panel_state8.panelState.settingsDefaultModelId,
       defaultContextWindow: settingsDefaultContextWindow,
       baseUrl: primary ? String(primary.baseUrl || "").replace(/\/$/, "") : "",
       apiKey: primary ? primary.apiKey || "" : "",
@@ -8704,7 +9802,7 @@ ${a.preview || ""}`.toLowerCase();
       commitMessageModelIds: readCommitMessageModelIdsFromDom(),
       visionRoutingPreferredModelIds: readVisionModelIdsFromDom(),
       commitMessageScope: settingsCommitScope ? settingsCommitScope.value === "workspace" ? "workspace" : "global" : "global",
-      figmaEnabled: import_panel_state6.panelState.figmaStatus.enabled === true,
+      figmaEnabled: import_panel_state8.panelState.figmaStatus.enabled === true,
       soundNotificationsEnabled: settingsSoundNotificationsEnabled ? settingsSoundNotificationsEnabled.checked : true,
       subagentsEnabled: settingsSubagentsEnabled ? settingsSubagentsEnabled.checked : true,
       subagentsMaxConcurrent: numericInputValue(
@@ -8726,9 +9824,9 @@ ${a.preview || ""}`.toLowerCase();
       ),
       turnContextFollowUps: settingsTurnContextFollowUps && (settingsTurnContextFollowUps.value === "slim" || settingsTurnContextFollowUps.value === "none") ? settingsTurnContextFollowUps.value : "full",
       checkpointsEnabled: settingsCheckpointsEnabled ? settingsCheckpointsEnabled.checked : true,
-      skillsEnabled: import_panel_state6.panelState.skillsCache.enabled !== false,
-      skillsExtraDirectories: Array.isArray(import_panel_state6.panelState.skillsCache.directories) ? import_panel_state6.panelState.skillsCache.directories.filter((d) => d && d.removable).map((d) => d.path).filter(Boolean) : [],
-      skillsDisabled: Array.isArray(import_panel_state6.panelState.skillsCache.skills) ? import_panel_state6.panelState.skillsCache.skills.filter((s) => s && s.disabled).map((s) => s.name).filter(Boolean) : [],
+      skillsEnabled: import_panel_state8.panelState.skillsCache.enabled !== false,
+      skillsExtraDirectories: Array.isArray(import_panel_state8.panelState.skillsCache.directories) ? import_panel_state8.panelState.skillsCache.directories.filter((d) => d && d.removable).map((d) => d.path).filter(Boolean) : [],
+      skillsDisabled: Array.isArray(import_panel_state8.panelState.skillsCache.skills) ? import_panel_state8.panelState.skillsCache.skills.filter((s) => s && s.disabled).map((s) => s.name).filter(Boolean) : [],
       selectionHintsEnabled: settingsSelectionHintsEnabled ? settingsSelectionHintsEnabled.checked : true,
       modes: collectCustomModesForSave()
     };
@@ -8828,18 +9926,18 @@ ${a.preview || ""}`.toLowerCase();
   function applyModes(list, { keepSelection = true } = {}) {
     const next = normalizeModesList(list);
     settingsModes = next.map((m) => localizeModeMeta({ ...m }));
-    import_panel_state6.panelState.chatModes = next.filter((m) => m.enabled !== false).map((m) => localizeModeMeta({ ...m }));
+    import_panel_state8.panelState.chatModes = next.filter((m) => m.enabled !== false).map((m) => localizeModeMeta({ ...m }));
     syncModeAccentStyles();
     renderSettingsModes();
     if (typeof renderModeMenu === "function") {
       renderModeMenu();
     }
-    const still = keepSelection && import_panel_state6.panelState.chatModes.some((m) => m.id === import_panel_state6.panelState.agentMode) ? import_panel_state6.panelState.agentMode : import_panel_state6.panelState.chatModes[0]?.id || "agent";
-    const modeChanged = still !== import_panel_state6.panelState.agentMode;
+    const still = keepSelection && import_panel_state8.panelState.chatModes.some((m) => m.id === import_panel_state8.panelState.agentMode) ? import_panel_state8.panelState.agentMode : import_panel_state8.panelState.chatModes[0]?.id || "agent";
+    const modeChanged = still !== import_panel_state8.panelState.agentMode;
     if (typeof setAgentMode === "function") {
       setAgentMode(still, { close: false, notify: modeChanged });
     } else {
-      import_panel_state6.panelState.agentMode = still;
+      import_panel_state8.panelState.agentMode = still;
     }
   }
   __name(applyModes, "applyModes");
@@ -8924,7 +10022,7 @@ ${a.preview || ""}`.toLowerCase();
   __name(cssAttrValue, "cssAttrValue");
   function syncModeAccentStyles() {
     const styleEl = ensureModeAccentStyleEl();
-    const modes = settingsModes.length ? settingsModes : import_panel_state6.panelState.chatModes.length ? import_panel_state6.panelState.chatModes : DEFAULT_CHAT_MODES;
+    const modes = settingsModes.length ? settingsModes : import_panel_state8.panelState.chatModes.length ? import_panel_state8.panelState.chatModes : DEFAULT_CHAT_MODES;
     const seen = /* @__PURE__ */ new Set();
     const chunks = [];
     for (const mode of modes) {
@@ -9128,7 +10226,7 @@ ${a.preview || ""}`.toLowerCase();
     } else {
       settingsModes.push(next);
     }
-    import_panel_state6.panelState.chatModes = settingsModes.filter((m) => m.enabled !== false);
+    import_panel_state8.panelState.chatModes = settingsModes.filter((m) => m.enabled !== false);
     syncModeAccentStyles();
     renderSettingsModes();
     if (typeof renderModeMenu === "function") {
@@ -9138,7 +10236,7 @@ ${a.preview || ""}`.toLowerCase();
     persistModesNow();
     if (modeEditSource === "composer" && typeof setAgentMode === "function") {
       setAgentMode(id, { focus: true });
-    } else if (typeof setAgentMode === "function" && import_panel_state6.panelState.agentMode === id) {
+    } else if (typeof setAgentMode === "function" && import_panel_state8.panelState.agentMode === id) {
       setAgentMode(id, { close: false, notify: false });
     }
   }
@@ -9179,8 +10277,8 @@ ${a.preview || ""}`.toLowerCase();
         placeholder: UI_LANG === "ru" ? "\u041D\u0430\u043F\u0438\u0448\u0438\u0442\u0435 \u0447\u0442\u043E \u0443\u0433\u043E\u0434\u043D\u043E \u2014 \u0440\u0435\u0436\u0438\u043C \u043F\u043E\u0434\u0431\u0435\u0440\u0451\u0442\u0441\u044F \u0441\u0430\u043C\u2026 (@ \u2014 \u0444\u0430\u0439\u043B)" : "Type anything \u2014 the mode is picked per request... (@ for file)"
       }
     ];
-    if (!import_panel_state6.panelState.chatModes.length) {
-      import_panel_state6.panelState.chatModes = DEFAULT_CHAT_MODES.slice();
+    if (!import_panel_state8.panelState.chatModes.length) {
+      import_panel_state8.panelState.chatModes = DEFAULT_CHAT_MODES.slice();
     }
     if (!settingsModes.length) {
       settingsModes = DEFAULT_CHAT_MODES.map((m) => ({ ...m }));
@@ -9189,7 +10287,7 @@ ${a.preview || ""}`.toLowerCase();
   __name(init13SettingsPersistModes, "init13SettingsPersistModes");
 
   // media/src/panel/11-settings-providers-models.js
-  var import_panel_state7 = __toESM(require_panel_state());
+  var import_panel_state9 = __toESM(require_panel_state());
   var modelEditIndex = null;
   var modelEditMode = "manual";
   var providerEditIndex = null;
@@ -9358,7 +10456,7 @@ ${a.preview || ""}`.toLowerCase();
       promptCache: baseUrlSuggestsPromptCache(baseUrl)
     };
     settingsProviders.push(next);
-    import_panel_state7.panelState.selectedSettingsProviderKey = id;
+    import_panel_state9.panelState.selectedSettingsProviderKey = id;
     return id;
   }
   __name(createProviderFromModelForm, "createProviderFromModelForm");
@@ -9459,7 +10557,7 @@ ${a.preview || ""}`.toLowerCase();
     closeProviderEditModal();
     setProvidersHint("");
     if (next.id) {
-      import_panel_state7.panelState.selectedSettingsProviderKey = String(next.id).trim();
+      import_panel_state9.panelState.selectedSettingsProviderKey = String(next.id).trim();
     }
     renderSettingsProviders();
     renderSettingsModels();
@@ -9487,12 +10585,12 @@ ${a.preview || ""}`.toLowerCase();
       const usedIds = new Set(
         settingsProviders.map((p) => String(p.id || "").trim()).filter(Boolean)
       );
-      return import_panel_state7.panelState.settingsModels.map((model, index) => ({ model, index })).filter(({ model }) => {
+      return import_panel_state9.panelState.settingsModels.map((model, index) => ({ model, index })).filter(({ model }) => {
         const pid = String(model.providerId || "").trim();
         return !pid || !usedIds.has(pid);
       });
     }
-    return import_panel_state7.panelState.settingsModels.map((model, index) => ({ model, index })).filter(
+    return import_panel_state9.panelState.settingsModels.map((model, index) => ({ model, index })).filter(
       ({ model }) => String(model.providerId || "").trim() === key
     );
   }
@@ -9508,31 +10606,31 @@ ${a.preview || ""}`.toLowerCase();
   function ensureSelectedSettingsProvider() {
     const keys = listProviderSelectionKeys();
     if (!keys.length) {
-      import_panel_state7.panelState.selectedSettingsProviderKey = "";
+      import_panel_state9.panelState.selectedSettingsProviderKey = "";
       return;
     }
-    if (!keys.includes(import_panel_state7.panelState.selectedSettingsProviderKey)) {
-      import_panel_state7.panelState.selectedSettingsProviderKey = keys[0];
+    if (!keys.includes(import_panel_state9.panelState.selectedSettingsProviderKey)) {
+      import_panel_state9.panelState.selectedSettingsProviderKey = keys[0];
     }
   }
   __name(ensureSelectedSettingsProvider, "ensureSelectedSettingsProvider");
   function selectSettingsProvider(key) {
     const next = String(key || "");
-    if (next && next === import_panel_state7.panelState.selectedSettingsProviderKey) {
+    if (next && next === import_panel_state9.panelState.selectedSettingsProviderKey) {
       return;
     }
-    import_panel_state7.panelState.selectedSettingsProviderKey = next;
+    import_panel_state9.panelState.selectedSettingsProviderKey = next;
     renderSettingsCatalog();
   }
   __name(selectSettingsProvider, "selectSettingsProvider");
   function selectedProviderLabel() {
-    if (!import_panel_state7.panelState.selectedSettingsProviderKey) {
+    if (!import_panel_state9.panelState.selectedSettingsProviderKey) {
       return "";
     }
-    if (import_panel_state7.panelState.selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY) {
+    if (import_panel_state9.panelState.selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY) {
       return t("otherProvider");
     }
-    return providerLabel(import_panel_state7.panelState.selectedSettingsProviderKey);
+    return providerLabel(import_panel_state9.panelState.selectedSettingsProviderKey);
   }
   __name(selectedProviderLabel, "selectedProviderLabel");
   function escapeProviderText(value) {
@@ -9563,10 +10661,10 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(providerAuthInfo, "providerAuthInfo");
   function providerAuthStatus(providerId) {
-    if (!import_panel_state7.panelState.providerAuthById) {
-      import_panel_state7.panelState.providerAuthById = {};
+    if (!import_panel_state9.panelState.providerAuthById) {
+      import_panel_state9.panelState.providerAuthById = {};
     }
-    return import_panel_state7.panelState.providerAuthById[String(providerId || "")] || null;
+    return import_panel_state9.panelState.providerAuthById[String(providerId || "")] || null;
   }
   __name(providerAuthStatus, "providerAuthStatus");
   function applyProviderAuthState(row, provider) {
@@ -9605,10 +10703,10 @@ ${a.preview || ""}`.toLowerCase();
     if (!id) {
       return;
     }
-    if (!import_panel_state7.panelState.providerAuthById) {
-      import_panel_state7.panelState.providerAuthById = {};
+    if (!import_panel_state9.panelState.providerAuthById) {
+      import_panel_state9.panelState.providerAuthById = {};
     }
-    import_panel_state7.panelState.providerAuthById[id] = message;
+    import_panel_state9.panelState.providerAuthById[id] = message;
     const provider = settingsProviders.find(
       (p) => String(p.id || "").trim() === id
     );
@@ -9626,7 +10724,7 @@ ${a.preview || ""}`.toLowerCase();
     const row = document.createElement("div");
     const providerId = String(provider.id || "").trim();
     const selectionKey = providerId || ORPHANS_PROVIDER_KEY;
-    const selected = import_panel_state7.panelState.selectedSettingsProviderKey === selectionKey;
+    const selected = import_panel_state9.panelState.selectedSettingsProviderKey === selectionKey;
     const authInfo = providerAuthInfo(provider);
     row.className = "settings-provider-head settings-provider-select" + (selected ? " is-selected" : "");
     row.dataset.providerIndex = String(index);
@@ -9801,7 +10899,7 @@ ${a.preview || ""}`.toLowerCase();
     if (pluginModelParamsIndex === null) {
       return;
     }
-    const model = import_panel_state7.panelState.settingsModels[pluginModelParamsIndex];
+    const model = import_panel_state9.panelState.settingsModels[pluginModelParamsIndex];
     if (!model) {
       return;
     }
@@ -9891,7 +10989,7 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(appendModelRow, "appendModelRow");
   function appendOrphanProviderHead(listEl) {
-    const selected = import_panel_state7.panelState.selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY;
+    const selected = import_panel_state9.panelState.selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY;
     const modelCount = modelsForProviderKey(ORPHANS_PROVIDER_KEY).length;
     const row = document.createElement("div");
     row.className = "settings-provider-head settings-provider-select" + (selected ? " is-selected" : "");
@@ -9964,7 +11062,7 @@ ${a.preview || ""}`.toLowerCase();
     ensureSelectedSettingsProvider();
     settingsProvidersList.innerHTML = "";
     settingsModelsList.innerHTML = "";
-    if (!settingsProviders.length && !import_panel_state7.panelState.settingsModels.length) {
+    if (!settingsProviders.length && !import_panel_state9.panelState.settingsModels.length) {
       settingsProvidersList.innerHTML = "";
       settingsProvidersList.appendChild(buildProvidersOnboarding());
       settingsModelsList.innerHTML = `<div class="settings-models-empty">${t("selectProviderToSeeModels")}</div>`;
@@ -9987,11 +11085,11 @@ ${a.preview || ""}`.toLowerCase();
     header.className = "settings-catalog-models-head";
     const titleEl = document.createElement("div");
     titleEl.className = "settings-catalog-models-title";
-    titleEl.textContent = import_panel_state7.panelState.selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY ? t("otherProvider") : selectedProviderLabel() || t("models");
+    titleEl.textContent = import_panel_state9.panelState.selectedSettingsProviderKey === ORPHANS_PROVIDER_KEY ? t("otherProvider") : selectedProviderLabel() || t("models");
     header.appendChild(titleEl);
     const countEl = document.createElement("div");
     countEl.className = "settings-catalog-models-count";
-    const entries = import_panel_state7.panelState.selectedSettingsProviderKey ? modelsForProviderKey(import_panel_state7.panelState.selectedSettingsProviderKey) : [];
+    const entries = import_panel_state9.panelState.selectedSettingsProviderKey ? modelsForProviderKey(import_panel_state9.panelState.selectedSettingsProviderKey) : [];
     countEl.textContent = String(entries.length);
     header.appendChild(countEl);
     if (entries.length) {
@@ -10000,7 +11098,7 @@ ${a.preview || ""}`.toLowerCase();
       settingsModelsDeleteAllConfirmKey = "";
     }
     settingsModelsList.appendChild(header);
-    if (!import_panel_state7.panelState.selectedSettingsProviderKey) {
+    if (!import_panel_state9.panelState.selectedSettingsProviderKey) {
       const empty = document.createElement("div");
       empty.className = "settings-models-empty";
       empty.textContent = t("selectProviderToSeeModels");
@@ -10024,7 +11122,7 @@ ${a.preview || ""}`.toLowerCase();
   __name(renderSettingsCatalog, "renderSettingsCatalog");
   var settingsModelsDeleteAllConfirmKey = "";
   function appendDeleteAllModelsControl(header, count) {
-    const confirming = settingsModelsDeleteAllConfirmKey === import_panel_state7.panelState.selectedSettingsProviderKey;
+    const confirming = settingsModelsDeleteAllConfirmKey === import_panel_state9.panelState.selectedSettingsProviderKey;
     if (!confirming) {
       settingsModelsDeleteAllConfirmKey = "";
       const btn = document.createElement("button");
@@ -10034,7 +11132,7 @@ ${a.preview || ""}`.toLowerCase();
       btn.setAttribute("aria-label", t("deleteAllModels"));
       btn.innerHTML = DELETE_SWEEP_ICON;
       btn.addEventListener("click", () => {
-        settingsModelsDeleteAllConfirmKey = import_panel_state7.panelState.selectedSettingsProviderKey;
+        settingsModelsDeleteAllConfirmKey = import_panel_state9.panelState.selectedSettingsProviderKey;
         renderSettingsCatalog();
       });
       header.appendChild(btn);
@@ -10065,7 +11163,7 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(appendDeleteAllModelsControl, "appendDeleteAllModelsControl");
   function deleteAllModelsOfSelectedProvider() {
-    const key = import_panel_state7.panelState.selectedSettingsProviderKey;
+    const key = import_panel_state9.panelState.selectedSettingsProviderKey;
     settingsModelsDeleteAllConfirmKey = "";
     if (!key) {
       return;
@@ -10075,7 +11173,7 @@ ${a.preview || ""}`.toLowerCase();
       renderSettingsCatalog();
       return;
     }
-    import_panel_state7.panelState.settingsModels = import_panel_state7.panelState.settingsModels.filter((_, index) => !drop.has(index));
+    import_panel_state9.panelState.settingsModels = import_panel_state9.panelState.settingsModels.filter((_, index) => !drop.has(index));
     setModelsHint("");
     renderSettingsModels();
     schedulePersistSettings(0);
@@ -10095,7 +11193,7 @@ ${a.preview || ""}`.toLowerCase();
       (Array.isArray(selectedIds) ? selectedIds : []).map((v) => String(v || "").trim()).filter(Boolean)
     );
     settingsCommitMessageModelIds = [...selected];
-    const enabled = import_panel_state7.panelState.settingsModels.filter((m) => m && m.id && m.enabled !== false).slice().sort(
+    const enabled = import_panel_state9.panelState.settingsModels.filter((m) => m && m.id && m.enabled !== false).slice().sort(
       (a, b) => String(a.label || a.id).localeCompare(String(b.label || b.id))
     );
     settingsCommitModelList.innerHTML = "";
@@ -10139,7 +11237,7 @@ ${a.preview || ""}`.toLowerCase();
       (Array.isArray(selectedIds) ? selectedIds : []).map((v) => String(v || "").trim()).filter(Boolean)
     );
     settingsVisionModelIds = [...selected];
-    const enabled = import_panel_state7.panelState.settingsModels.filter((m) => m && m.id && m.enabled !== false).slice().sort((a, b) => {
+    const enabled = import_panel_state9.panelState.settingsModels.filter((m) => m && m.id && m.enabled !== false).slice().sort((a, b) => {
       const aVis = mSupportsVision(a);
       const bVis = mSupportsVision(b);
       if (aVis !== bVis) {
@@ -10480,7 +11578,7 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(cloneModel, "cloneModel");
   function sortSettingsModels() {
-    import_panel_state7.panelState.settingsModels.sort((a, b) => {
+    import_panel_state9.panelState.settingsModels.sort((a, b) => {
       const favA = a.favorite === true ? 0 : 1;
       const favB = b.favorite === true ? 0 : 1;
       if (favA !== favB) {
@@ -10506,7 +11604,7 @@ ${a.preview || ""}`.toLowerCase();
     const fallbackProvider = String(defaultProviderId || "").trim();
     const byId = /* @__PURE__ */ new Map();
     const rowKey = /* @__PURE__ */ __name((m) => `${String(m.providerId || "").trim()}|${String(m.id || "").trim()}`, "rowKey");
-    for (const model of import_panel_state7.panelState.settingsModels) {
+    for (const model of import_panel_state9.panelState.settingsModels) {
       const id = String(model.id || "").trim();
       if (id) {
         byId.set(rowKey(model), cloneModel(model));
@@ -10553,16 +11651,16 @@ ${a.preview || ""}`.toLowerCase();
         added += 1;
       }
     }
-    import_panel_state7.panelState.settingsModels = Array.from(byId.values());
+    import_panel_state9.panelState.settingsModels = Array.from(byId.values());
     sortSettingsModels();
     renderSettingsModels();
-    return { added, updated, total: import_panel_state7.panelState.settingsModels.filter((m) => m.id).length };
+    return { added, updated, total: import_panel_state9.panelState.settingsModels.filter((m) => m.id).length };
   }
   __name(upsertModels, "upsertModels");
   function addMissingModelsFromIds(ids, providerId) {
     const provider = String(providerId || "").trim();
     const existing = new Set(
-      import_panel_state7.panelState.settingsModels.map((m) => `${String(m.providerId || "").trim()}|${String(m.id || "").trim()}`).filter((k) => !k.endsWith("|"))
+      import_panel_state9.panelState.settingsModels.map((m) => `${String(m.providerId || "").trim()}|${String(m.id || "").trim()}`).filter((k) => !k.endsWith("|"))
     );
     const incoming = [];
     let skipped = 0;
@@ -10577,7 +11675,7 @@ ${a.preview || ""}`.toLowerCase();
         continue;
       }
       const extra = fetchModelsById.get(id) || {};
-      const idTaken = import_panel_state7.panelState.settingsModels.some(
+      const idTaken = import_panel_state9.panelState.settingsModels.some(
         (m) => String(m.id || "").trim() === id
       );
       const pickerId = idTaken ? `${provider}/${id}` : id;
@@ -10594,7 +11692,7 @@ ${a.preview || ""}`.toLowerCase();
       existing.add(key);
     }
     if (!incoming.length) {
-      return { added: 0, skipped, total: import_panel_state7.panelState.settingsModels.filter((m) => m.id).length };
+      return { added: 0, skipped, total: import_panel_state9.panelState.settingsModels.filter((m) => m.id).length };
     }
     const result = upsertModels(incoming, provider);
     return { added: result.added, skipped, total: result.total };
@@ -10603,7 +11701,7 @@ ${a.preview || ""}`.toLowerCase();
   function fillExistingModelLimitsFromFetch() {
     const provider = String(fetchModelsProviderId || "").trim();
     let changed = 0;
-    for (const model of import_panel_state7.panelState.settingsModels) {
+    for (const model of import_panel_state9.panelState.settingsModels) {
       const id = String(model.id || "").trim();
       if (!id) {
         continue;
@@ -10778,7 +11876,7 @@ ${a.preview || ""}`.toLowerCase();
       return [];
     }
     const listed = new Set(fetchModelsIds.map((id) => String(id || "").trim()));
-    return import_panel_state7.panelState.settingsModels.filter((m) => String(m.providerId || "").trim() === provider).map((m) => wireModelId(m)).filter((id) => id && !listed.has(id));
+    return import_panel_state9.panelState.settingsModels.filter((m) => String(m.providerId || "").trim() === provider).map((m) => wireModelId(m)).filter((id) => id && !listed.has(id));
   }
   __name(fetchStaleModelIds, "fetchStaleModelIds");
   function syncFetchModelsAddEnabled() {
@@ -10823,7 +11921,7 @@ ${a.preview || ""}`.toLowerCase();
     resetFetchModelsState();
     fetchModelsLoading = true;
     fetchModelsExisting = new Set(
-      import_panel_state7.panelState.settingsModels.filter((m) => String(m.providerId || "").trim() === provider.id).map((m) => wireModelId(m)).filter(Boolean)
+      import_panel_state9.panelState.settingsModels.filter((m) => String(m.providerId || "").trim() === provider.id).map((m) => wireModelId(m)).filter(Boolean)
     );
     renderFetchModelsPicker();
     host.postMessage({
@@ -10885,11 +11983,11 @@ ${a.preview || ""}`.toLowerCase();
     const provider = String(fetchModelsProviderId || "").trim();
     let removed = 0;
     if (stale.size) {
-      const before = import_panel_state7.panelState.settingsModels.length;
-      import_panel_state7.panelState.settingsModels = import_panel_state7.panelState.settingsModels.filter(
+      const before = import_panel_state9.panelState.settingsModels.length;
+      import_panel_state9.panelState.settingsModels = import_panel_state9.panelState.settingsModels.filter(
         (m) => String(m.providerId || "").trim() !== provider || !stale.has(wireModelId(m))
       );
-      removed = before - import_panel_state7.panelState.settingsModels.length;
+      removed = before - import_panel_state9.panelState.settingsModels.length;
     }
     const result = selectedNew.length ? addMissingModelsFromIds(selectedNew, fetchModelsProviderId) : { added: 0, skipped: 0 };
     if (removed) {
@@ -11134,7 +12232,7 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(importModelsFromJson, "importModelsFromJson");
   function exportModelsToJson() {
-    const payload = import_panel_state7.panelState.settingsModels.filter((m) => String(m.id || "").trim()).map((m) => {
+    const payload = import_panel_state9.panelState.settingsModels.filter((m) => String(m.id || "").trim()).map((m) => {
       const row = {
         id: m.id,
         label: m.label || m.id
@@ -11168,14 +12266,14 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(exportModelsToJson, "exportModelsToJson");
   function firstEnabledSettingsModelId() {
-    const model = import_panel_state7.panelState.settingsModels.find(
+    const model = import_panel_state9.panelState.settingsModels.find(
       (m) => String(m.id || "").trim() && m.enabled !== false
     );
     return model ? String(model.id).trim() : "";
   }
   __name(firstEnabledSettingsModelId, "firstEnabledSettingsModelId");
   function syncDefaultModelSelect() {
-    import_panel_state7.panelState.settingsDefaultModelId = firstEnabledSettingsModelId();
+    import_panel_state9.panelState.settingsDefaultModelId = firstEnabledSettingsModelId();
   }
   __name(syncDefaultModelSelect, "syncDefaultModelSelect");
   function setModelEditMode(mode) {
@@ -11245,7 +12343,7 @@ ${a.preview || ""}`.toLowerCase();
       providerId: "",
       contextWindow: void 0,
       maxOutputTokens: void 0
-    } : import_panel_state7.panelState.settingsModels[index] || { id: "", label: "", providerId: "" };
+    } : import_panel_state9.panelState.settingsModels[index] || { id: "", label: "", providerId: "" };
     if (modelEditTitle) {
       modelEditTitle.textContent = isNew ? t("addModels") : t("modelSettings");
     }
@@ -11261,7 +12359,7 @@ ${a.preview || ""}`.toLowerCase();
     if (modelEditLabel) {
       modelEditLabel.value = model.label || "";
     }
-    const preferredProvider = isNew ? (import_panel_state7.panelState.selectedSettingsProviderKey && import_panel_state7.panelState.selectedSettingsProviderKey !== ORPHANS_PROVIDER_KEY ? import_panel_state7.panelState.selectedSettingsProviderKey : primaryProviderId()) || NEW_PROVIDER_VALUE : model.providerId || primaryProviderId() || NEW_PROVIDER_VALUE;
+    const preferredProvider = isNew ? (import_panel_state9.panelState.selectedSettingsProviderKey && import_panel_state9.panelState.selectedSettingsProviderKey !== ORPHANS_PROVIDER_KEY ? import_panel_state9.panelState.selectedSettingsProviderKey : primaryProviderId()) || NEW_PROVIDER_VALUE : model.providerId || primaryProviderId() || NEW_PROVIDER_VALUE;
     fillModelProviderSelect(preferredProvider);
     syncModelNewProviderFields();
     if (modelEditContext) {
@@ -11352,28 +12450,28 @@ ${a.preview || ""}`.toLowerCase();
       next.maxOutputTokens = Math.floor(maxOutputTokens);
     }
     if (modelEditIndex === -1) {
-      const existing = import_panel_state7.panelState.settingsModels.findIndex((m) => m.id === id);
+      const existing = import_panel_state9.panelState.settingsModels.findIndex((m) => m.id === id);
       if (existing >= 0) {
-        const prev = import_panel_state7.panelState.settingsModels[existing];
-        import_panel_state7.panelState.settingsModels[existing] = {
+        const prev = import_panel_state9.panelState.settingsModels[existing];
+        import_panel_state9.panelState.settingsModels[existing] = {
           ...next,
           enabled: prev.enabled !== false,
           favorite: prev.favorite === true,
           requestOptions: cloneRequestOptions(prev.requestOptions)
         };
       } else {
-        import_panel_state7.panelState.settingsModels.push({ ...next, enabled: false });
+        import_panel_state9.panelState.settingsModels.push({ ...next, enabled: false });
       }
-    } else if (Number.isFinite(modelEditIndex) && modelEditIndex >= 0 && modelEditIndex < import_panel_state7.panelState.settingsModels.length) {
-      const prev = import_panel_state7.panelState.settingsModels[modelEditIndex];
-      const duplicate = import_panel_state7.panelState.settingsModels.findIndex(
+    } else if (Number.isFinite(modelEditIndex) && modelEditIndex >= 0 && modelEditIndex < import_panel_state9.panelState.settingsModels.length) {
+      const prev = import_panel_state9.panelState.settingsModels[modelEditIndex];
+      const duplicate = import_panel_state9.panelState.settingsModels.findIndex(
         (m, i) => i !== modelEditIndex && m.id === id
       );
       if (duplicate >= 0) {
         setModelsHint(`A model with id "${id}" already exists.`, true);
         return;
       }
-      import_panel_state7.panelState.settingsModels[modelEditIndex] = {
+      import_panel_state9.panelState.settingsModels[modelEditIndex] = {
         ...next,
         enabled: prev.enabled !== false,
         favorite: prev.favorite === true,
@@ -11508,7 +12606,7 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(scheduleHideSettingsModelTip, "scheduleHideSettingsModelTip");
   function readModelsFromDom() {
-    return import_panel_state7.panelState.settingsModels.map((m) => cloneModel(m)).filter((m) => String(m.id || "").trim());
+    return import_panel_state9.panelState.settingsModels.map((m) => cloneModel(m)).filter((m) => String(m.id || "").trim());
   }
   __name(readModelsFromDom, "readModelsFromDom");
   function showSettingsSaveResult(result) {
@@ -11540,35 +12638,13 @@ ${a.preview || ""}`.toLowerCase();
       providerConnById[id] = status || providerConnById[id] || {};
       applyProviderStatusDots();
     }
-    if (!providerConnStatusEl) {
-      return;
-    }
-    const state2 = status?.state || "unknown";
-    const name = String(status?.providerName || status?.providerId || "").trim();
-    let text = t("providerConnUnknown");
-    if (state2 === "connecting") {
-      text = t("providerConnConnecting");
-    } else if (state2 === "connected") {
-      text = t("providerConnConnected", name);
-    } else if (state2 === "error") {
-      text = t("providerConnError", status?.message || "");
-    }
-    const prevState = providerConnStatusEl.dataset.state || "";
-    const wasHidden = providerConnStatusEl.hidden;
-    providerConnStatusEl.hidden = false;
-    providerConnStatusEl.dataset.state = state2;
-    providerConnStatusEl.textContent = text;
-    providerConnStatusEl.title = name ? `${name}${status?.message ? ` \u2014 ${status.message}` : ""}` : text;
-    if (!wasHidden && prevState && prevState !== state2) {
-      flashElement(providerConnStatusEl);
-    }
   }
   __name(renderProviderConnStatus, "renderProviderConnStatus");
   function renderFigmaStatus(status) {
-    import_panel_state7.panelState.figmaStatus = status || import_panel_state7.panelState.figmaStatus || { state: "disconnected", enabled: true };
-    const state2 = import_panel_state7.panelState.figmaStatus.state || "disconnected";
-    const mode = import_panel_state7.panelState.figmaStatus.mode || "";
-    const toolCount = import_panel_state7.panelState.figmaStatus.toolCount;
+    import_panel_state9.panelState.figmaStatus = status || import_panel_state9.panelState.figmaStatus || { state: "disconnected", enabled: true };
+    const state2 = import_panel_state9.panelState.figmaStatus.state || "disconnected";
+    const mode = import_panel_state9.panelState.figmaStatus.mode || "";
+    const toolCount = import_panel_state9.panelState.figmaStatus.toolCount;
     if (settingsFigmaStatus) {
       if (state2 === "connected") {
         settingsFigmaStatus.textContent = t(
@@ -11581,7 +12657,7 @@ ${a.preview || ""}`.toLowerCase();
       } else if (state2 === "error") {
         settingsFigmaStatus.textContent = t(
           "figmaStatusError",
-          import_panel_state7.panelState.figmaStatus.message || ""
+          import_panel_state9.panelState.figmaStatus.message || ""
         );
       } else {
         settingsFigmaStatus.textContent = t("figmaStatusDisconnected");
@@ -11608,11 +12684,11 @@ ${a.preview || ""}`.toLowerCase();
   __name(renderFigmaStatus, "renderFigmaStatus");
 
   // media/src/panel/12-settings-mcp-skills.js
-  var import_panel_state8 = __toESM(require_panel_state());
-  var import_markdown_prep6 = __toESM(require_markdown_prep());
+  var import_panel_state10 = __toESM(require_panel_state());
+  var import_markdown_prep8 = __toESM(require_markdown_prep());
   function getMcpServers() {
-    if (Array.isArray(import_panel_state8.panelState.mcpServersCache) && import_panel_state8.panelState.mcpServersCache.length) {
-      return import_panel_state8.panelState.mcpServersCache.map((s) => ({
+    if (Array.isArray(import_panel_state10.panelState.mcpServersCache) && import_panel_state10.panelState.mcpServersCache.length) {
+      return import_panel_state10.panelState.mcpServersCache.map((s) => ({
         id: s.id,
         name: s.name || s.id,
         enabled: s.enabled !== false,
@@ -11625,22 +12701,22 @@ ${a.preview || ""}`.toLowerCase();
         hasCredentials: Boolean(s.hasCredentials)
       }));
     }
-    const tools = Number(import_panel_state8.panelState.figmaStatus.toolCount) || 0;
-    const state2 = import_panel_state8.panelState.figmaStatus.state || "disconnected";
-    const mode = import_panel_state8.panelState.figmaStatus.mode || "remote";
+    const tools = Number(import_panel_state10.panelState.figmaStatus.toolCount) || 0;
+    const state2 = import_panel_state10.panelState.figmaStatus.state || "disconnected";
+    const mode = import_panel_state10.panelState.figmaStatus.mode || "remote";
     const transport = mode === "pat" ? "stdio \xB7 figma-developer-mcp" : "http \xB7 https://mcp.figma.com/mcp";
     return [
       {
         id: "figma",
         name: t("figma"),
-        enabled: import_panel_state8.panelState.figmaStatus.enabled !== false,
+        enabled: import_panel_state10.panelState.figmaStatus.enabled !== false,
         state: state2,
         mode,
         tools,
         transport,
-        error: state2 === "error" ? import_panel_state8.panelState.figmaStatus.message || "" : "",
+        error: state2 === "error" ? import_panel_state10.panelState.figmaStatus.message || "" : "",
         builtin: true,
-        hasCredentials: Boolean(import_panel_state8.panelState.figmaStatus.hasPat)
+        hasCredentials: Boolean(import_panel_state10.panelState.figmaStatus.hasPat)
       }
     ];
   }
@@ -11649,7 +12725,7 @@ ${a.preview || ""}`.toLowerCase();
     if (!mcpServersList) {
       return;
     }
-    const q = String(import_panel_state8.panelState.mcpSearchQuery || "").trim().toLowerCase();
+    const q = String(import_panel_state10.panelState.mcpSearchQuery || "").trim().toLowerCase();
     const servers = getMcpServers().filter((s) => {
       if (!q) {
         return true;
@@ -11670,15 +12746,15 @@ ${a.preview || ""}`.toLowerCase();
       card.dataset.id = server.id;
       const statusClass = server.state === "connected" ? "is-connected" : server.state === "error" ? "is-error" : server.state === "connecting" ? "is-connecting" : "";
       const switchOn = server.state === "connected" || server.state === "connecting";
-      card.innerHTML = `<div class="mcp-server-icon"><span class="material-symbols-outlined" aria-hidden="true">electrical_services</span></div><div class="mcp-server-main"><div class="mcp-server-title-row"><span class="mcp-status-dot ${statusClass}" aria-hidden="true"></span><span class="mcp-server-name"></span><span class="mcp-badge"></span><span class="mcp-badge mcp-badge-tools"></span></div><p class="mcp-server-meta"></p><p class="mcp-server-error" hidden></p></div><div class="mcp-server-actions"><label class="mcp-switch" title="${(0, import_markdown_prep6.escapeHtml)(t("mcpEnable"))}"><input type="checkbox" class="mcp-enable-toggle" data-id="${(0, import_markdown_prep6.escapeHtml)(
+      card.innerHTML = `<div class="mcp-server-icon"><span class="material-symbols-outlined" aria-hidden="true">electrical_services</span></div><div class="mcp-server-main"><div class="mcp-server-title-row"><span class="mcp-status-dot ${statusClass}" aria-hidden="true"></span><span class="mcp-server-name"></span><span class="mcp-badge"></span><span class="mcp-badge mcp-badge-tools"></span></div><p class="mcp-server-meta"></p><p class="mcp-server-error" hidden></p></div><div class="mcp-server-actions"><label class="mcp-switch" title="${(0, import_markdown_prep8.escapeHtml)(t("mcpEnable"))}"><input type="checkbox" class="mcp-enable-toggle" data-id="${(0, import_markdown_prep8.escapeHtml)(
         server.id
-      )}" ${switchOn ? "checked" : ""} /><span class="mcp-switch-track"></span></label><button type="button" class="icon-btn mcp-edit-btn" data-id="${(0, import_markdown_prep6.escapeHtml)(
+      )}" ${switchOn ? "checked" : ""} /><span class="mcp-switch-track"></span></label><button type="button" class="icon-btn mcp-edit-btn" data-id="${(0, import_markdown_prep8.escapeHtml)(
         server.id
-      )}" title="${(0, import_markdown_prep6.escapeHtml)(t("settings"))}" aria-label="${(0, import_markdown_prep6.escapeHtml)(
+      )}" title="${(0, import_markdown_prep8.escapeHtml)(t("settings"))}" aria-label="${(0, import_markdown_prep8.escapeHtml)(
         t("settings")
-      )}"><span class="material-symbols-outlined" aria-hidden="true">settings</span></button><button type="button" class="icon-btn mcp-delete-btn" data-id="${(0, import_markdown_prep6.escapeHtml)(
+      )}"><span class="material-symbols-outlined" aria-hidden="true">settings</span></button><button type="button" class="icon-btn mcp-delete-btn" data-id="${(0, import_markdown_prep8.escapeHtml)(
         server.id
-      )}" title="${(0, import_markdown_prep6.escapeHtml)(t("delete"))}" aria-label="${(0, import_markdown_prep6.escapeHtml)(
+      )}" title="${(0, import_markdown_prep8.escapeHtml)(t("delete"))}" aria-label="${(0, import_markdown_prep8.escapeHtml)(
         t("delete")
       )}"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button></div>`;
       card.querySelector(".mcp-server-name").textContent = server.name;
@@ -11702,7 +12778,7 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(skillSourceLabel, "skillSourceLabel");
   function renderSkillsSettings() {
-    const directories = Array.isArray(import_panel_state8.panelState.skillsCache.directories) ? import_panel_state8.panelState.skillsCache.directories : [];
+    const directories = Array.isArray(import_panel_state10.panelState.skillsCache.directories) ? import_panel_state10.panelState.skillsCache.directories : [];
     if (skillsFoldersList) {
       skillsFoldersList.innerHTML = "";
       for (const dir of directories) {
@@ -11784,7 +12860,7 @@ ${a.preview || ""}`.toLowerCase();
     if (mcpEditTitle) {
       mcpEditTitle.textContent = t("figma");
     }
-    renderFigmaStatus(import_panel_state8.panelState.figmaStatus);
+    renderFigmaStatus(import_panel_state10.panelState.figmaStatus);
     mcpEditModal.hidden = false;
   }
   __name(openMcpEditModal, "openMcpEditModal");
@@ -11838,7 +12914,7 @@ ${a.preview || ""}`.toLowerCase();
   function syncMcpCustomTransportFields() {
     const isHttp = mcpCustomTransport && mcpCustomTransport.value === "http";
     const isJira = isMcpCustomJiraForm();
-    const hideAdvanced = isJira && !import_panel_state8.panelState.mcpJiraAdvancedOpen;
+    const hideAdvanced = isJira && !import_panel_state10.panelState.mcpJiraAdvancedOpen;
     if (mcpCustomStdioFields) {
       mcpCustomStdioFields.hidden = Boolean(isHttp) || hideAdvanced;
     }
@@ -11852,7 +12928,7 @@ ${a.preview || ""}`.toLowerCase();
       mcpCustomJiraFields.hidden = !isJira;
     }
     if (mcpCustomJiraAdvancedBtn) {
-      mcpCustomJiraAdvancedBtn.textContent = import_panel_state8.panelState.mcpJiraAdvancedOpen ? t("mcpJiraAdvancedHide") : t("mcpJiraAdvancedShow");
+      mcpCustomJiraAdvancedBtn.textContent = import_panel_state10.panelState.mcpJiraAdvancedOpen ? t("mcpJiraAdvancedHide") : t("mcpJiraAdvancedShow");
     }
     if (isJira) {
       if (mcpCustomJiraUrlLabel) {
@@ -11868,7 +12944,7 @@ ${a.preview || ""}`.toLowerCase();
     if (!mcpCustomEditModal) {
       return;
     }
-    const existing = (import_panel_state8.panelState.mcpServersCache || []).find((s) => s.id === serverId);
+    const existing = (import_panel_state10.panelState.mcpServersCache || []).find((s) => s.id === serverId);
     if (mcpCustomEditTitle) {
       mcpCustomEditTitle.textContent = existing ? t("mcpCustomTitleEdit") : t("mcpCustomTitleNew");
     }
@@ -11900,7 +12976,7 @@ ${a.preview || ""}`.toLowerCase();
     if (mcpCustomToken) {
       mcpCustomToken.value = "";
     }
-    import_panel_state8.panelState.mcpJiraAdvancedOpen = false;
+    import_panel_state10.panelState.mcpJiraAdvancedOpen = false;
     if (mcpCustomJiraUrl) {
       mcpCustomJiraUrl.value = jiraUrlFromEnvText(
         mcpCustomEnv ? mcpCustomEnv.value : ""
@@ -12039,7 +13115,7 @@ ${a.preview || ""}`.toLowerCase();
     if (!def) {
       return;
     }
-    const existing = (import_panel_state8.panelState.mcpServersCache || []).find((s) => {
+    const existing = (import_panel_state10.panelState.mcpServersCache || []).find((s) => {
       const id = String(s.id || "").toLowerCase();
       const name = String(s.name || "").toLowerCase();
       return def.matchIds.includes(id) || name === def.name.toLowerCase() || name === String(presetId).toLowerCase();
@@ -12085,7 +13161,7 @@ ${a.preview || ""}`.toLowerCase();
         return;
       }
       const editingId = mcpCustomEditId ? mcpCustomEditId.value.trim() : "";
-      const existing = (import_panel_state8.panelState.mcpServersCache || []).find((s) => s.id === editingId);
+      const existing = (import_panel_state10.panelState.mcpServersCache || []).find((s) => s.id === editingId);
       const token = mcpCustomJiraToken ? mcpCustomJiraToken.value.trim() : "";
       if (!token && !existing?.hasSecretToken) {
         showCopyToast(t(atlassianKey("TokenRequired")));
@@ -12130,13 +13206,13 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(saveMcpCustomServer, "saveMcpCustomServer");
   function init12SettingsMcpSkills() {
-    import_panel_state8.panelState.mcpJiraAdvancedOpen = false;
+    import_panel_state10.panelState.mcpJiraAdvancedOpen = false;
   }
   __name(init12SettingsMcpSkills, "init12SettingsMcpSkills");
 
   // media/src/panel/10-navigation-search.js
-  var import_panel_state9 = __toESM(require_panel_state());
-  var import_markdown_prep7 = __toESM(require_markdown_prep());
+  var import_panel_state11 = __toESM(require_panel_state());
+  var import_markdown_prep9 = __toESM(require_markdown_prep());
   var workspaceNarrow = false;
   var currentScreen = "chat";
   var mcpScreenOpen = false;
@@ -12217,46 +13293,53 @@ ${a.preview || ""}`.toLowerCase();
     if (!toggleAgentsRailBtn) {
       return;
     }
-    const label = import_panel_state9.panelState.agentsRailOpen ? t("hideAgentsList") : t("showAgentsList");
+    const isDesktop = document.documentElement.getAttribute("data-shell") === "desktop";
+    const label = import_panel_state11.panelState.agentsRailOpen ? t(isDesktop ? "hideLeftPanel" : "hideAgentsList") : t(isDesktop ? "showLeftPanel" : "showAgentsList");
     toggleAgentsRailBtn.title = label;
     toggleAgentsRailBtn.setAttribute("aria-label", label);
     toggleAgentsRailBtn.setAttribute(
       "aria-pressed",
-      import_panel_state9.panelState.agentsRailOpen ? "true" : "false"
+      import_panel_state11.panelState.agentsRailOpen ? "true" : "false"
     );
     const icon = toggleAgentsRailBtn.querySelector(".material-symbols-outlined");
     if (icon) {
-      icon.textContent = import_panel_state9.panelState.agentsRailOpen ? "menu_open" : "menu";
+      if (isDesktop) {
+        icon.textContent = "dock_to_right";
+      } else {
+        icon.textContent = "menu_open";
+      }
     }
   }
   __name(syncAgentsRailToggleUi, "syncAgentsRailToggleUi");
   function persistAgentsRailOpen() {
-    state.agentsRailOpen = import_panel_state9.panelState.agentsRailOpen;
+    state.agentsRailOpen = import_panel_state11.panelState.agentsRailOpen;
     host.setState(state);
   }
   __name(persistAgentsRailOpen, "persistAgentsRailOpen");
   function applyAgentsRailVisibility() {
     if (workspaceShell) {
-      workspaceShell.classList.toggle("is-rail-open", import_panel_state9.panelState.agentsRailOpen);
+      workspaceShell.classList.toggle("is-rail-open", import_panel_state11.panelState.agentsRailOpen);
       workspaceShell.classList.toggle("is-narrow", workspaceNarrow);
     }
+    const onChat = currentScreen === "chat";
     if (agentsScreen) {
-      agentsScreen.hidden = !(currentScreen === "chat" && import_panel_state9.panelState.agentsRailOpen);
+      agentsScreen.hidden = !onChat;
+      agentsScreen.toggleAttribute("inert", !(onChat && import_panel_state11.panelState.agentsRailOpen));
     }
     if (agentsRailBackdrop) {
-      agentsRailBackdrop.hidden = !(currentScreen === "chat" && import_panel_state9.panelState.agentsRailOpen && workspaceNarrow);
+      agentsRailBackdrop.hidden = !onChat;
     }
     syncAgentsRailToggleUi();
   }
   __name(applyAgentsRailVisibility, "applyAgentsRailVisibility");
   function setAgentsRailOpen(open, opts) {
     const next = Boolean(open);
-    const wasOpen = import_panel_state9.panelState.agentsRailOpen;
+    const wasOpen = import_panel_state11.panelState.agentsRailOpen;
     if (wasOpen === next && !(opts && opts.force)) {
       applyAgentsRailVisibility();
       return;
     }
-    import_panel_state9.panelState.agentsRailOpen = next;
+    import_panel_state11.panelState.agentsRailOpen = next;
     persistAgentsRailOpen();
     applyAgentsRailVisibility();
     if (!wasOpen && next && agentsListEl && agentsScreen && !agentsScreen.hidden) {
@@ -12286,7 +13369,7 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(updateComposerCompact, "updateComposerCompact");
   function showScreen(name) {
-    let screen = name === "chat" || name === "archive" || name === "settings" || name === "mcp" ? name : "agents";
+    let screen = name === "chat" || name === "archive" || name === "settings" || name === "mcp" || name === "git" ? name : "agents";
     if (screen === "agents") {
       setAgentsRailOpen(true);
       screen = "chat";
@@ -12308,6 +13391,12 @@ ${a.preview || ""}`.toLowerCase();
     if (archiveScreen2) {
       archiveScreen2.hidden = screen !== "archive";
     }
+    if (gitScreen) {
+      gitScreen.hidden = screen !== "git";
+    }
+    if (screen === "git" && screenChanged) {
+      host.postMessage({ type: "gitPanelRequest" });
+    }
     if (settingsScreen) {
       settingsScreen.hidden = !settingsVisible;
     }
@@ -12320,7 +13409,7 @@ ${a.preview || ""}`.toLowerCase();
     applyAgentsRailVisibility();
     if (screenChanged && screen === "archive" && archiveListEl) {
       animateStaggerIn(archiveListEl.querySelectorAll(".agent-block"), 24);
-    } else if (screenChanged && screen === "chat" && agentsListEl && agentsScreen && !agentsScreen.hidden) {
+    } else if (screenChanged && screen === "chat" && import_panel_state11.panelState.agentsRailOpen && agentsListEl && agentsScreen && !agentsScreen.hidden) {
       animateStaggerIn(agentsListEl.querySelectorAll(".agent-block"), 24);
     }
     if (screen === "chat") {
@@ -12347,7 +13436,7 @@ ${a.preview || ""}`.toLowerCase();
     const raw = String(text || "");
     const q = String(query || "").trim();
     if (!q) {
-      return (0, import_markdown_prep7.escapeHtml)(raw);
+      return (0, import_markdown_prep9.escapeHtml)(raw);
     }
     const lower = raw.toLowerCase();
     const qLower = q.toLowerCase();
@@ -12355,12 +13444,12 @@ ${a.preview || ""}`.toLowerCase();
     let cursor = 0;
     let idx = lower.indexOf(qLower, cursor);
     while (idx !== -1) {
-      out += (0, import_markdown_prep7.escapeHtml)(raw.slice(cursor, idx));
-      out += `<mark class="chat-search-mark">` + (0, import_markdown_prep7.escapeHtml)(raw.slice(idx, idx + q.length)) + `</mark>`;
+      out += (0, import_markdown_prep9.escapeHtml)(raw.slice(cursor, idx));
+      out += `<mark class="chat-search-mark">` + (0, import_markdown_prep9.escapeHtml)(raw.slice(idx, idx + q.length)) + `</mark>`;
       cursor = idx + q.length;
       idx = lower.indexOf(qLower, cursor);
     }
-    out += (0, import_markdown_prep7.escapeHtml)(raw.slice(cursor));
+    out += (0, import_markdown_prep9.escapeHtml)(raw.slice(cursor));
     return out;
   }
   __name(highlightQueryInText, "highlightQueryInText");
@@ -12579,9 +13668,9 @@ ${a.preview || ""}`.toLowerCase();
     }
     chatSearchResults.innerHTML = chatSearchHits.map((hit, index) => {
       const roleLabel = hit.role === "user" ? t("you") : t("agent");
-      return `<button type="button" class="chat-search-hit${index === chatSearchActiveIndex ? " is-active" : ""}" role="option" data-index="${index}"><div class="chat-search-hit-meta"><span class="chat-search-hit-role">${(0, import_markdown_prep7.escapeHtml)(roleLabel)}</span><span class="chat-search-hit-agent">${(0, import_markdown_prep7.escapeHtml)(
+      return `<button type="button" class="chat-search-hit${index === chatSearchActiveIndex ? " is-active" : ""}" role="option" data-index="${index}"><div class="chat-search-hit-meta"><span class="chat-search-hit-role">${(0, import_markdown_prep9.escapeHtml)(roleLabel)}</span><span class="chat-search-hit-agent">${(0, import_markdown_prep9.escapeHtml)(
         hit.agentName || t("agent")
-      )}</span><span class="chat-search-hit-time">${(0, import_markdown_prep7.escapeHtml)(
+      )}</span><span class="chat-search-hit-time">${(0, import_markdown_prep9.escapeHtml)(
         hit.time || ""
       )}</span></div><div class="chat-search-hit-snippet">${highlightQueryInText(
         hit.snippet || "",
@@ -12656,11 +13745,11 @@ ${a.preview || ""}`.toLowerCase();
       return;
     }
     closeChatSearch();
-    if (hit.agentId === activeAgentId && (!hit.chatId || hit.chatId === import_panel_state9.panelState.activeChatId) && chatScreen && !chatScreen.hidden) {
+    if (hit.agentId === activeAgentId && (!hit.chatId || hit.chatId === import_panel_state11.panelState.activeChatId) && chatScreen && !chatScreen.hidden) {
       highlightMessageByIndex(messageIndex);
       return;
     }
-    import_panel_state9.panelState.pendingHighlightIndex = messageIndex;
+    import_panel_state11.panelState.pendingHighlightIndex = messageIndex;
     const payload = {
       type: "openSearchHit",
       agentId: hit.agentId,
@@ -12678,7 +13767,7 @@ ${a.preview || ""}`.toLowerCase();
     }
     const fromAgents = Boolean(opts && opts.fromAgents);
     if (chatScreen && chatScreen.hidden) {
-      import_panel_state9.panelState.pendingOpenSearch = opts || { fromAgents: true };
+      import_panel_state11.panelState.pendingOpenSearch = opts || { fromAgents: true };
       if (activeAgentId) {
         host.postMessage({ type: "openAgent", agentId: activeAgentId });
       }
@@ -12722,8 +13811,8 @@ ${a.preview || ""}`.toLowerCase();
   __name(closeChatSearch, "closeChatSearch");
 
   // media/src/panel/15-plan-build-scm.js
-  var import_panel_state10 = __toESM(require_panel_state());
-  var import_markdown_prep8 = __toESM(require_markdown_prep());
+  var import_panel_state12 = __toESM(require_panel_state());
+  var import_markdown_prep10 = __toESM(require_markdown_prep());
   var import_plan_summary2 = __toESM(require_plan_summary());
   var pendingPlanText = "";
   function focusPrompt() {
@@ -12885,7 +13974,7 @@ ${a.preview || ""}`.toLowerCase();
   var livePlanBuildRequestId = 0;
   function sendImplementPlanWithText(planText) {
     const text = stripPlanImplementWrapper(planText);
-    if (!text || import_panel_state10.panelState.busy) {
+    if (!text || import_panel_state12.panelState.busy) {
       return;
     }
     const payload = `[[harbor:implement_plan]]
@@ -12893,9 +13982,9 @@ ${t("proposedPlanImplementPrefix")}
 
 ${text}`;
     setAgentMode("agent", { notify: true });
-    import_panel_state10.panelState.stickToBottom = true;
-    import_panel_state10.panelState.uiMessagesCache.push({ role: "user", text: payload, attachments: [] });
-    appendMessage("user", payload, import_panel_state10.panelState.uiMessagesCache.length - 1, -1, []);
+    import_panel_state12.panelState.stickToBottom = true;
+    import_panel_state12.panelState.uiMessagesCache.push({ role: "user", text: payload, attachments: [] });
+    appendMessage("user", payload, import_panel_state12.panelState.uiMessagesCache.length - 1, -1, []);
     setBusy(true, { restartRun: true });
     setComposerPlanBuild("", false);
     host.postMessage({
@@ -12909,7 +13998,7 @@ ${text}`;
   }
   __name(sendImplementPlanWithText, "sendImplementPlanWithText");
   function sendImplementPlan(planText) {
-    if (import_panel_state10.panelState.busy) {
+    if (import_panel_state12.panelState.busy) {
       return;
     }
     const fallback = stripPlanImplementWrapper(planText || pendingPlanText);
@@ -12932,7 +14021,7 @@ ${text}`;
     if (!messagesEl) {
       return;
     }
-    const list = Array.isArray(import_panel_state10.panelState.uiMessagesCache) ? import_panel_state10.panelState.uiMessagesCache : [];
+    const list = Array.isArray(import_panel_state12.panelState.uiMessagesCache) ? import_panel_state12.panelState.uiMessagesCache : [];
     let latestIndex = -1;
     for (let i = list.length - 1; i >= 0; i--) {
       if (list[i]?.role === "assistant" && extractLatestProposedPlan(list[i].text)) {
@@ -12945,7 +14034,7 @@ ${text}`;
       const msgEl = card.closest(".msg");
       const index = Number(msgEl?.dataset.index);
       const isStreaming = Boolean(
-        msgEl && typeof import_panel_state10.panelState.streamingEl !== "undefined" && import_panel_state10.panelState.streamingEl === msgEl
+        msgEl && typeof import_panel_state12.panelState.streamingEl !== "undefined" && import_panel_state12.panelState.streamingEl === msgEl
       );
       let state2 = "ready";
       if (isStreaming) {
@@ -12963,15 +14052,15 @@ ${text}`;
         card.classList.contains("is-partial") && state2 !== "streaming"
       );
       const key = planCardKey(card.dataset.planRaw || "");
-      const edited = state2 === "ready" && livePlanEditorText !== null && key === import_panel_state10.panelState.lastOpenedPlanKey && Boolean(planCardKey(livePlanEditorText)) && planCardKey(livePlanEditorText) !== key;
+      const edited = state2 === "ready" && livePlanEditorText !== null && key === import_panel_state12.panelState.lastOpenedPlanKey && Boolean(planCardKey(livePlanEditorText)) && planCardKey(livePlanEditorText) !== key;
       card.classList.toggle("is-edited", edited);
       const buildBtn = card.querySelector("[data-plan-action='build']");
       if (buildBtn instanceof HTMLButtonElement) {
-        buildBtn.disabled = import_panel_state10.panelState.busy;
+        buildBtn.disabled = import_panel_state12.panelState.busy;
       }
       const continueBtn = card.querySelector("[data-plan-action='continue']");
       if (continueBtn instanceof HTMLButtonElement) {
-        continueBtn.disabled = import_panel_state10.panelState.busy;
+        continueBtn.disabled = import_panel_state12.panelState.busy;
       }
       const collapsed = planCardUserCollapsed.has(key) ? planCardUserCollapsed.get(key) : state2 === "done" || state2 === "superseded";
       setProposedPlanCollapsed(card, collapsed);
@@ -12979,7 +14068,7 @@ ${text}`;
   }
   __name(syncPlanCardStates, "syncPlanCardStates");
   function requestLivePlanStatus() {
-    if (!import_panel_state10.panelState.lastOpenedPlanKey || !messagesEl) {
+    if (!import_panel_state12.panelState.lastOpenedPlanKey || !messagesEl) {
       return;
     }
     if (!messagesEl.querySelector(".proposed-plan-card[data-plan-state='ready']")) {
@@ -13020,13 +14109,13 @@ ${text}`;
   }
   __name(sendPlanComplete, "sendPlanComplete");
   function sendPlanFollowup(text) {
-    if (import_panel_state10.panelState.busy || !text) {
+    if (import_panel_state12.panelState.busy || !text) {
       return;
     }
-    const mode = import_panel_state10.panelState.agentMode;
-    import_panel_state10.panelState.stickToBottom = true;
-    import_panel_state10.panelState.uiMessagesCache.push({ role: "user", text, attachments: [], mode });
-    appendMessage("user", text, import_panel_state10.panelState.uiMessagesCache.length - 1, -1, []);
+    const mode = import_panel_state12.panelState.agentMode;
+    import_panel_state12.panelState.stickToBottom = true;
+    import_panel_state12.panelState.uiMessagesCache.push({ role: "user", text, attachments: [], mode });
+    appendMessage("user", text, import_panel_state12.panelState.uiMessagesCache.length - 1, -1, []);
     setBusy(true, { restartRun: true });
     host.postMessage({
       type: "send",
@@ -13056,8 +14145,8 @@ ${text}`;
     btn.type = "button";
     btn.className = "composer-plan-build";
     btn.title = t("proposedPlanBuild");
-    btn.disabled = import_panel_state10.panelState.busy;
-    btn.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">construction</span><span>${(0, import_markdown_prep8.escapeHtml)(t("proposedPlanBuild"))}</span>`;
+    btn.disabled = import_panel_state12.panelState.busy;
+    btn.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">construction</span><span>${(0, import_markdown_prep10.escapeHtml)(t("proposedPlanBuild"))}</span>`;
     btn.addEventListener("click", () => {
       sendImplementPlan(pendingPlanText);
     });
@@ -13111,7 +14200,7 @@ ${text}`;
     if (!plan) {
       return false;
     }
-    const list = Array.isArray(import_panel_state10.panelState.uiMessagesCache) ? import_panel_state10.panelState.uiMessagesCache : [];
+    const list = Array.isArray(import_panel_state12.panelState.uiMessagesCache) ? import_panel_state12.panelState.uiMessagesCache : [];
     for (let i = list.length - 1; i >= 0; i--) {
       if (list[i]?.role === "assistant" && extractLatestProposedPlan(list[i].text) === plan) {
         if (planIsAlreadyExecuted(list, i)) {
@@ -13124,8 +14213,8 @@ ${text}`;
     setComposerPlanBuild(plan, true);
     if (openEditor) {
       const key = plan.replace(/\s+/g, " ").trim();
-      if (forceOpen || key !== import_panel_state10.panelState.lastOpenedPlanKey) {
-        import_panel_state10.panelState.lastOpenedPlanKey = key;
+      if (forceOpen || key !== import_panel_state12.panelState.lastOpenedPlanKey) {
+        import_panel_state12.panelState.lastOpenedPlanKey = key;
         host.postMessage({
           type: "openPlanMarkdown",
           text: plan,
@@ -13137,7 +14226,7 @@ ${text}`;
   }
   __name(presentProposedPlan, "presentProposedPlan");
   function syncComposerPlanFromCache({ openEditor = false } = {}) {
-    const list = Array.isArray(import_panel_state10.panelState.uiMessagesCache) ? import_panel_state10.panelState.uiMessagesCache : [];
+    const list = Array.isArray(import_panel_state12.panelState.uiMessagesCache) ? import_panel_state12.panelState.uiMessagesCache : [];
     for (let i = list.length - 1; i >= 0; i--) {
       const item = list[i];
       if (item?.role !== "assistant") {
@@ -13154,7 +14243,7 @@ ${text}`;
       return;
     }
     setComposerPlanBuild("", false);
-    import_panel_state10.panelState.lastOpenedPlanKey = "";
+    import_panel_state12.panelState.lastOpenedPlanKey = "";
   }
   __name(syncComposerPlanFromCache, "syncComposerPlanFromCache");
   function setComposerScmActions(filesOrPaths, show) {
@@ -13193,10 +14282,10 @@ ${text}`;
     commitPushBtn.type = "button";
     commitPushBtn.className = "review-commit-push";
     commitPushBtn.title = t("commitAndPush");
-    commitPushBtn.disabled = import_panel_state10.panelState.busy;
-    commitPushBtn.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">commit</span><span>${(0, import_markdown_prep8.escapeHtml)(t("commitAndPushShort"))}</span>`;
+    commitPushBtn.disabled = import_panel_state12.panelState.busy;
+    commitPushBtn.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">commit</span><span>${(0, import_markdown_prep10.escapeHtml)(t("commitAndPushShort"))}</span>`;
     commitPushBtn.addEventListener("click", () => {
-      if (import_panel_state10.panelState.busy) {
+      if (import_panel_state12.panelState.busy) {
         return;
       }
       setBusy(true, { restartRun: true });
@@ -13215,7 +14304,7 @@ ${text}`;
     scmBtn.className = "review-scm-stats";
     scmBtn.title = t("openSourceControl");
     scmBtn.setAttribute("aria-label", t("openSourceControl"));
-    scmBtn.innerHTML = `<span class="label">${(0, import_markdown_prep8.escapeHtml)(t("changesTag"))}</span><span class="add">+${totalAdd}</span><span class="del">\u2212${totalDel}</span>`;
+    scmBtn.innerHTML = `<span class="label">${(0, import_markdown_prep10.escapeHtml)(t("changesTag"))}</span><span class="add">+${totalAdd}</span><span class="del">\u2212${totalDel}</span>`;
     scmBtn.addEventListener("click", () => {
       host.postMessage({ type: "openScm" });
     });
@@ -13227,7 +14316,7 @@ ${text}`;
     if (!wanted) {
       return [];
     }
-    const list = Array.isArray(import_panel_state10.panelState.uiMessagesCache) ? import_panel_state10.panelState.uiMessagesCache : [];
+    const list = Array.isArray(import_panel_state12.panelState.uiMessagesCache) ? import_panel_state12.panelState.uiMessagesCache : [];
     for (let i = list.length - 1; i >= 0; i--) {
       const item = list[i];
       if (item?.role !== "review") {
@@ -13301,8 +14390,8 @@ ${text}`;
       renderReviewCardBody(cards[i], nextFiles);
     }
     let reviewIdx = 0;
-    for (let i = 0; i < import_panel_state10.panelState.uiMessagesCache.length; i++) {
-      const item = import_panel_state10.panelState.uiMessagesCache[i];
+    for (let i = 0; i < import_panel_state12.panelState.uiMessagesCache.length; i++) {
+      const item = import_panel_state12.panelState.uiMessagesCache[i];
       if (item?.role !== "review") {
         continue;
       }
@@ -13315,7 +14404,7 @@ ${text}`;
         added: 0,
         removed: 0
       }));
-      import_panel_state10.panelState.uiMessagesCache[i] = {
+      import_panel_state12.panelState.uiMessagesCache[i] = {
         ...item,
         text: JSON.stringify({
           files,
@@ -13326,7 +14415,7 @@ ${text}`;
   }
   __name(syncReviewCardsFromScm, "syncReviewCardsFromScm");
   function reviewEntriesFromCache() {
-    const list = Array.isArray(import_panel_state10.panelState.uiMessagesCache) ? import_panel_state10.panelState.uiMessagesCache : [];
+    const list = Array.isArray(import_panel_state12.panelState.uiMessagesCache) ? import_panel_state12.panelState.uiMessagesCache : [];
     const entries = [];
     for (const item of list) {
       if (item?.role !== "review") {
@@ -13388,13 +14477,13 @@ ${text}`;
   __name(applyScmButtons, "applyScmButtons");
 
   // media/src/panel/16-render-utils.js
-  var import_panel_state11 = __toESM(require_panel_state());
-  var import_markdown_prep9 = __toESM(require_markdown_prep());
+  var import_panel_state13 = __toESM(require_panel_state());
+  var import_markdown_prep11 = __toESM(require_markdown_prep());
   var import_plan_summary3 = __toESM(require_plan_summary());
   function fileLinkHtml(path) {
     const full = String(path || "");
-    const safePath = (0, import_markdown_prep9.escapeHtml)(full);
-    const label = (0, import_markdown_prep9.escapeHtml)(pathBasename(full));
+    const safePath = (0, import_markdown_prep11.escapeHtml)(full);
+    const label = (0, import_markdown_prep11.escapeHtml)(pathBasename(full));
     return `<a class="md-file" href="#" data-path="${safePath}" title="${safePath}">${label}</a>`;
   }
   __name(fileLinkHtml, "fileLinkHtml");
@@ -13407,26 +14496,26 @@ ${text}`;
       return `T${id}`;
     });
     text = text.replace(/(https?:\/\/[^\s<>"'`]+)/g, (url) => {
-      const { href, trailing } = (0, import_markdown_prep9.splitTrailingPunctuation)(url);
+      const { href, trailing } = (0, import_markdown_prep11.splitTrailingPunctuation)(url);
       if (!/^https?:\/\/\S+$/i.test(href)) {
         return url;
       }
       const id = tokens.length;
       tokens.push(
-        `<a class="md-link" href="${(0, import_markdown_prep9.escapeHtml)(href)}" data-href="${(0, import_markdown_prep9.escapeHtml)(
+        `<a class="md-link" href="${(0, import_markdown_prep11.escapeHtml)(href)}" data-href="${(0, import_markdown_prep11.escapeHtml)(
           href
-        )}">${(0, import_markdown_prep9.escapeHtml)(href)}</a>`
+        )}">${(0, import_markdown_prep11.escapeHtml)(href)}</a>`
       );
       return `T${id}${trailing}`;
     });
     text = text.replace(
       new RegExp(
-        `(?<![\\w./-])((?:\\.?\\.?/)?(?:[\\w.\\u2026-]+/)+[\\w.\\u2026-]+(?:\\.(?:${import_markdown_prep9.FILE_EXT}))?|[\\w.\\u2026-]+\\.(?:${import_markdown_prep9.FILE_EXT}))(?![\\w./-])`,
+        `(?<![\\w./-])((?:\\.?\\.?/)?(?:[\\w.\\u2026-]+/)+[\\w.\\u2026-]+(?:\\.(?:${import_markdown_prep11.FILE_EXT}))?|[\\w.\\u2026-]+\\.(?:${import_markdown_prep11.FILE_EXT}))(?![\\w./-])`,
         "gi"
       ),
       (full, path) => {
-        const { href, trailing } = (0, import_markdown_prep9.splitFilePathPunctuation)(path);
-        if (!(0, import_markdown_prep9.isFilePath)(href)) {
+        const { href, trailing } = (0, import_markdown_prep11.splitFilePathPunctuation)(path);
+        if (!(0, import_markdown_prep11.isFilePath)(href)) {
           return full;
         }
         const id = tokens.length;
@@ -13434,7 +14523,7 @@ ${text}`;
         return `T${id}${trailing}`;
       }
     );
-    const html = (alreadyEscaped ? text : (0, import_markdown_prep9.escapeHtml)(text)).replace(
+    const html = (alreadyEscaped ? text : (0, import_markdown_prep11.escapeHtml)(text)).replace(
       /\u0001T(\d+)\u0001/g,
       (_, id) => tokens[Number(id)] || ""
     );
@@ -13468,9 +14557,9 @@ ${text}`;
   }
   __name(extractUserFileChips, "extractUserFileChips");
   function replaceCitationFences(raw, compact) {
-    const { text, fences } = (0, import_markdown_prep9.extractCitationFences)(raw);
+    const { text, fences } = (0, import_markdown_prep11.extractCitationFences)(raw);
     const blocks = fences.map(
-      (f) => compact ? renderUserFileChip((0, import_markdown_prep9.parseCodeFenceMeta)(f.meta)) : renderCodeBlockHtml(f.body, f.meta)
+      (f) => compact ? renderUserFileChip((0, import_markdown_prep11.parseCodeFenceMeta)(f.meta)) : renderCodeBlockHtml(f.body, f.meta)
     );
     return { text, blocks };
   }
@@ -13598,7 +14687,7 @@ ${text}`;
       wrap.className = "proposed-plan-impl";
       const heading = document.createElement("div");
       heading.className = "proposed-plan-impl-label";
-      heading.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">code</span><span>${(0, import_markdown_prep9.escapeHtml)(t("proposedPlanCodeSection"))}</span>`;
+      heading.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">code</span><span>${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanCodeSection"))}</span>`;
       const body = document.createElement("div");
       body.className = "proposed-plan-impl-body";
       const anchor = kids[implStart];
@@ -13624,7 +14713,7 @@ ${text}`;
       try {
         const html = api.parse(extracted.text, { async: false });
         return enhancePlanBodyHtml(
-          (0, import_markdown_prep9.restoreCitationFences)(html, extracted.blocks)
+          (0, import_markdown_prep11.restoreCitationFences)(html, extracted.blocks)
         );
       } catch {
       }
@@ -13650,14 +14739,14 @@ ${text}`;
   function planFileChipHtml(path, line, lineEnd) {
     const full = String(path || "");
     const lineLabel = line ? `:${line}${lineEnd ? `\u2013${lineEnd}` : ""}` : "";
-    const title = (0, import_markdown_prep9.escapeHtml)(full + lineLabel);
-    return `<a class="md-file plan-file-chip" href="#" data-path="${(0, import_markdown_prep9.escapeHtml)(full)}"` + (line ? ` data-line="${(0, import_markdown_prep9.escapeHtml)(line)}"` : "") + ` title="${title}">${(0, import_markdown_prep9.escapeHtml)(pathBasename(full))}` + (lineLabel ? `<em>${(0, import_markdown_prep9.escapeHtml)(lineLabel)}</em>` : "") + `</a>`;
+    const title = (0, import_markdown_prep11.escapeHtml)(full + lineLabel);
+    return `<a class="md-file plan-file-chip" href="#" data-path="${(0, import_markdown_prep11.escapeHtml)(full)}"` + (line ? ` data-line="${(0, import_markdown_prep11.escapeHtml)(line)}"` : "") + ` title="${title}">${(0, import_markdown_prep11.escapeHtml)(pathBasename(full))}` + (lineLabel ? `<em>${(0, import_markdown_prep11.escapeHtml)(lineLabel)}</em>` : "") + `</a>`;
   }
   __name(planFileChipHtml, "planFileChipHtml");
   function chipifyPlanPaths(root) {
     root.querySelectorAll("code.md-code").forEach((code) => {
       const m = import_plan_summary3.PLAN_PATH_LINE_RE.exec(String(code.textContent || "").trim());
-      if (!m || !(0, import_markdown_prep9.isFilePath)(m[1])) {
+      if (!m || !(0, import_markdown_prep11.isFilePath)(m[1])) {
         return;
       }
       const tmp = document.createElement("span");
@@ -13808,7 +14897,7 @@ ${text}`;
           count = n ? t("proposedPlanContextCount", n) : "";
           box.classList.add("is-folded");
         }
-        head.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">expand_more</span><span>${(0, import_markdown_prep9.escapeHtml)(sec.label)}</span>` + (count ? `<span class="proposed-plan-sec-count">\xB7 ${(0, import_markdown_prep9.escapeHtml)(count)}</span>` : "");
+        head.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">expand_more</span><span>${(0, import_markdown_prep11.escapeHtml)(sec.label)}</span>` + (count ? `<span class="proposed-plan-sec-count">\xB7 ${(0, import_markdown_prep11.escapeHtml)(count)}</span>` : "");
         box.appendChild(head);
       }
       box.appendChild(body);
@@ -13821,7 +14910,7 @@ ${text}`;
       const box = document.createElement("section");
       box.className = "proposed-plan-sec is-missing";
       box.dataset.sec = key;
-      box.innerHTML = `<div class="proposed-plan-sec-head is-static"><span class="material-symbols-outlined" aria-hidden="true">expand_more</span><span>${(0, import_markdown_prep9.escapeHtml)(t(`proposedPlanSection_${key}`))}</span></div><div class="proposed-plan-missing"><span class="material-symbols-outlined" aria-hidden="true">warning</span><span class="proposed-plan-missing-text">${(0, import_markdown_prep9.escapeHtml)(t(`proposedPlanMissingText_${key}`))}</span><button type="button" class="proposed-plan-missing-btn" data-plan-action="complete">${(0, import_markdown_prep9.escapeHtml)(t("proposedPlanComplete"))}</button></div>`;
+      box.innerHTML = `<div class="proposed-plan-sec-head is-static"><span class="material-symbols-outlined" aria-hidden="true">expand_more</span><span>${(0, import_markdown_prep11.escapeHtml)(t(`proposedPlanSection_${key}`))}</span></div><div class="proposed-plan-missing"><span class="material-symbols-outlined" aria-hidden="true">warning</span><span class="proposed-plan-missing-text">${(0, import_markdown_prep11.escapeHtml)(t(`proposedPlanMissingText_${key}`))}</span><button type="button" class="proposed-plan-missing-btn" data-plan-action="complete">${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanComplete"))}</button></div>`;
       root.appendChild(box);
     });
   }
@@ -13834,37 +14923,37 @@ ${text}`;
     const raw = stripPlanImplementWrapper(planBody);
     const partial = Boolean(opts && opts.partial);
     const summary = (0, import_plan_summary3.summarizePlanMarkdown)(raw);
-    const title = (0, import_markdown_prep9.escapeHtml)(t("proposedPlanTitle"));
-    const openTab = (0, import_markdown_prep9.escapeHtml)(t("proposedPlanOpenTab"));
-    const collapse = (0, import_markdown_prep9.escapeHtml)(t("proposedPlanCollapse"));
-    const build = (0, import_markdown_prep9.escapeHtml)(t("proposedPlanBuild"));
-    const copy = (0, import_markdown_prep9.escapeHtml)(t("proposedPlanCopy"));
+    const title = (0, import_markdown_prep11.escapeHtml)(t("proposedPlanTitle"));
+    const openTab = (0, import_markdown_prep11.escapeHtml)(t("proposedPlanOpenTab"));
+    const collapse = (0, import_markdown_prep11.escapeHtml)(t("proposedPlanCollapse"));
+    const build = (0, import_markdown_prep11.escapeHtml)(t("proposedPlanBuild"));
+    const copy = (0, import_markdown_prep11.escapeHtml)(t("proposedPlanCopy"));
     const icon = /* @__PURE__ */ __name((name) => `<span class="material-symbols-outlined" aria-hidden="true">${name}</span>`, "icon");
     const chips = [];
     if (summary.steps > 0) {
       chips.push(
-        `<span class="proposed-plan-chip">${icon("format_list_numbered")}${(0, import_markdown_prep9.escapeHtml)(planCountLabel(summary.steps, "steps"))}</span>`
+        `<span class="proposed-plan-chip">${icon("format_list_numbered")}${(0, import_markdown_prep11.escapeHtml)(planCountLabel(summary.steps, "steps"))}</span>`
       );
     }
     if (summary.files > 0) {
       chips.push(
-        `<span class="proposed-plan-chip">${icon("description")}${(0, import_markdown_prep9.escapeHtml)(planCountLabel(summary.files, "files"))}</span>`
+        `<span class="proposed-plan-chip">${icon("description")}${(0, import_markdown_prep11.escapeHtml)(planCountLabel(summary.files, "files"))}</span>`
       );
     }
     if (summary.missing.length) {
       const names = summary.missing.map((key) => t(`proposedPlanSection_${key}`)).join(", ");
       chips.push(
-        `<span class="proposed-plan-chip is-warn" title="${(0, import_markdown_prep9.escapeHtml)(t("proposedPlanIncompleteHint"))}">${icon("warning")}${(0, import_markdown_prep9.escapeHtml)(t("proposedPlanMissing", names))}</span>`
+        `<span class="proposed-plan-chip is-warn" title="${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanIncompleteHint"))}">${icon("warning")}${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanMissing", names))}</span>`
       );
     }
     chips.push(
-      `<span class="proposed-plan-chip is-warn proposed-plan-truncated-chip">${icon("content_cut")}${(0, import_markdown_prep9.escapeHtml)(t("proposedPlanTruncated"))}</span>`
+      `<span class="proposed-plan-chip is-warn proposed-plan-truncated-chip">${icon("content_cut")}${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanTruncated"))}</span>`
     );
     chips.push(
-      `<span class="proposed-plan-chip is-info proposed-plan-edited-chip" title="${(0, import_markdown_prep9.escapeHtml)(t("proposedPlanEditedHint"))}">${icon("edit_note")}${(0, import_markdown_prep9.escapeHtml)(t("proposedPlanEdited"))}</span>`
+      `<span class="proposed-plan-chip is-info proposed-plan-edited-chip" title="${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanEditedHint"))}">${icon("edit_note")}${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanEdited"))}</span>`
     );
-    const status = /* @__PURE__ */ __name((state2, name, label) => `<span class="proposed-plan-pill proposed-plan-pill-${state2}">${name ? icon(name) : ""}${(0, import_markdown_prep9.escapeHtml)(label)}</span>`, "status");
-    return `<div class="proposed-plan-card${partial ? " is-partial" : ""}${summary.goal ? " has-goal" : ""}" data-plan-raw="${(0, import_markdown_prep9.escapeHtml)(raw)}" data-plan-state="draft"><div class="proposed-plan-head"><button class="proposed-plan-toggle" type="button" data-plan-action="toggle" aria-expanded="true" title="${collapse}"><span class="material-symbols-outlined proposed-plan-title-icon" aria-hidden="true">checklist</span><span class="proposed-plan-title">${title}</span></button>` + status("ready", "", t("proposedPlanStatusReady")) + status("streaming", "", t("proposedPlanStatusStreaming")) + status("done", "check_circle", t("proposedPlanStatusDone")) + status("superseded", "history", t("proposedPlanStatusSuperseded")) + `<span class="proposed-plan-head-spacer"></span><div class="proposed-plan-actions"><button class="proposed-plan-icon-btn" type="button" data-plan-action="copy" title="${copy}" aria-label="${copy}">${icon("content_copy")}</button><button class="proposed-plan-icon-btn" type="button" data-plan-action="open-tab" title="${openTab}" aria-label="${openTab}">${icon("preview")}</button><button class="proposed-plan-icon-btn proposed-plan-chevron-btn" type="button" data-plan-action="toggle" title="${collapse}" aria-label="${collapse}"><span class="material-symbols-outlined proposed-plan-chevron" aria-hidden="true">expand_less</span></button></div></div>` + (summary.goal ? `<div class="proposed-plan-goal" title="${(0, import_markdown_prep9.escapeHtml)(summary.goal)}">${(0, import_markdown_prep9.escapeHtml)(summary.goal)}</div>` : "") + `<div class="proposed-plan-meta">${chips.join("")}</div><div class="proposed-plan-body">${renderPlanBodyHtml(raw)}</div><div class="proposed-plan-foot"><span class="proposed-plan-foot-hint">${(0, import_markdown_prep9.escapeHtml)(t("proposedPlanFootHint"))}</span><button class="proposed-plan-secondary-btn proposed-plan-continue" type="button" data-plan-action="continue" title="${(0, import_markdown_prep9.escapeHtml)(t("proposedPlanContinueHint"))}">${icon("play_arrow")}<span>${(0, import_markdown_prep9.escapeHtml)(t("proposedPlanContinue"))}</span></button><button class="proposed-plan-secondary-btn proposed-plan-edit" type="button" data-plan-action="edit" title="${(0, import_markdown_prep9.escapeHtml)(t("proposedPlanEditHint"))}">${icon("edit")}<span>${(0, import_markdown_prep9.escapeHtml)(t("proposedPlanEditBtn"))}</span></button><button class="proposed-plan-build" type="button" data-plan-action="build" title="${build}">${icon("construction")}<span>${build}</span></button></div></div>`;
+    const status = /* @__PURE__ */ __name((state2, name, label) => `<span class="proposed-plan-pill proposed-plan-pill-${state2}">${name ? icon(name) : ""}${(0, import_markdown_prep11.escapeHtml)(label)}</span>`, "status");
+    return `<div class="proposed-plan-card${partial ? " is-partial" : ""}${summary.goal ? " has-goal" : ""}" data-plan-raw="${(0, import_markdown_prep11.escapeHtml)(raw)}" data-plan-state="draft"><div class="proposed-plan-head"><button class="proposed-plan-toggle" type="button" data-plan-action="toggle" aria-expanded="true" title="${collapse}"><span class="material-symbols-outlined proposed-plan-title-icon" aria-hidden="true">checklist</span><span class="proposed-plan-title">${title}</span></button>` + status("ready", "", t("proposedPlanStatusReady")) + status("streaming", "", t("proposedPlanStatusStreaming")) + status("done", "check_circle", t("proposedPlanStatusDone")) + status("superseded", "history", t("proposedPlanStatusSuperseded")) + `<span class="proposed-plan-head-spacer"></span><div class="proposed-plan-actions"><button class="proposed-plan-icon-btn" type="button" data-plan-action="copy" title="${copy}" aria-label="${copy}">${icon("content_copy")}</button><button class="proposed-plan-icon-btn" type="button" data-plan-action="open-tab" title="${openTab}" aria-label="${openTab}">${icon("preview")}</button><button class="proposed-plan-icon-btn proposed-plan-chevron-btn" type="button" data-plan-action="toggle" title="${collapse}" aria-label="${collapse}"><span class="material-symbols-outlined proposed-plan-chevron" aria-hidden="true">expand_less</span></button></div></div>` + (summary.goal ? `<div class="proposed-plan-goal" title="${(0, import_markdown_prep11.escapeHtml)(summary.goal)}">${(0, import_markdown_prep11.escapeHtml)(summary.goal)}</div>` : "") + `<div class="proposed-plan-meta">${chips.join("")}</div><div class="proposed-plan-body">${renderPlanBodyHtml(raw)}</div><div class="proposed-plan-foot"><span class="proposed-plan-foot-hint">${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanFootHint"))}</span><button class="proposed-plan-secondary-btn proposed-plan-continue" type="button" data-plan-action="continue" title="${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanContinueHint"))}">${icon("play_arrow")}<span>${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanContinue"))}</span></button><button class="proposed-plan-secondary-btn proposed-plan-edit" type="button" data-plan-action="edit" title="${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanEditHint"))}">${icon("edit")}<span>${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanEditBtn"))}</span></button><button class="proposed-plan-build" type="button" data-plan-action="build" title="${build}">${icon("construction")}<span>${build}</span></button></div></div>`;
   }
   __name(renderProposedPlanCard, "renderProposedPlanCard");
   function setProposedPlanCollapsed(card, collapsed) {
@@ -13895,7 +14984,7 @@ ${text}`;
       return;
     }
     const key = raw.replace(/\s+/g, " ").trim();
-    import_panel_state11.panelState.lastOpenedPlanKey = key;
+    import_panel_state13.panelState.lastOpenedPlanKey = key;
     host.postMessage({
       type: "openPlanMarkdown",
       text: raw,
@@ -14064,7 +15153,7 @@ ${text}`;
     let cursor = 0;
     let match;
     while (match = tokenRe.exec(source)) {
-      parts.push((0, import_markdown_prep9.escapeHtml)(source.slice(cursor, match.index)));
+      parts.push((0, import_markdown_prep11.escapeHtml)(source.slice(cursor, match.index)));
       const token = match[0];
       const kind = codeTokenClass(
         token,
@@ -14073,11 +15162,11 @@ ${text}`;
         parenContextAfter(source, match.index + token.length)
       );
       parts.push(
-        kind ? `<span class="syntax-${kind}">${(0, import_markdown_prep9.escapeHtml)(token)}</span>` : (0, import_markdown_prep9.escapeHtml)(token)
+        kind ? `<span class="syntax-${kind}">${(0, import_markdown_prep11.escapeHtml)(token)}</span>` : (0, import_markdown_prep11.escapeHtml)(token)
       );
       cursor = match.index + token.length;
     }
-    parts.push((0, import_markdown_prep9.escapeHtml)(source.slice(cursor)));
+    parts.push((0, import_markdown_prep11.escapeHtml)(source.slice(cursor)));
     return parts.join("");
   }
   __name(highlightCode, "highlightCode");
@@ -14112,18 +15201,18 @@ ${text}`;
     if (!previewHtml) {
       return "";
     }
-    const sourceLabel = (0, import_markdown_prep9.escapeHtml)(t("codeSource"));
-    const copyLabel = (0, import_markdown_prep9.escapeHtml)(t("codeCopy"));
-    return `<div class="md-pre-wrap is-md-preview"><div class="md-pre-box"><div class="md-pre-tools"><button type="button" class="md-pre-tool" data-code-action="source" aria-pressed="false" title="${sourceLabel}" aria-label="${sourceLabel}"><span class="material-symbols-outlined" aria-hidden="true">code</span></button><button type="button" class="md-pre-tool" data-code-action="copy" title="${copyLabel}" aria-label="${copyLabel}"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span></button></div><div class="md-md-preview">${previewHtml}</div><pre class="md-pre md-md-source"><code>${(0, import_markdown_prep9.escapeHtml)(inner)}</code></pre></div></div>
+    const sourceLabel = (0, import_markdown_prep11.escapeHtml)(t("codeSource"));
+    const copyLabel = (0, import_markdown_prep11.escapeHtml)(t("codeCopy"));
+    return `<div class="md-pre-wrap is-md-preview"><div class="md-pre-box"><div class="md-pre-tools"><button type="button" class="md-pre-tool" data-code-action="source" aria-pressed="false" title="${sourceLabel}" aria-label="${sourceLabel}"><span class="material-symbols-outlined" aria-hidden="true">code</span></button><button type="button" class="md-pre-tool" data-code-action="copy" title="${copyLabel}" aria-label="${copyLabel}"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span></button></div><div class="md-md-preview">${previewHtml}</div><pre class="md-pre md-md-source"><code>${(0, import_markdown_prep11.escapeHtml)(inner)}</code></pre></div></div>
 `;
   }
   __name(renderMarkdownFenceHtml, "renderMarkdownFenceHtml");
   function renderCodeBlockHtml(text, langRaw) {
     const inner = String(text || "").replace(/\n$/, "");
-    if ((0, import_markdown_prep9.isFilePath)(inner.trim()) && !inner.includes("\n")) {
+    if ((0, import_markdown_prep11.isFilePath)(inner.trim()) && !inner.includes("\n")) {
       return fileLinkHtml(inner.trim());
     }
-    const meta = (0, import_markdown_prep9.parseCodeFenceMeta)(langRaw);
+    const meta = (0, import_markdown_prep11.parseCodeFenceMeta)(langRaw);
     const language = inferCodeLanguage(meta);
     if (!meta.path && !meta.startLine && (MARKDOWN_FENCE_LANGS.has(language) || !language && looksLikeMarkdownProse(inner))) {
       const mdHtml = renderMarkdownFenceHtml(inner);
@@ -14143,13 +15232,13 @@ ${text}`;
         path: meta.path,
         language: meta.language
       });
-      const fileTypePart = meta.path ? `<span class="selection-file-icon md-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep9.escapeHtml)(fileType.label)}</span>` : "";
-      const pathPart = meta.path ? (0, import_markdown_prep9.isFilePath)(meta.path) || meta.path.includes("/") ? fileLinkHtml(meta.path) : `<span class="md-pre-path">${(0, import_markdown_prep9.escapeHtml)(meta.path)}</span>` : "";
+      const fileTypePart = meta.path ? `<span class="selection-file-icon md-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep11.escapeHtml)(fileType.label)}</span>` : "";
+      const pathPart = meta.path ? (0, import_markdown_prep11.isFilePath)(meta.path) || meta.path.includes("/") ? fileLinkHtml(meta.path) : `<span class="md-pre-path">${(0, import_markdown_prep11.escapeHtml)(meta.path)}</span>` : "";
       const linesPart = showLines ? `<span class="md-pre-lines">${meta.startLine === meta.endLine ? `line ${meta.startLine}` : `lines ${meta.startLine}\u2013${meta.endLine}`}</span>` : "";
       metaHtml = `<div class="md-pre-meta${showLines ? " md-pre-toggle" : ""}"` + (showLines ? ` role="button" tabindex="0" aria-expanded="false" aria-label="${UI_LANG === "ru" ? "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0438\u043B\u0438 \u0441\u043A\u0440\u044B\u0442\u044C \u043A\u043E\u0434" : "Show or hide code"}">` : `>`) + `<span class="md-pre-meta-main">` + fileTypePart + pathPart + (pathPart && linesPart ? `<span class="md-pre-meta-sep">\xB7</span>` : "") + linesPart + `</span>` + (showLines ? `<span class="material-symbols-outlined md-pre-chevron" aria-hidden="true">expand_more</span>` : "") + `</div>`;
     }
-    const wrapLabel = (0, import_markdown_prep9.escapeHtml)(t("codeWrap"));
-    const copyLabel = (0, import_markdown_prep9.escapeHtml)(t("codeCopy"));
+    const wrapLabel = (0, import_markdown_prep11.escapeHtml)(t("codeWrap"));
+    const copyLabel = (0, import_markdown_prep11.escapeHtml)(t("codeCopy"));
     const toolsHtml = `<div class="md-pre-tools"><button type="button" class="md-pre-tool" data-code-action="wrap" aria-pressed="false" title="${wrapLabel}" aria-label="${wrapLabel}"><span class="material-symbols-outlined" aria-hidden="true">wrap_text</span></button><button type="button" class="md-pre-tool" data-code-action="copy" title="${copyLabel}" aria-label="${copyLabel}"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span></button></div>`;
     return `<div class="md-pre-wrap${showLines ? " has-lines is-collapsible is-collapsed" : ""}">` + metaHtml + `<div class="md-pre-box">` + toolsHtml + `<pre class="md-pre"><code>${codeHtml}</code></pre></div></div>
 `;
@@ -14248,18 +15337,18 @@ ${text}`;
     };
     renderer.codespan = function({ text }) {
       const value = String(text || "");
-      if ((0, import_markdown_prep9.isFilePath)(value)) {
+      if ((0, import_markdown_prep11.isFilePath)(value)) {
         return fileLinkHtml(value);
       }
       if (/^https?:\/\/\S+$/i.test(value.trim())) {
         const href = value.trim();
-        return `<a class="md-link" href="${(0, import_markdown_prep9.escapeHtml)(
+        return `<a class="md-link" href="${(0, import_markdown_prep11.escapeHtml)(
           href
-        )}" data-href="${(0, import_markdown_prep9.escapeHtml)(href)}"><code class="md-code">${(0, import_markdown_prep9.escapeHtml)(
+        )}" data-href="${(0, import_markdown_prep11.escapeHtml)(href)}"><code class="md-code">${(0, import_markdown_prep11.escapeHtml)(
           value
         )}</code></a>`;
       }
-      return `<code class="md-code">${(0, import_markdown_prep9.escapeHtml)(value)}</code>`;
+      return `<code class="md-code">${(0, import_markdown_prep11.escapeHtml)(value)}</code>`;
     };
     renderer.heading = function({ tokens, depth }) {
       const level = Math.min(3, Math.max(1, depth || 1));
@@ -14313,21 +15402,21 @@ ${text}`;
       const label = this.parser.parseInline(tokens);
       const safeHref = String(href || "");
       if (!/^https?:\/\//i.test(safeHref)) {
-        if ((0, import_markdown_prep9.isFilePath)(safeHref)) {
+        if ((0, import_markdown_prep11.isFilePath)(safeHref)) {
           return fileLinkHtml(safeHref);
         }
         return label;
       }
-      const t2 = title ? ` title="${(0, import_markdown_prep9.escapeHtml)(title)}"` : "";
-      return `<a class="md-link" href="${(0, import_markdown_prep9.escapeHtml)(
+      const t2 = title ? ` title="${(0, import_markdown_prep11.escapeHtml)(title)}"` : "";
+      return `<a class="md-link" href="${(0, import_markdown_prep11.escapeHtml)(
         safeHref
-      )}" data-href="${(0, import_markdown_prep9.escapeHtml)(safeHref)}"${t2}>${label}</a>`;
+      )}" data-href="${(0, import_markdown_prep11.escapeHtml)(safeHref)}"${t2}>${label}</a>`;
     };
     renderer.image = function({ text, href }) {
-      return (0, import_markdown_prep9.escapeHtml)(text || href || "");
+      return (0, import_markdown_prep11.escapeHtml)(text || href || "");
     };
     renderer.html = function({ text }) {
-      return (0, import_markdown_prep9.escapeHtml)(text || "");
+      return (0, import_markdown_prep11.escapeHtml)(text || "");
     };
     renderer.hr = function() {
       return '<hr class="md-hr" />\n';
@@ -14391,7 +15480,7 @@ ${text}`;
       try {
         const html = api.parse(plans.text, { async: false });
         return restoreProposedPlanBlocks(
-          (0, import_markdown_prep9.restoreCitationFences)(html, extracted.blocks),
+          (0, import_markdown_prep11.restoreCitationFences)(html, extracted.blocks),
           plans.blocks
         );
       } catch {
@@ -14399,7 +15488,7 @@ ${text}`;
     }
     if (extracted.blocks.length || plans.blocks.length) {
       return restoreProposedPlanBlocks(
-        (0, import_markdown_prep9.restoreCitationFences)(
+        (0, import_markdown_prep11.restoreCitationFences)(
           `<div class="md-p">${linkifyPlainText(plans.text, false).replace(
             /\n/g,
             "<br />"
@@ -14495,13 +15584,13 @@ ${text}`;
       } catch {
       }
     }
-    return (0, import_markdown_prep9.escapeHtml)(raw);
+    return (0, import_markdown_prep11.escapeHtml)(raw);
   }
   __name(renderPreviewMarkdown, "renderPreviewMarkdown");
 
   // media/src/panel/09-timeline-tools.js
-  var import_panel_state12 = __toESM(require_panel_state());
-  var import_markdown_prep10 = __toESM(require_markdown_prep());
+  var import_panel_state14 = __toESM(require_panel_state());
+  var import_markdown_prep12 = __toESM(require_markdown_prep());
   var import_narration_steps = __toESM(require_narration_steps());
   var TOOL_NAME_ALIASES = {
     read_file: "read_files",
@@ -15144,10 +16233,10 @@ ${text}`;
     sealToolGroups();
     markFailedToolGroups();
     if (msg) {
-      const last = import_panel_state12.panelState.uiMessagesCache[import_panel_state12.panelState.uiMessagesCache.length - 1];
+      const last = import_panel_state14.panelState.uiMessagesCache[import_panel_state14.panelState.uiMessagesCache.length - 1];
       const same = last && last.role === "error" && String(last.text || "") === msg && String(last.detail || "") === full;
       if (!same) {
-        import_panel_state12.panelState.uiMessagesCache.push({
+        import_panel_state14.panelState.uiMessagesCache.push({
           role: "error",
           text: msg,
           ...full ? { detail: full } : {}
@@ -15155,7 +16244,7 @@ ${text}`;
         appendMessage(
           "error",
           msg,
-          import_panel_state12.panelState.uiMessagesCache.length - 1,
+          import_panel_state14.panelState.uiMessagesCache.length - 1,
           -1,
           void 0,
           true,
@@ -15177,8 +16266,8 @@ ${text}`;
       group.classList.remove("is-run-working");
       updateToolGroupSummary(group);
     }
-    if (import_panel_state12.panelState.lastRunDurationMs > 0 && import_panel_state12.panelState.lastRunDurationChatId === String(import_panel_state12.panelState.activeChatId || "")) {
-      applyRunDurationToTimeline(import_panel_state12.panelState.lastRunDurationMs, import_panel_state12.panelState.lastTtftMs, import_panel_state12.panelState.lastRunOutputTokens);
+    if (import_panel_state14.panelState.lastRunDurationMs > 0 && import_panel_state14.panelState.lastRunDurationChatId === String(import_panel_state14.panelState.activeChatId || "")) {
+      applyRunDurationToTimeline(import_panel_state14.panelState.lastRunDurationMs, import_panel_state14.panelState.lastTtftMs, import_panel_state14.panelState.lastRunOutputTokens);
     }
   }
   __name(finalizeRunningTimelines, "finalizeRunningTimelines");
@@ -15198,7 +16287,7 @@ ${text}`;
       }
       group.dataset.sealed = "1";
       dropRawToolRows(group);
-      if (import_panel_state12.panelState.busy && !restoringChatScroll) {
+      if (import_panel_state14.panelState.busy && !restoringChatScroll) {
         const turn = group.closest(".chat-turn");
         if (!currentChatTurnEl || !turn || turn === currentChatTurnEl) {
           group.classList.add("is-run-working");
@@ -15497,12 +16586,12 @@ ${text}`;
   }
   __name(upsertReasoning, "upsertReasoning");
   function clearStoppedRunArtifacts() {
-    if (import_panel_state12.panelState.streamingEl) {
-      const wrap = import_panel_state12.panelState.streamingEl.closest(".msg-wrap-assistant");
-      (wrap || import_panel_state12.panelState.streamingEl).remove();
-      import_panel_state12.panelState.streamingEl = null;
+    if (import_panel_state14.panelState.streamingEl) {
+      const wrap = import_panel_state14.panelState.streamingEl.closest(".msg-wrap-assistant");
+      (wrap || import_panel_state14.panelState.streamingEl).remove();
+      import_panel_state14.panelState.streamingEl = null;
     }
-    import_panel_state12.panelState.streamingRenderScheduled = false;
+    import_panel_state14.panelState.streamingRenderScheduled = false;
     const turn = currentChatTurnEl && messagesEl.contains(currentChatTurnEl) ? currentChatTurnEl : null;
     if (turn) {
       for (const group of turn.querySelectorAll(".tool-group")) {
@@ -15523,8 +16612,8 @@ ${text}`;
         group.remove();
       }
     }
-    while (import_panel_state12.panelState.uiMessagesCache.length && import_panel_state12.panelState.uiMessagesCache[import_panel_state12.panelState.uiMessagesCache.length - 1]?.role === "tool") {
-      import_panel_state12.panelState.uiMessagesCache.pop();
+    while (import_panel_state14.panelState.uiMessagesCache.length && import_panel_state14.panelState.uiMessagesCache[import_panel_state14.panelState.uiMessagesCache.length - 1]?.role === "tool") {
+      import_panel_state14.panelState.uiMessagesCache.pop();
     }
     cancelRunningTodoPlans();
   }
@@ -15861,7 +16950,7 @@ ${text}`;
   function createToolGroup() {
     const group = document.createElement("div");
     group.className = "tool-group agent-timeline is-collapsed";
-    group.innerHTML = `<button type="button" class="tool-group-toggle" aria-expanded="false" disabled><span class="tool-group-summary">${(0, import_markdown_prep10.escapeHtml)(t("runWorking"))}</span><span class="material-symbols-outlined tool-group-chevron" aria-hidden="true" hidden>expand_more</span><span class="tool-group-duration" hidden></span></button><div class="tool-group-live-note"></div><div class="tool-group-body agent-timeline-body"></div>`;
+    group.innerHTML = `<button type="button" class="tool-group-toggle" aria-expanded="false" disabled><span class="tool-group-summary">${(0, import_markdown_prep12.escapeHtml)(t("runWorking"))}</span><span class="material-symbols-outlined tool-group-chevron" aria-hidden="true" hidden>expand_more</span><span class="tool-group-duration" hidden></span></button><div class="tool-group-live-note"></div><div class="tool-group-body agent-timeline-body"></div>`;
     return group;
   }
   __name(createToolGroup, "createToolGroup");
@@ -15917,7 +17006,7 @@ ${text}`;
         ".tool-group.agent-timeline.is-run-working[data-sealed]"
       )
     ];
-    if (!reopenable.length && import_panel_state12.panelState.busy && !(opts && opts.freshRun)) {
+    if (!reopenable.length && import_panel_state14.panelState.busy && !(opts && opts.freshRun)) {
       const undated = [
         ...scope.querySelectorAll(
           ".tool-group.agent-timeline[data-sealed]:not([data-run-duration-ms])"
@@ -16372,7 +17461,7 @@ ${text}`;
             event.stopPropagation();
             host.postMessage({
               type: "cancelSubagent",
-              chatId: import_panel_state12.panelState.activeChatId || "",
+              chatId: import_panel_state14.panelState.activeChatId || "",
               agentId: String(step.agentId)
             });
           });
@@ -16404,7 +17493,7 @@ ${text}`;
           event.stopPropagation();
           host.postMessage({
             type: "compareCheckpoint",
-            chatId: import_panel_state12.panelState.activeChatId || "",
+            chatId: import_panel_state14.panelState.activeChatId || "",
             checkpointRunCount: Number(step.checkpointRunCount) || void 0
           });
         };
@@ -16416,7 +17505,7 @@ ${text}`;
         }
         host.postMessage({
           type: "restoreCheckpoint",
-          chatId: import_panel_state12.panelState.activeChatId || "",
+          chatId: import_panel_state14.panelState.activeChatId || "",
           checkpointRunCount: Number(step.checkpointRunCount) || void 0
         });
       };
@@ -16623,7 +17712,7 @@ ${text}`;
     head.setAttribute("role", "button");
     head.setAttribute("aria-expanded", cardCollapsed ? "false" : "true");
     const statusIcon = failed ? "error" : steps.length && doneCount === steps.length ? "check" : "checklist";
-    head.innerHTML = `<span class="material-symbols-outlined agent-step-icon" aria-hidden="true">${statusIcon}</span><span class="todo-plan-title"></span><span class="todo-plan-counter"></span><span class="todo-plan-stale"></span><button type="button" class="todo-plan-collapse-btn" title="${(0, import_markdown_prep10.escapeHtml)(collapseLabel)}" aria-label="${(0, import_markdown_prep10.escapeHtml)(collapseLabel)}"><span class="material-symbols-outlined todo-plan-chevron" aria-hidden="true">expand_less</span></button>`;
+    head.innerHTML = `<span class="material-symbols-outlined agent-step-icon" aria-hidden="true">${statusIcon}</span><span class="todo-plan-title"></span><span class="todo-plan-counter"></span><span class="todo-plan-stale"></span><button type="button" class="todo-plan-collapse-btn" title="${(0, import_markdown_prep12.escapeHtml)(collapseLabel)}" aria-label="${(0, import_markdown_prep12.escapeHtml)(collapseLabel)}"><span class="material-symbols-outlined todo-plan-chevron" aria-hidden="true">expand_less</span></button>`;
     const titleEl = head.querySelector(".todo-plan-title");
     if (titleEl) {
       titleEl.textContent = planLabel;
@@ -16704,7 +17793,7 @@ ${text}`;
     el.dataset.raw = full;
     el.classList.add("agent-step-thinking");
     const userOpened = el.dataset.thinkingOpen === "1";
-    el.innerHTML = `<div class="agent-step-head"><span class="material-symbols-outlined agent-step-icon" aria-hidden="true">psychology</span><span class="agent-step-label">${(0, import_markdown_prep10.escapeHtml)(t("thinkingLabel"))}</span><button type="button" class="agent-step-thinking-toggle" hidden><span class="agent-step-thinking-toggle-label"></span><span class="material-symbols-outlined agent-step-thinking-chevron" aria-hidden="true">expand_more</span></button></div><div class="agent-step-thinking-text"></div>`;
+    el.innerHTML = `<div class="agent-step-head"><span class="material-symbols-outlined agent-step-icon" aria-hidden="true">psychology</span><span class="agent-step-label">${(0, import_markdown_prep12.escapeHtml)(t("thinkingLabel"))}</span><button type="button" class="agent-step-thinking-toggle" hidden><span class="agent-step-thinking-toggle-label"></span><span class="material-symbols-outlined agent-step-thinking-chevron" aria-hidden="true">expand_more</span></button></div><div class="agent-step-thinking-text"></div>`;
     const textEl = el.querySelector(".agent-step-thinking-text");
     if (textEl) {
       textEl.textContent = isThinkingPlaceholder(full) ? "" : full;
@@ -17086,8 +18175,8 @@ ${text}`;
   __name(init09TimelineTools, "init09TimelineTools");
 
   // media/src/panel/17-message-render.js
-  var import_panel_state13 = __toESM(require_panel_state());
-  var import_markdown_prep11 = __toESM(require_markdown_prep());
+  var import_panel_state15 = __toESM(require_panel_state());
+  var import_markdown_prep13 = __toESM(require_markdown_prep());
   var restoringChatScroll = false;
   var copyToastEl = null;
   var copyToastTimer = null;
@@ -17159,6 +18248,42 @@ ${text}`;
     }
   }
   __name(decorateStreamTail, "decorateStreamTail");
+  var STREAM_EDGE_BLOCKS = "p, .md-p, h1, h2, h3, h4, h5, h6, .md-h, .md-quote";
+  function lastListItem(list) {
+    const items = Array.from(list.children).filter((child) => child.tagName === "LI");
+    const item = items[items.length - 1];
+    if (!item) {
+      return null;
+    }
+    const nested = Array.from(item.children).filter(
+      (child) => child.tagName === "UL" || child.tagName === "OL"
+    );
+    return nested.length ? lastListItem(nested[nested.length - 1]) || item : item;
+  }
+  __name(lastListItem, "lastListItem");
+  function decorateStreamEdge(body) {
+    if (!body) {
+      return;
+    }
+    for (const prev of body.querySelectorAll(".harbor-stream-edge")) {
+      prev.classList.remove("harbor-stream-edge");
+    }
+    const children = Array.from(body.children);
+    for (let i = children.length - 1; i >= 0; i -= 1) {
+      const child = children[i];
+      let edge = null;
+      if (child.matches("ul, ol")) {
+        edge = lastListItem(child);
+      } else if (child.matches(STREAM_EDGE_BLOCKS)) {
+        edge = child;
+      }
+      if (edge) {
+        edge.classList.add("harbor-stream-edge");
+        return;
+      }
+    }
+  }
+  __name(decorateStreamEdge, "decorateStreamEdge");
   function stopAssistantStreaming(el) {
     if (!el) {
       return;
@@ -17192,7 +18317,8 @@ ${text}`;
     state2.renderedRaw = state2.raw;
     state2.body.innerHTML = renderInlineMarkdown(state2.raw.slice(0, len));
     decorateStreamTail(state2.body);
-    if (import_panel_state13.panelState.stickToBottom) {
+    decorateStreamEdge(state2.body);
+    if (import_panel_state15.panelState.stickToBottom) {
       scrollToBottom();
     }
   }
@@ -17349,7 +18475,7 @@ ${text}`;
     if (role === "user" && looksLikePlanImplementDisplay(raw)) {
       el.classList.add("is-plan-implement");
       const planText = stripPlanImplementWrapper(raw);
-      body.innerHTML = `<span class="plan-implement-chip"><span class="material-symbols-outlined" aria-hidden="true">construction</span><span>${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanImplementBubble"))}</span></span>` + (planText ? `<div class="plan-implement-plan msg-text">${renderInlineMarkdown(planText)}</div>` : "");
+      body.innerHTML = `<span class="plan-implement-chip"><span class="material-symbols-outlined" aria-hidden="true">construction</span><span>${(0, import_markdown_prep13.escapeHtml)(t("proposedPlanImplementBubble"))}</span></span>` + (planText ? `<div class="plan-implement-plan msg-text">${renderInlineMarkdown(planText)}</div>` : "");
       return;
     }
     if (role === "user") {
@@ -17442,7 +18568,7 @@ ${text}`;
       el.dataset.index = String(index);
     }
     if (role === "user") {
-      const cachedMode = typeof index === "number" ? String(import_panel_state13.panelState.uiMessagesCache[index]?.mode || "").trim() : "";
+      const cachedMode = typeof index === "number" ? String(import_panel_state15.panelState.uiMessagesCache[index]?.mode || "").trim() : "";
       if (cachedMode) {
         applyModeAccentToElement(el, cachedMode);
       }
@@ -17452,36 +18578,36 @@ ${text}`;
     el.appendChild(body);
     setMessageContent(el, role, text);
     if (role === "user") {
-      const isEditing = index === import_panel_state13.panelState.editingUserIndex;
-      const msgAttachments = isEditing ? import_panel_state13.panelState.editingAttachments : Array.isArray(attachments) ? attachments : [];
+      const isEditing = index === import_panel_state15.panelState.editingUserIndex;
+      const msgAttachments = isEditing ? import_panel_state15.panelState.editingAttachments : Array.isArray(attachments) ? attachments : [];
       if (isEditing) {
         el.classList.add("is-editing");
-        const editModeId = normalizeAgentModeUi(import_panel_state13.panelState.editingModeId || import_panel_state13.panelState.agentMode);
+        const editModeId = normalizeAgentModeUi(import_panel_state15.panelState.editingModeId || import_panel_state15.panelState.agentMode);
         const editModeLabel = modeDisplayName(editModeId);
         const editModelFull = modelDisplayName(
-          import_panel_state13.panelState.editingModelId || selectedModelId
+          import_panel_state15.panelState.editingModelId || selectedModelId
         );
         const editModelLabel = shortModelChip(editModelFull);
         const editReasonSupported = modelSupportsReasoning(
-          import_panel_state13.panelState.editingModelId || selectedModelId
+          import_panel_state15.panelState.editingModelId || selectedModelId
         );
         const editReasonLabel = editReasonSupported ? reasonLevelLabel(
           clampReasonLevel(
-            import_panel_state13.panelState.editingReasoningEffort,
-            import_panel_state13.panelState.editingModelId || selectedModelId
-          ) || defaultReasonForModel(import_panel_state13.panelState.editingModelId || selectedModelId)
+            import_panel_state15.panelState.editingReasoningEffort,
+            import_panel_state15.panelState.editingModelId || selectedModelId
+          ) || defaultReasonForModel(import_panel_state15.panelState.editingModelId || selectedModelId)
         ) : "";
-        body.innerHTML = `<div class="msg-edit-composer">` + (msgAttachments.length ? renderMessageAttachments(msgAttachments) : "") + `<textarea class="msg-edit-input" data-index="${index}" rows="3" aria-label="${t("editMessage")}"></textarea><div class="msg-edit-footer"><div class="msg-edit-footer-left"><div class="composer-plus msg-edit-plus"><button type="button" class="icon-btn msg-edit-plus-btn" aria-haspopup="menu" aria-expanded="false" title="${t("add")}" aria-label="${t("add")}"><span class="material-symbols-outlined" aria-hidden="true">add</span></button><div class="composer-plus-menu msg-edit-plus-menu" role="menu" hidden><button type="button" class="composer-plus-item" data-action="file" role="menuitem"><span class="material-symbols-outlined" aria-hidden="true">attach_file</span><span>${(0, import_markdown_prep11.escapeHtml)(t("file"))}</span></button></div></div><div class="model-picker mode-picker msg-edit-mode-picker" data-mode="${(0, import_markdown_prep11.escapeHtml)(
+        body.innerHTML = `<div class="msg-edit-composer">` + (msgAttachments.length ? renderMessageAttachments(msgAttachments) : "") + `<textarea class="msg-edit-input" data-index="${index}" rows="3" aria-label="${t("editMessage")}"></textarea><div class="msg-edit-footer"><div class="msg-edit-footer-left"><div class="composer-plus msg-edit-plus"><button type="button" class="icon-btn msg-edit-plus-btn" aria-haspopup="menu" aria-expanded="false" title="${t("add")}" aria-label="${t("add")}"><span class="material-symbols-outlined" aria-hidden="true">add</span></button><div class="composer-plus-menu msg-edit-plus-menu" role="menu" hidden><button type="button" class="composer-plus-item" data-action="file" role="menuitem"><span class="material-symbols-outlined" aria-hidden="true">attach_file</span><span>${(0, import_markdown_prep13.escapeHtml)(t("file"))}</span></button></div></div><div class="model-picker mode-picker msg-edit-mode-picker" data-mode="${(0, import_markdown_prep13.escapeHtml)(
           editModeId
-        )}"><button type="button" class="model-trigger msg-edit-mode-trigger" aria-haspopup="listbox" aria-expanded="false" title="${t("mode")}"><span class="model-label msg-edit-mode-label">${(0, import_markdown_prep11.escapeHtml)(
+        )}"><button type="button" class="model-trigger msg-edit-mode-trigger" aria-haspopup="listbox" aria-expanded="false" title="${t("mode")}"><span class="model-label msg-edit-mode-label">${(0, import_markdown_prep13.escapeHtml)(
           editModeLabel
-        )}</span><span class="material-symbols-outlined model-chevron" aria-hidden="true">expand_more</span></button><div class="model-menu msg-edit-mode-menu" role="listbox" hidden></div></div></div><div class="msg-edit-footer-right"><div class="model-picker msg-edit-model-picker" id="msgEditModelPicker"><button type="button" class="model-trigger msg-edit-model-trigger" aria-haspopup="listbox" aria-expanded="false" title="${(0, import_markdown_prep11.escapeHtml)(
+        )}</span><span class="material-symbols-outlined model-chevron" aria-hidden="true">expand_more</span></button><div class="model-menu msg-edit-mode-menu" role="listbox" hidden></div></div></div><div class="msg-edit-footer-right"><div class="model-picker msg-edit-model-picker" id="msgEditModelPicker"><button type="button" class="model-trigger msg-edit-model-trigger" aria-haspopup="listbox" aria-expanded="false" title="${(0, import_markdown_prep13.escapeHtml)(
           editModelFull
-        )}"><span class="model-label msg-edit-model-label">${(0, import_markdown_prep11.escapeHtml)(
+        )}"><span class="model-label msg-edit-model-label">${(0, import_markdown_prep13.escapeHtml)(
           editModelLabel
-        )}</span><span class="material-symbols-outlined model-chevron" aria-hidden="true">expand_more</span></button><div class="model-menu msg-edit-model-menu" role="listbox" hidden></div></div>` + (editReasonSupported ? `<div class="model-picker reason-picker msg-edit-reason-picker"><button type="button" class="model-trigger msg-edit-reason-trigger" aria-haspopup="listbox" aria-expanded="false" title="${(0, import_markdown_prep11.escapeHtml)(
+        )}</span><span class="material-symbols-outlined model-chevron" aria-hidden="true">expand_more</span></button><div class="model-menu msg-edit-model-menu" role="listbox" hidden></div></div>` + (editReasonSupported ? `<div class="model-picker reason-picker msg-edit-reason-picker"><button type="button" class="model-trigger msg-edit-reason-trigger" aria-haspopup="listbox" aria-expanded="false" title="${(0, import_markdown_prep13.escapeHtml)(
           t("intelligence")
-        )}"><span class="material-symbols-outlined reason-icon" aria-hidden="true">neurology</span><span class="model-label msg-edit-reason-label">${(0, import_markdown_prep11.escapeHtml)(
+        )}"><span class="material-symbols-outlined reason-icon" aria-hidden="true">neurology</span><span class="model-label msg-edit-reason-label">${(0, import_markdown_prep13.escapeHtml)(
           editReasonLabel
         )}</span><span class="material-symbols-outlined model-chevron" aria-hidden="true">expand_more</span></button><div class="model-menu msg-edit-reason-menu" role="listbox" hidden></div></div>` : "") + `<button type="button" class="primary msg-edit-save" data-index="${index}" title="${t("saveAndResend")}" aria-label="${t("saveAndResend")}"><span class="material-symbols-outlined icon-send" aria-hidden="true">arrow_upward</span></button></div></div></div>`;
         const editModePicker = body.querySelector(".msg-edit-mode-picker");
@@ -17497,7 +18623,7 @@ ${text}`;
           body.querySelector(".msg-edit-input")
         );
         if (input) {
-          input.value = import_panel_state13.panelState.editingUserText;
+          input.value = import_panel_state15.panelState.editingUserText;
         }
         if (msgAttachments.length) {
           refreshEditingAttachmentsPreview();
@@ -17659,11 +18785,11 @@ ${text}`;
   function renderMessages(list, scrollMode = "bottom", restoredScrollTop) {
     restoringChatScroll = true;
     beginMotionBatch();
-    import_panel_state13.panelState.streamingEl = null;
-    import_panel_state13.panelState.streamingRenderScheduled = false;
+    import_panel_state15.panelState.streamingEl = null;
+    import_panel_state15.panelState.streamingRenderScheduled = false;
     messagesEl.innerHTML = "";
     resetChatTurns();
-    import_panel_state13.panelState.uiMessagesCache = Array.isArray(list) ? list : [];
+    import_panel_state15.panelState.uiMessagesCache = Array.isArray(list) ? list : [];
     if (!Array.isArray(list)) {
       endMotionBatch();
       restoringChatScroll = false;
@@ -17728,8 +18854,8 @@ ${text}`;
   __name(renderMessages, "renderMessages");
 
   // media/src/panel/07-composer-dom.js
-  var import_panel_state14 = __toESM(require_panel_state());
-  var import_markdown_prep12 = __toESM(require_markdown_prep());
+  var import_panel_state16 = __toESM(require_panel_state());
+  var import_markdown_prep14 = __toESM(require_markdown_prep());
   var mentionOpen = false;
   var mentionItems = [];
   var mentionActiveIndex = 0;
@@ -17770,11 +18896,11 @@ ${text}`;
     const full = String(att.path || att.name || "file");
     const label = displayAttachmentName(att);
     const fileType = selectionFileType({ path: full });
-    return `<div class="msg-file-chip ${extraClass || ""}" data-id="${(0, import_markdown_prep12.escapeHtml)(
+    return `<div class="msg-file-chip ${extraClass || ""}" data-id="${(0, import_markdown_prep14.escapeHtml)(
       att.id || ""
-    )}" title="${(0, import_markdown_prep12.escapeHtml)(full)}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep12.escapeHtml)(
+    )}" title="${(0, import_markdown_prep14.escapeHtml)(full)}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep14.escapeHtml)(
       fileType.label
-    )}</span><span class="msg-file-chip-name">${(0, import_markdown_prep12.escapeHtml)(label)}</span>` + (extraHtml || "") + `</div>`;
+    )}</span><span class="msg-file-chip-name">${(0, import_markdown_prep14.escapeHtml)(label)}</span>` + (extraHtml || "") + `</div>`;
   }
   __name(renderFileTypeChip, "renderFileTypeChip");
   function renderAttachPreview() {
@@ -17782,7 +18908,7 @@ ${text}`;
       return;
     }
     const mentionHtml = pendingMentions.map(renderComposerMentionChip).join("");
-    if (!import_panel_state14.panelState.pendingAttachments.length && !mentionHtml) {
+    if (!import_panel_state16.panelState.pendingAttachments.length && !mentionHtml) {
       attachPreviewEl.hidden = true;
       attachPreviewEl.innerHTML = "";
       updateSendButton();
@@ -17790,15 +18916,15 @@ ${text}`;
       return;
     }
     attachPreviewEl.hidden = false;
-    attachPreviewEl.innerHTML = mentionHtml + import_panel_state14.panelState.pendingAttachments.map((att) => {
+    attachPreviewEl.innerHTML = mentionHtml + import_panel_state16.panelState.pendingAttachments.map((att) => {
       const full = String(att.path || att.name || "file");
-      const title = (0, import_markdown_prep12.escapeHtml)(full);
+      const title = (0, import_markdown_prep14.escapeHtml)(full);
       const src = attachmentPreviewSrc(att);
-      const remove = `<button type="button" class="attach-chip-remove" data-id="${(0, import_markdown_prep12.escapeHtml)(
+      const remove = `<button type="button" class="attach-chip-remove" data-id="${(0, import_markdown_prep14.escapeHtml)(
         att.id
       )}" title="${t("remove")}" aria-label="${t("remove")}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>`;
       if (attachmentLooksLikeImage(att) && src) {
-        return `<div class="attach-chip attach-chip-image" data-id="${(0, import_markdown_prep12.escapeHtml)(att.id)}" title="${title}"><img class="attach-thumb" src="${src}" alt="" decoding="sync" /><span class="msg-attach-image-badge" aria-hidden="true"><span class="material-symbols-outlined">image</span></span>` + remove + `</div>`;
+        return `<div class="attach-chip attach-chip-image" data-id="${(0, import_markdown_prep14.escapeHtml)(att.id)}" title="${title}"><img class="attach-thumb" src="${src}" alt="" decoding="sync" /><span class="msg-attach-image-badge" aria-hidden="true"><span class="material-symbols-outlined">image</span></span>` + remove + `</div>`;
       }
       return renderFileTypeChip(att, "attach-chip", remove);
     }).join("");
@@ -17868,9 +18994,9 @@ ${text}`;
     mentionMenuEl.hidden = false;
     mentionMenuEl.innerHTML = slashItems.map((item, index) => {
       const active = index === slashActiveIndex ? " is-active" : "";
-      return `<button type="button" class="mention-option${active}" role="option" data-slash-index="${index}" data-command="${(0, import_markdown_prep12.escapeHtml)(
+      return `<button type="button" class="mention-option${active}" role="option" data-slash-index="${index}" data-command="${(0, import_markdown_prep14.escapeHtml)(
         item.id
-      )}" aria-selected="${index === slashActiveIndex ? "true" : "false"}"><span class="mention-option-text"><span class="mention-option-name">${(0, import_markdown_prep12.escapeHtml)(item.label)}</span><span class="mention-option-path">${(0, import_markdown_prep12.escapeHtml)(
+      )}" aria-selected="${index === slashActiveIndex ? "true" : "false"}"><span class="mention-option-text"><span class="mention-option-name">${(0, import_markdown_prep14.escapeHtml)(item.label)}</span><span class="mention-option-path">${(0, import_markdown_prep14.escapeHtml)(
         item.description || ""
       )}</span></span></button>`;
     }).join("");
@@ -17898,11 +19024,11 @@ ${text}`;
     mentionMenuEl.innerHTML = mentionItems.map((item, index) => {
       const active = index === mentionActiveIndex ? " is-active" : "";
       if (item.special) {
-        const hint = (0, import_markdown_prep12.escapeHtml)(item.hint || "");
-        return `<button type="button" class="mention-option${active}" role="option" data-index="${index}" data-special="${(0, import_markdown_prep12.escapeHtml)(item.special)}" aria-selected="${index === mentionActiveIndex ? "true" : "false"}"><span class="material-symbols-outlined mention-option-icon" aria-hidden="true">${item.icon || "draft"}</span><span class="mention-option-text"><span class="mention-option-name">${(0, import_markdown_prep12.escapeHtml)(item.name)}</span><span class="mention-option-path">${hint}</span></span></button>`;
+        const hint = (0, import_markdown_prep14.escapeHtml)(item.hint || "");
+        return `<button type="button" class="mention-option${active}" role="option" data-index="${index}" data-special="${(0, import_markdown_prep14.escapeHtml)(item.special)}" aria-selected="${index === mentionActiveIndex ? "true" : "false"}"><span class="material-symbols-outlined mention-option-icon" aria-hidden="true">${item.icon || "draft"}</span><span class="mention-option-text"><span class="mention-option-name">${(0, import_markdown_prep14.escapeHtml)(item.name)}</span><span class="mention-option-path">${hint}</span></span></button>`;
       }
-      const name = (0, import_markdown_prep12.escapeHtml)(item.name || pathBasename(item.path));
-      const filePath = (0, import_markdown_prep12.escapeHtml)(item.path || "");
+      const name = (0, import_markdown_prep14.escapeHtml)(item.name || pathBasename(item.path));
+      const filePath = (0, import_markdown_prep14.escapeHtml)(item.path || "");
       return `<button type="button" class="mention-option${active}" role="option" data-index="${index}" data-path="${filePath}" aria-selected="${index === mentionActiveIndex ? "true" : "false"}"><span class="material-symbols-outlined mention-option-icon" aria-hidden="true">draft</span><span class="mention-option-text"><span class="mention-option-name">${name}</span><span class="mention-option-path">${filePath}</span></span></button>`;
     }).join("");
     const activeEl = mentionMenuEl.querySelector(".mention-option.is-active");
@@ -18108,7 +19234,7 @@ ${text}`;
       textarea.focus();
       textarea.setSelectionRange(caret2, caret2);
       if (textarea.classList.contains("msg-edit-input")) {
-        import_panel_state14.panelState.editingUserText = next2;
+        import_panel_state16.panelState.editingUserText = next2;
       }
       autoResizePrompt();
       persistDraftPrompt();
@@ -18135,7 +19261,7 @@ ${text}`;
     textarea.focus();
     textarea.setSelectionRange(caret, caret);
     if (textarea.classList.contains("msg-edit-input")) {
-      import_panel_state14.panelState.editingUserText = next;
+      import_panel_state16.panelState.editingUserText = next;
     }
     closeMentionMenu();
   }
@@ -18274,11 +19400,11 @@ ${text}`;
     const name = pathBasename(parsed.path);
     const fileType = selectionFileType({ path: parsed.path });
     const line = parsed.startLine > 0 ? parsed.startLine === parsed.endLine ? `\xB7 ${parsed.startLine}` : `\xB7 ${parsed.startLine}\u2013${parsed.endLine}` : "";
-    return `<button type="button" class="msg-mention msg-file-chip" data-path="${(0, import_markdown_prep12.escapeHtml)(
+    return `<button type="button" class="msg-mention msg-file-chip" data-path="${(0, import_markdown_prep14.escapeHtml)(
       parsed.path
-    )}" title="${(0, import_markdown_prep12.escapeHtml)(parsed.path)}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep12.escapeHtml)(
+    )}" title="${(0, import_markdown_prep14.escapeHtml)(parsed.path)}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep14.escapeHtml)(
       fileType.label
-    )}</span><span class="msg-file-chip-name">${(0, import_markdown_prep12.escapeHtml)(name)}</span>` + (line ? `<span class="msg-file-chip-line">${(0, import_markdown_prep12.escapeHtml)(line)}</span>` : "") + `</button>`;
+    )}</span><span class="msg-file-chip-name">${(0, import_markdown_prep14.escapeHtml)(name)}</span>` + (line ? `<span class="msg-file-chip-line">${(0, import_markdown_prep14.escapeHtml)(line)}</span>` : "") + `</button>`;
   }
   __name(renderMentionChip, "renderMentionChip");
   function displayAttachmentName(att) {
@@ -18308,10 +19434,10 @@ ${text}`;
     }
     return `<div class="msg-attachments">` + attachments.map((att) => {
       const full = String(att.path || att.name || "file");
-      const title = (0, import_markdown_prep12.escapeHtml)(full);
+      const title = (0, import_markdown_prep14.escapeHtml)(full);
       const src = attachmentPreviewSrc(att);
       if (attachmentLooksLikeImage(att) && src) {
-        return `<button type="button" class="msg-attach msg-attach-image" data-preview-src="${(0, import_markdown_prep12.escapeHtml)(
+        return `<button type="button" class="msg-attach msg-attach-image" data-preview-src="${(0, import_markdown_prep14.escapeHtml)(
           src
         )}" title="${title}" aria-label="${t("zoomImage")}"><img src="${src}" alt="" /><span class="msg-attach-image-badge" aria-hidden="true"><span class="material-symbols-outlined">zoom_in</span></span></button>`;
       }
@@ -18505,7 +19631,7 @@ ${text}`;
     const withPath = [];
     const withoutPath = [];
     for (const file of files) {
-      if (import_panel_state14.panelState.pendingAttachments.length + withPath.length + withoutPath.length >= MAX_PENDING_ATTACHMENTS) {
+      if (import_panel_state16.panelState.pendingAttachments.length + withPath.length + withoutPath.length >= MAX_PENDING_ATTACHMENTS) {
         break;
       }
       if (file && file.path) {
@@ -18525,7 +19651,7 @@ ${text}`;
     }
     const parsed = [];
     for (const file of withoutPath) {
-      if (import_panel_state14.panelState.pendingAttachments.length + parsed.length >= MAX_PENDING_ATTACHMENTS) {
+      if (import_panel_state16.panelState.pendingAttachments.length + parsed.length >= MAX_PENDING_ATTACHMENTS) {
         break;
       }
       try {
@@ -18547,8 +19673,8 @@ ${text}`;
   __name(init07ComposerDom, "init07ComposerDom");
 
   // media/src/panel/08-scroll-and-turns.js
-  var import_panel_state15 = __toESM(require_panel_state());
-  var import_markdown_prep13 = __toESM(require_markdown_prep());
+  var import_panel_state17 = __toESM(require_panel_state());
+  var import_markdown_prep15 = __toESM(require_markdown_prep());
   var agentStatusEl = null;
   var agentStatusState = { text: "", hidden: true, phase: "", modelLabel: "" };
   var chatBranches = [];
@@ -18586,10 +19712,10 @@ ${text}`;
   __name(applyScrollToBottom, "applyScrollToBottom");
   function scrollToBottom(options) {
     const force = Boolean(options && options.force);
-    if (!force && !import_panel_state15.panelState.stickToBottom) {
+    if (!force && !import_panel_state17.panelState.stickToBottom) {
       return;
     }
-    import_panel_state15.panelState.stickToBottom = true;
+    import_panel_state17.panelState.stickToBottom = true;
     applyScrollToBottom();
     if (scrollBottomRaf) {
       return;
@@ -18604,7 +19730,7 @@ ${text}`;
   }
   __name(scrollToBottom, "scrollToBottom");
   function pinChatToBottom() {
-    import_panel_state15.panelState.stickToBottom = true;
+    import_panel_state17.panelState.stickToBottom = true;
     scrollToBottom({ force: true });
   }
   __name(pinChatToBottom, "pinChatToBottom");
@@ -18624,8 +19750,8 @@ ${text}`;
       return;
     }
     const value = promptEl.value || "";
-    if (import_panel_state15.panelState.activeChatId) {
-      draftPromptSlots()[import_panel_state15.panelState.activeChatId] = value;
+    if (import_panel_state17.panelState.activeChatId) {
+      draftPromptSlots()[import_panel_state17.panelState.activeChatId] = value;
     } else {
       state.draftPrompt = value;
     }
@@ -18656,8 +19782,8 @@ ${text}`;
       return;
     }
     let draft = "";
-    if (import_panel_state15.panelState.activeChatId) {
-      const own = draftPromptSlots()[import_panel_state15.panelState.activeChatId];
+    if (import_panel_state17.panelState.activeChatId) {
+      const own = draftPromptSlots()[import_panel_state17.panelState.activeChatId];
       draft = typeof own === "string" ? own : "";
     } else if (typeof state.draftPrompt === "string") {
       draft = state.draftPrompt;
@@ -18685,8 +19811,8 @@ ${text}`;
   }
   __name(applyDraftPromptForChat, "applyDraftPromptForChat");
   function clearDraftPrompt() {
-    if (import_panel_state15.panelState.activeChatId) {
-      delete draftPromptSlots()[import_panel_state15.panelState.activeChatId];
+    if (import_panel_state17.panelState.activeChatId) {
+      delete draftPromptSlots()[import_panel_state17.panelState.activeChatId];
     }
     state.draftPrompt = "";
     persistUiState();
@@ -18710,7 +19836,7 @@ ${text}`;
   function restoreChatScroll(scrollTop) {
     if (typeof scrollTop === "number" && Number.isFinite(scrollTop)) {
       messagesEl.scrollTop = scrollTop;
-      import_panel_state15.panelState.stickToBottom = isNearBottom();
+      import_panel_state17.panelState.stickToBottom = isNearBottom();
     } else {
       scrollToBottom({ force: true });
     }
@@ -18777,7 +19903,7 @@ ${text}`;
   }
   __name(shouldSuppressStatusPhase, "shouldSuppressStatusPhase");
   function setAgentStatus(text, hidden, phase, modelLabel2) {
-    const suppressPhase = !hidden && (import_panel_state15.panelState.busy || isAgentTimelineBusy() || shouldSuppressStatusPhase(phase || ""));
+    const suppressPhase = !hidden && (import_panel_state17.panelState.busy || isAgentTimelineBusy() || shouldSuppressStatusPhase(phase || ""));
     if (suppressPhase) {
       applyAgentStatusState(text, false, phase, modelLabel2);
       if (agentStatusEl) {
@@ -18834,7 +19960,7 @@ ${text}`;
     if (agentStatusState.hidden) {
       return;
     }
-    if (import_panel_state15.panelState.busy || isAgentTimelineBusy() || shouldSuppressStatusPhase(agentStatusState.phase || "")) {
+    if (import_panel_state17.panelState.busy || isAgentTimelineBusy() || shouldSuppressStatusPhase(agentStatusState.phase || "")) {
       if (agentStatusEl) {
         agentStatusEl.hidden = true;
       }
@@ -18851,11 +19977,11 @@ ${text}`;
   }
   __name(setCanRegenerate, "setCanRegenerate");
   function focusEditingInput() {
-    if (!Number.isInteger(import_panel_state15.panelState.editingUserIndex)) {
+    if (!Number.isInteger(import_panel_state17.panelState.editingUserIndex)) {
       return;
     }
     const input = messagesEl.querySelector(
-      `.msg-edit-input[data-index="${import_panel_state15.panelState.editingUserIndex}"]`
+      `.msg-edit-input[data-index="${import_panel_state17.panelState.editingUserIndex}"]`
     );
     if (!(input instanceof HTMLTextAreaElement)) {
       return;
@@ -18868,8 +19994,8 @@ ${text}`;
   }
   __name(focusEditingInput, "focusEditingInput");
   function startEditingUserMessage(index) {
-    const item = import_panel_state15.panelState.uiMessagesCache[index];
-    if (!item || item.role !== "user" || import_panel_state15.panelState.busy) {
+    const item = import_panel_state17.panelState.uiMessagesCache[index];
+    if (!item || item.role !== "user" || import_panel_state17.panelState.busy) {
       return;
     }
     const preservedScrollTop = messagesEl.scrollTop;
@@ -18878,14 +20004,14 @@ ${text}`;
     closeEditModeMenu();
     closeEditPlusMenu();
     closeEditReasonMenu();
-    import_panel_state15.panelState.pickAttachmentsForEdit = false;
-    import_panel_state15.panelState.editingUserIndex = index;
-    import_panel_state15.panelState.editingUserText = String(item.text || "");
-    import_panel_state15.panelState.editingModelId = selectedModelId || models[0]?.id || "";
-    import_panel_state15.panelState.editingModeId = normalizeAgentModeUi(item.mode || import_panel_state15.panelState.agentMode || "agent");
-    import_panel_state15.panelState.editingReasoningEffort = modelSupportsReasoning(import_panel_state15.panelState.editingModelId) ? clampReasonLevel(selectedReasoningEffort, import_panel_state15.panelState.editingModelId) || defaultReasonForModel(import_panel_state15.panelState.editingModelId) : "";
-    import_panel_state15.panelState.editingAttachments = Array.isArray(item.attachments) ? item.attachments.slice() : [];
-    const uiMessagesCache = import_panel_state15.panelState.uiMessagesCache;
+    import_panel_state17.panelState.pickAttachmentsForEdit = false;
+    import_panel_state17.panelState.editingUserIndex = index;
+    import_panel_state17.panelState.editingUserText = String(item.text || "");
+    import_panel_state17.panelState.editingModelId = selectedModelId || models[0]?.id || "";
+    import_panel_state17.panelState.editingModeId = normalizeAgentModeUi(item.mode || import_panel_state17.panelState.agentMode || "agent");
+    import_panel_state17.panelState.editingReasoningEffort = modelSupportsReasoning(import_panel_state17.panelState.editingModelId) ? clampReasonLevel(selectedReasoningEffort, import_panel_state17.panelState.editingModelId) || defaultReasonForModel(import_panel_state17.panelState.editingModelId) : "";
+    import_panel_state17.panelState.editingAttachments = Array.isArray(item.attachments) ? item.attachments.slice() : [];
+    const uiMessagesCache = import_panel_state17.panelState.uiMessagesCache;
     renderMessages(uiMessagesCache, "restore", preservedScrollTop);
     const editComposer = messagesEl.querySelector(
       ".msg.user.is-editing .msg-edit-composer"
@@ -18901,14 +20027,14 @@ ${text}`;
     closeEditModeMenu();
     closeEditPlusMenu();
     closeEditReasonMenu();
-    import_panel_state15.panelState.pickAttachmentsForEdit = false;
-    import_panel_state15.panelState.editingUserIndex = null;
-    import_panel_state15.panelState.editingUserText = "";
-    import_panel_state15.panelState.editingModelId = "";
-    import_panel_state15.panelState.editingModeId = "";
-    import_panel_state15.panelState.editingReasoningEffort = "";
-    import_panel_state15.panelState.editingAttachments = [];
-    const uiMessagesCache = import_panel_state15.panelState.uiMessagesCache;
+    import_panel_state17.panelState.pickAttachmentsForEdit = false;
+    import_panel_state17.panelState.editingUserIndex = null;
+    import_panel_state17.panelState.editingUserText = "";
+    import_panel_state17.panelState.editingModelId = "";
+    import_panel_state17.panelState.editingModeId = "";
+    import_panel_state17.panelState.editingReasoningEffort = "";
+    import_panel_state17.panelState.editingAttachments = [];
+    const uiMessagesCache = import_panel_state17.panelState.uiMessagesCache;
     const composer = messagesEl.querySelector(".msg.user.is-editing .msg-edit-composer");
     const rerender = /* @__PURE__ */ __name(() => renderMessages(uiMessagesCache, "restore", preservedScrollTop), "rerender");
     if (composer) {
@@ -18919,71 +20045,71 @@ ${text}`;
   }
   __name(cancelEditingUserMessage, "cancelEditingUserMessage");
   function submitEditedUserMessage() {
-    if (!Number.isInteger(import_panel_state15.panelState.editingUserIndex)) {
+    if (!Number.isInteger(import_panel_state17.panelState.editingUserIndex)) {
       return;
     }
-    if (import_panel_state15.panelState.busy) {
+    if (import_panel_state17.panelState.busy) {
       showCopyToast(
         UI_LANG === "ru" ? "\u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u043E\u043A\u043E\u043D\u0447\u0430\u043D\u0438\u044F \u0442\u0435\u043A\u0443\u0449\u0435\u0433\u043E \u0445\u043E\u0434\u0430 \u0438\u043B\u0438 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0435\u0433\u043E." : "Wait for the current turn to finish, or stop it."
       );
       return;
     }
     const input = messagesEl.querySelector(
-      `.msg-edit-input[data-index="${import_panel_state15.panelState.editingUserIndex}"]`
+      `.msg-edit-input[data-index="${import_panel_state17.panelState.editingUserIndex}"]`
     );
     if (input instanceof HTMLTextAreaElement) {
-      import_panel_state15.panelState.editingUserText = input.value;
+      import_panel_state17.panelState.editingUserText = input.value;
     }
-    const nextText = import_panel_state15.panelState.editingUserText.trim();
-    const attachments = import_panel_state15.panelState.editingAttachments.slice();
+    const nextText = import_panel_state17.panelState.editingUserText.trim();
+    const attachments = import_panel_state17.panelState.editingAttachments.slice();
     if (!nextText && !attachments.length) {
       showCopyToast(
         UI_LANG === "ru" ? "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0442\u0435\u043A\u0441\u0442 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F." : "Enter a message."
       );
       return;
     }
-    const model = import_panel_state15.panelState.editingModelId || selectedModelId || models[0]?.id || "";
-    const mode = normalizeAgentModeUi(import_panel_state15.panelState.editingModeId || import_panel_state15.panelState.agentMode);
+    const model = import_panel_state17.panelState.editingModelId || selectedModelId || models[0]?.id || "";
+    const mode = normalizeAgentModeUi(import_panel_state17.panelState.editingModeId || import_panel_state17.panelState.agentMode);
     if (model && model !== selectedModelId) {
       setSelectedModel(model, true);
     }
-    if (mode && mode !== import_panel_state15.panelState.agentMode) {
+    if (mode && mode !== import_panel_state17.panelState.agentMode) {
       setAgentMode(mode, { close: true, notify: true, focus: false });
     }
     closeEditModelMenu();
     closeEditModeMenu();
     closeEditPlusMenu();
     closeEditReasonMenu();
-    import_panel_state15.panelState.pickAttachmentsForEdit = false;
-    import_panel_state15.panelState.harborEditSaveAt = Date.now();
-    import_panel_state15.panelState.stickToBottom = true;
+    import_panel_state17.panelState.pickAttachmentsForEdit = false;
+    import_panel_state17.panelState.harborEditSaveAt = Date.now();
+    import_panel_state17.panelState.stickToBottom = true;
     let userOrdinal = 0;
-    for (let i = 0; i < import_panel_state15.panelState.editingUserIndex; i++) {
-      if (import_panel_state15.panelState.uiMessagesCache[i]?.role === "user") {
+    for (let i = 0; i < import_panel_state17.panelState.editingUserIndex; i++) {
+      if (import_panel_state17.panelState.uiMessagesCache[i]?.role === "user") {
         userOrdinal += 1;
       }
     }
     setBusy(true, { restartRun: true });
     host.postMessage({
       type: "editUserMessage",
-      index: import_panel_state15.panelState.editingUserIndex,
+      index: import_panel_state17.panelState.editingUserIndex,
       userOrdinal,
       text: nextText,
       model,
       agentMode: mode,
-      reasoningEffort: import_panel_state15.panelState.editingReasoningEffort || selectedReasoningEffort || void 0,
+      reasoningEffort: import_panel_state17.panelState.editingReasoningEffort || selectedReasoningEffort || void 0,
       attachments: attachments.map(attachmentPayload)
     });
-    import_panel_state15.panelState.editingUserIndex = null;
-    import_panel_state15.panelState.editingUserText = "";
-    import_panel_state15.panelState.editingModelId = "";
-    import_panel_state15.panelState.editingModeId = "";
-    import_panel_state15.panelState.editingReasoningEffort = "";
-    import_panel_state15.panelState.editingAttachments = [];
+    import_panel_state17.panelState.editingUserIndex = null;
+    import_panel_state17.panelState.editingUserText = "";
+    import_panel_state17.panelState.editingModelId = "";
+    import_panel_state17.panelState.editingModeId = "";
+    import_panel_state17.panelState.editingReasoningEffort = "";
+    import_panel_state17.panelState.editingAttachments = [];
   }
   __name(submitEditedUserMessage, "submitEditedUserMessage");
   function dropStaleEditComposer() {
-    if (Number.isInteger(import_panel_state15.panelState.editingUserIndex) || !messagesEl) {
+    if (Number.isInteger(import_panel_state17.panelState.editingUserIndex) || !messagesEl) {
       return;
     }
     const composer = messagesEl.querySelector(".msg-edit-composer");
@@ -18992,7 +20118,7 @@ ${text}`;
     }
     const scrollTop = messagesEl.scrollTop;
     animateOut(composer, () => {
-      renderMessages(import_panel_state15.panelState.uiMessagesCache, "restore", scrollTop);
+      renderMessages(import_panel_state17.panelState.uiMessagesCache, "restore", scrollTop);
     });
   }
   __name(dropStaleEditComposer, "dropStaleEditComposer");
@@ -19021,7 +20147,7 @@ ${text}`;
     }
     event.preventDefault();
     event.stopPropagation();
-    if (Date.now() - import_panel_state15.panelState.harborEditSaveAt < 450) {
+    if (Date.now() - import_panel_state17.panelState.harborEditSaveAt < 450) {
       return true;
     }
     submitEditedUserMessage();
@@ -19034,7 +20160,7 @@ ${text}`;
   }
   __name(modelDisplayName, "modelDisplayName");
   function modeDisplayName(id) {
-    const modes = import_panel_state15.panelState.chatModes.length ? import_panel_state15.panelState.chatModes : DEFAULT_CHAT_MODES;
+    const modes = import_panel_state17.panelState.chatModes.length ? import_panel_state17.panelState.chatModes : DEFAULT_CHAT_MODES;
     const wanted = String(id || "").trim();
     const raw = modes.find((m) => m.id === wanted) || modes.find((m) => m.id === "agent") || modes[0];
     if (!raw) {
@@ -19059,7 +20185,7 @@ ${text}`;
     for (const model of models) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "model-option" + (model.id === import_panel_state15.panelState.editingModelId ? " is-active" : "");
+      btn.className = "model-option" + (model.id === import_panel_state17.panelState.editingModelId ? " is-active" : "");
       btn.setAttribute("role", "option");
       btn.setAttribute("data-model-id", model.id);
       btn.dataset.id = model.id;
@@ -19067,7 +20193,7 @@ ${text}`;
       label.className = "model-option-label";
       label.textContent = model.label || model.id;
       btn.appendChild(label);
-      if (model.id === import_panel_state15.panelState.editingModelId) {
+      if (model.id === import_panel_state17.panelState.editingModelId) {
         const check = document.createElement("span");
         check.className = "model-check";
         check.innerHTML = CHECK_ICON;
@@ -19259,7 +20385,7 @@ ${text}`;
     if (!picker) {
       return;
     }
-    if (import_panel_state15.panelState.busy) {
+    if (import_panel_state17.panelState.busy) {
       showCopyToast(
         UI_LANG === "ru" ? "\u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u043E\u043A\u043E\u043D\u0447\u0430\u043D\u0438\u044F \u0442\u0435\u043A\u0443\u0449\u0435\u0433\u043E \u0445\u043E\u0434\u0430 \u0438\u043B\u0438 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0435\u0433\u043E." : "Wait for the current turn to finish, or stop it."
       );
@@ -19295,16 +20421,16 @@ ${text}`;
       closeEditModelMenu();
       return;
     }
-    import_panel_state15.panelState.editingModelId = next;
-    if (modelSupportsReasoning(import_panel_state15.panelState.editingModelId)) {
-      import_panel_state15.panelState.editingReasoningEffort = clampReasonLevel(import_panel_state15.panelState.editingReasoningEffort, import_panel_state15.panelState.editingModelId) || defaultReasonForModel(import_panel_state15.panelState.editingModelId);
+    import_panel_state17.panelState.editingModelId = next;
+    if (modelSupportsReasoning(import_panel_state17.panelState.editingModelId)) {
+      import_panel_state17.panelState.editingReasoningEffort = clampReasonLevel(import_panel_state17.panelState.editingReasoningEffort, import_panel_state17.panelState.editingModelId) || defaultReasonForModel(import_panel_state17.panelState.editingModelId);
     } else {
-      import_panel_state15.panelState.editingReasoningEffort = "";
+      import_panel_state17.panelState.editingReasoningEffort = "";
     }
     const picker = getEditModelPicker();
     const label = picker ? picker.querySelector(".msg-edit-model-label") : null;
     const trigger = picker ? picker.querySelector(".msg-edit-model-trigger") : null;
-    const full = modelDisplayName(import_panel_state15.panelState.editingModelId);
+    const full = modelDisplayName(import_panel_state17.panelState.editingModelId);
     if (label) {
       label.textContent = shortModelChip(full);
     }
@@ -19354,7 +20480,7 @@ ${text}`;
       return;
     }
     menuEl.innerHTML = "";
-    const modes = import_panel_state15.panelState.chatModes.length ? import_panel_state15.panelState.chatModes : DEFAULT_CHAT_MODES;
+    const modes = import_panel_state17.panelState.chatModes.length ? import_panel_state17.panelState.chatModes : DEFAULT_CHAT_MODES;
     if (!modes.length) {
       const empty = document.createElement("div");
       empty.className = "model-option is-empty";
@@ -19362,7 +20488,7 @@ ${text}`;
       menuEl.appendChild(empty);
       return;
     }
-    const activeId = normalizeAgentModeUi(import_panel_state15.panelState.editingModeId || import_panel_state15.panelState.agentMode);
+    const activeId = normalizeAgentModeUi(import_panel_state17.panelState.editingModeId || import_panel_state17.panelState.agentMode);
     for (const sourceMode of modes) {
       const mode = localizeModeMeta(sourceMode);
       const btn = document.createElement("button");
@@ -19415,7 +20541,7 @@ ${text}`;
     if (!picker) {
       return;
     }
-    if (import_panel_state15.panelState.busy) {
+    if (import_panel_state17.panelState.busy) {
       showCopyToast(
         UI_LANG === "ru" ? "\u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u043E\u043A\u043E\u043D\u0447\u0430\u043D\u0438\u044F \u0442\u0435\u043A\u0443\u0449\u0435\u0433\u043E \u0445\u043E\u0434\u0430 \u0438\u043B\u0438 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0435\u0433\u043E." : "Wait for the current turn to finish, or stop it."
       );
@@ -19448,18 +20574,18 @@ ${text}`;
   __name(toggleEditModeMenu, "toggleEditModeMenu");
   function selectEditingMode(id) {
     const next = normalizeAgentModeUi(id);
-    import_panel_state15.panelState.editingModeId = next;
+    import_panel_state17.panelState.editingModeId = next;
     const picker = getEditModePicker();
     const label = picker ? picker.querySelector(".msg-edit-mode-label") : null;
     if (label) {
-      label.textContent = modeDisplayName(import_panel_state15.panelState.editingModeId);
+      label.textContent = modeDisplayName(import_panel_state17.panelState.editingModeId);
     }
     if (picker) {
-      applyModeAccentToElement(picker, import_panel_state15.panelState.editingModeId);
+      applyModeAccentToElement(picker, import_panel_state17.panelState.editingModeId);
     }
     const editComposer = messagesEl ? messagesEl.querySelector(".msg-edit-composer") : null;
     if (editComposer) {
-      applyModeAccentToElement(editComposer, import_panel_state15.panelState.editingModeId);
+      applyModeAccentToElement(editComposer, import_panel_state17.panelState.editingModeId);
     }
     closeEditModeMenu();
   }
@@ -19563,14 +20689,14 @@ ${text}`;
       return;
     }
     const supported = modelSupportsReasoning(
-      import_panel_state15.panelState.editingModelId || selectedModelId
+      import_panel_state17.panelState.editingModelId || selectedModelId
     );
     picker.hidden = !supported;
     if (!supported) {
       closeEditReasonMenu();
       return;
     }
-    const level = clampReasonLevel(import_panel_state15.panelState.editingReasoningEffort, import_panel_state15.panelState.editingModelId || selectedModelId) || defaultReasonForModel(import_panel_state15.panelState.editingModelId || selectedModelId);
+    const level = clampReasonLevel(import_panel_state17.panelState.editingReasoningEffort, import_panel_state17.panelState.editingModelId || selectedModelId) || defaultReasonForModel(import_panel_state17.panelState.editingModelId || selectedModelId);
     const label = picker.querySelector(".msg-edit-reason-label");
     const trigger = picker.querySelector(".msg-edit-reason-trigger");
     if (label) {
@@ -19586,8 +20712,8 @@ ${text}`;
       return;
     }
     menuEl.innerHTML = "";
-    const editModelId = import_panel_state15.panelState.editingModelId || selectedModelId;
-    const activeLevel = clampReasonLevel(import_panel_state15.panelState.editingReasoningEffort, editModelId);
+    const editModelId = import_panel_state17.panelState.editingModelId || selectedModelId;
+    const activeLevel = clampReasonLevel(import_panel_state17.panelState.editingReasoningEffort, editModelId);
     for (const level of reasonLevelsForModel(editModelId)) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -19661,13 +20787,13 @@ ${text}`;
   __name(toggleEditReasonMenu, "toggleEditReasonMenu");
   function selectEditingReasoningEffort(id) {
     const next = normalizeReasonLevel(id);
-    if (!modelSupportsReasoning(import_panel_state15.panelState.editingModelId || selectedModelId)) {
-      import_panel_state15.panelState.editingReasoningEffort = "";
+    if (!modelSupportsReasoning(import_panel_state17.panelState.editingModelId || selectedModelId)) {
+      import_panel_state17.panelState.editingReasoningEffort = "";
       updateEditReasonPickerUI();
       closeEditReasonMenu();
       return;
     }
-    import_panel_state15.panelState.editingReasoningEffort = next || defaultReasonForModel(import_panel_state15.panelState.editingModelId || selectedModelId);
+    import_panel_state17.panelState.editingReasoningEffort = next || defaultReasonForModel(import_panel_state17.panelState.editingModelId || selectedModelId);
     updateEditReasonPickerUI();
     closeEditReasonMenu();
   }
@@ -19683,7 +20809,7 @@ ${text}`;
     let container = composer.querySelector(
       ".msg-attachments.msg-edit-attach-preview"
     );
-    if (!import_panel_state15.panelState.editingAttachments.length) {
+    if (!import_panel_state17.panelState.editingAttachments.length) {
       if (container) {
         container.remove();
       }
@@ -19699,15 +20825,15 @@ ${text}`;
         composer.prepend(container);
       }
     }
-    container.innerHTML = import_panel_state15.panelState.editingAttachments.map((att) => {
+    container.innerHTML = import_panel_state17.panelState.editingAttachments.map((att) => {
       const full = String(att.path || att.name || "file");
-      const title = (0, import_markdown_prep13.escapeHtml)(full);
+      const title = (0, import_markdown_prep15.escapeHtml)(full);
       const src = attachmentPreviewSrc(att);
-      const remove = `<button type="button" class="attach-chip-remove" data-id="${(0, import_markdown_prep13.escapeHtml)(
+      const remove = `<button type="button" class="attach-chip-remove" data-id="${(0, import_markdown_prep15.escapeHtml)(
         att.id
       )}" title="${t("remove")}" aria-label="${t("remove")}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>`;
       if (attachmentLooksLikeImage(att) && src) {
-        return `<div class="attach-chip attach-chip-image" data-id="${(0, import_markdown_prep13.escapeHtml)(
+        return `<div class="attach-chip attach-chip-image" data-id="${(0, import_markdown_prep15.escapeHtml)(
           att.id
         )}" title="${title}"><img class="attach-thumb" src="${src}" alt="" decoding="sync" /><span class="msg-attach-image-badge" aria-hidden="true"><span class="material-symbols-outlined">image</span></span>` + remove + `</div>`;
       }
@@ -19721,15 +20847,15 @@ ${text}`;
     }
     let changed = false;
     for (const item of list) {
-      if (import_panel_state15.panelState.editingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
+      if (import_panel_state17.panelState.editingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
         break;
       }
       const id = item.id || `local_${Date.now()}_${cryptoToken(7)}`;
-      if (import_panel_state15.panelState.editingAttachments.some((a) => a.id === id)) {
+      if (import_panel_state17.panelState.editingAttachments.some((a) => a.id === id)) {
         continue;
       }
       const kind = attachmentLooksLikeImage(item) ? "image" : item.kind || "file";
-      import_panel_state15.panelState.editingAttachments.push({
+      import_panel_state17.panelState.editingAttachments.push({
         id,
         kind,
         name: item.name || "file",
@@ -19748,9 +20874,9 @@ ${text}`;
   }
   __name(mergeEditingAttachments, "mergeEditingAttachments");
   function removeEditingAttachment(id) {
-    const before = import_panel_state15.panelState.editingAttachments.length;
-    import_panel_state15.panelState.editingAttachments = import_panel_state15.panelState.editingAttachments.filter((a) => a.id !== id);
-    if (import_panel_state15.panelState.editingAttachments.length !== before) {
+    const before = import_panel_state17.panelState.editingAttachments.length;
+    import_panel_state17.panelState.editingAttachments = import_panel_state17.panelState.editingAttachments.filter((a) => a.id !== id);
+    if (import_panel_state17.panelState.editingAttachments.length !== before) {
       refreshEditingAttachmentsPreview();
     }
   }
@@ -19778,7 +20904,7 @@ ${text}`;
     const action = item.getAttribute("data-action");
     closeEditPlusMenu();
     if (action === "file") {
-      import_panel_state15.panelState.pickAttachmentsForEdit = true;
+      import_panel_state17.panelState.pickAttachmentsForEdit = true;
       host.postMessage({ type: "pickAttachments" });
     }
     return true;
@@ -19868,12 +20994,12 @@ ${text}`;
     chatBranchesEl.innerHTML = chatBranches.map((b) => {
       const active = b.active ? " is-active" : "";
       const selected = b.active ? "true" : "false";
-      const closeBtn = b.canDelete ? `<button type="button" class="chat-branch-close" data-chat-id="${(0, import_markdown_prep13.escapeHtml)(
+      const closeBtn = b.canDelete ? `<button type="button" class="chat-branch-close" data-chat-id="${(0, import_markdown_prep15.escapeHtml)(
         b.id || ""
       )}" title="${t("deleteBranch")}" aria-label="${t("deleteBranch")}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>` : "";
-      return `<div class="chat-branch-item${active}" role="presentation"><button type="button" class="chat-branch-pill${active}" role="tab" aria-selected="${selected}" data-chat-id="${(0, import_markdown_prep13.escapeHtml)(
+      return `<div class="chat-branch-item${active}" role="presentation"><button type="button" class="chat-branch-pill${active}" role="tab" aria-selected="${selected}" data-chat-id="${(0, import_markdown_prep15.escapeHtml)(
         b.id || ""
-      )}" title="${(0, import_markdown_prep13.escapeHtml)(b.label || t("branchDefault"))}">` + (0, import_markdown_prep13.escapeHtml)(b.label || t("branchDefault")) + `</button>` + closeBtn + `</div>`;
+      )}" title="${(0, import_markdown_prep15.escapeHtml)(b.label || t("branchDefault"))}">` + (0, import_markdown_prep15.escapeHtml)(b.label || t("branchDefault")) + `</button>` + closeBtn + `</div>`;
     }).join("");
     forceHarborUiRepaint();
   }
@@ -19977,7 +21103,7 @@ ${text}`;
       `Context: ${tip.replace(/\n/g, " \xB7 ")}`
     );
     contextRingEl.hidden = false;
-    if (import_panel_state15.panelState.stickToBottom) {
+    if (import_panel_state17.panelState.stickToBottom) {
       scrollToBottom();
     }
   }
@@ -20015,7 +21141,7 @@ ${text}`;
   __name(buildContextRingTip, "buildContextRingTip");
 
   // media/src/panel/06-jetbrains-polyfills.js
-  var import_panel_state16 = __toESM(require_panel_state());
+  var import_panel_state18 = __toESM(require_panel_state());
   var harborEditPickerOpenedAt = 0;
   function harborHostAvailable() {
     return Boolean(
@@ -20759,7 +21885,7 @@ ${text}`;
         if (!messagesEl || !messagesEl.contains(el)) {
           return false;
         }
-        import_panel_state16.panelState.harborEditSaveAt = Date.now();
+        import_panel_state18.panelState.harborEditSaveAt = Date.now();
         submitEditedUserMessage();
         return true;
       }
@@ -20774,12 +21900,12 @@ ${text}`;
         if (!messagesEl || !messagesEl.contains(el) || !canRegenerate) {
           return false;
         }
-        import_panel_state16.panelState.harborEditSaveAt = Date.now();
+        import_panel_state18.panelState.harborEditSaveAt = Date.now();
         pinChatToBottom();
         setBusy(true, { restartRun: true });
         host.postMessage({
           type: "regenerate",
-          agentMode: import_panel_state16.panelState.agentMode,
+          agentMode: import_panel_state18.panelState.agentMode,
           reasoningEffort: selectedReasoningEffort || void 0
         });
         return true;
@@ -20792,7 +21918,7 @@ ${text}`;
         if (!Number.isInteger(index) || index < 0) {
           return false;
         }
-        import_panel_state16.panelState.harborEditSaveAt = Date.now();
+        import_panel_state18.panelState.harborEditSaveAt = Date.now();
         host.postMessage({ type: "branchFromMessage", messageIndex: index });
         return true;
       }
@@ -20877,8 +22003,8 @@ ${text}`;
   __name(init06JetbrainsPolyfills, "init06JetbrainsPolyfills");
 
   // media/src/panel/05-composer-core.js
-  var import_panel_state17 = __toESM(require_panel_state());
-  var import_markdown_prep14 = __toESM(require_markdown_prep());
+  var import_panel_state19 = __toESM(require_panel_state());
+  var import_markdown_prep16 = __toESM(require_markdown_prep());
   var pendingSelections = [];
   var pendingMentions = [];
   var drainingQueue = false;
@@ -21000,15 +22126,15 @@ ${text}`;
       return;
     }
     for (const item of list) {
-      if (import_panel_state17.panelState.pendingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
+      if (import_panel_state19.panelState.pendingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
         break;
       }
       const id = item.id || `local_${Date.now()}_${cryptoToken(7)}`;
-      if (import_panel_state17.panelState.pendingAttachments.some((a) => a.id === id)) {
+      if (import_panel_state19.panelState.pendingAttachments.some((a) => a.id === id)) {
         continue;
       }
       const kind = attachmentLooksLikeImage(item) ? "image" : item.kind || "file";
-      import_panel_state17.panelState.pendingAttachments.push({
+      import_panel_state19.panelState.pendingAttachments.push({
         id,
         kind,
         name: item.name || "file",
@@ -21026,18 +22152,18 @@ ${text}`;
   }
   __name(mergePendingAttachments, "mergePendingAttachments");
   function removePendingAttachment(id) {
-    import_panel_state17.panelState.pendingAttachments = import_panel_state17.panelState.pendingAttachments.filter((a) => a.id !== id);
+    import_panel_state19.panelState.pendingAttachments = import_panel_state19.panelState.pendingAttachments.filter((a) => a.id !== id);
     renderAttachPreview();
   }
   __name(removePendingAttachment, "removePendingAttachment");
   function clearPendingAttachments() {
-    import_panel_state17.panelState.pendingAttachments = [];
+    import_panel_state19.panelState.pendingAttachments = [];
     renderAttachPreview();
   }
   __name(clearPendingAttachments, "clearPendingAttachments");
   function composerHasContent() {
     return Boolean(
-      String(promptEl.value || "").trim() || import_panel_state17.panelState.pendingAttachments.length || pendingSelections.length || pendingMentions.length
+      String(promptEl.value || "").trim() || import_panel_state19.panelState.pendingAttachments.length || pendingSelections.length || pendingMentions.length
     );
   }
   __name(composerHasContent, "composerHasContent");
@@ -21057,7 +22183,7 @@ ${text}`;
   }
   __name(getQueueForChat, "getQueueForChat");
   function getActiveQueue() {
-    return getQueueForChat(import_panel_state17.panelState.activeChatId);
+    return getQueueForChat(import_panel_state19.panelState.activeChatId);
   }
   __name(getActiveQueue, "getActiveQueue");
   function clearMessageQueue(chatId) {
@@ -21066,7 +22192,7 @@ ${text}`;
       return;
     }
     messageQueues.delete(id);
-    if (id === import_panel_state17.panelState.activeChatId) {
+    if (id === import_panel_state19.panelState.activeChatId) {
       renderMessageQueue();
     }
   }
@@ -21115,6 +22241,18 @@ ${text}`;
         meta.textContent = `\xD7${attCount}`;
         row.appendChild(meta);
       }
+      const sendNowBtn = document.createElement("button");
+      sendNowBtn.type = "button";
+      sendNowBtn.className = "message-queue-send";
+      sendNowBtn.title = t("queueSendNow");
+      sendNowBtn.setAttribute("aria-label", t("queueSendNow"));
+      sendNowBtn.dataset.queueId = item.id;
+      const sendNowIcon = document.createElement("span");
+      sendNowIcon.className = "material-symbols-outlined";
+      sendNowIcon.setAttribute("aria-hidden", "true");
+      sendNowIcon.textContent = "send";
+      sendNowBtn.appendChild(sendNowIcon);
+      row.appendChild(sendNowBtn);
       const removeBtn = document.createElement("button");
       removeBtn.type = "button";
       removeBtn.className = "message-queue-remove";
@@ -21137,12 +22275,37 @@ ${text}`;
     if (next.length === queue.length) {
       return;
     }
-    if (import_panel_state17.panelState.activeChatId) {
-      messageQueues.set(import_panel_state17.panelState.activeChatId, next);
+    if (import_panel_state19.panelState.activeChatId) {
+      messageQueues.set(import_panel_state19.panelState.activeChatId, next);
     }
     renderMessageQueue();
   }
   __name(removeQueuedMessage, "removeQueuedMessage");
+  function sendQueuedMessageNow(queueId) {
+    const queue = getActiveQueue();
+    const index = queue.findIndex((item2) => item2.id === queueId);
+    if (index < 0) {
+      return false;
+    }
+    const [item] = queue.splice(index, 1);
+    if (import_panel_state19.panelState.activeChatId) {
+      messageQueues.set(import_panel_state19.panelState.activeChatId, queue);
+    }
+    renderMessageQueue();
+    if (!item) {
+      return false;
+    }
+    if (import_panel_state19.panelState.busy) {
+      clearStoppedRunArtifacts();
+      sealToolGroups();
+      if (import_panel_state19.panelState.activeChatId) {
+        clearAskQuestionCard(import_panel_state19.panelState.activeChatId);
+      }
+    }
+    dispatchQueuedSend(item);
+    return true;
+  }
+  __name(sendQueuedMessageNow, "sendQueuedMessageNow");
   function restoreQueuedMessage(queueId) {
     const queue = getActiveQueue();
     const index = queue.findIndex((item2) => item2.id === queueId);
@@ -21150,8 +22313,8 @@ ${text}`;
       return;
     }
     const [item] = queue.splice(index, 1);
-    if (import_panel_state17.panelState.activeChatId) {
-      messageQueues.set(import_panel_state17.panelState.activeChatId, queue);
+    if (import_panel_state19.panelState.activeChatId) {
+      messageQueues.set(import_panel_state19.panelState.activeChatId, queue);
     }
     renderMessageQueue();
     promptEl.value = String(item.text || "");
@@ -21178,7 +22341,7 @@ ${text}`;
     reasoningEffort,
     tddMode
   }) {
-    if (!import_panel_state17.panelState.activeChatId) {
+    if (!import_panel_state19.panelState.activeChatId) {
       return false;
     }
     const queue = getActiveQueue();
@@ -21195,7 +22358,7 @@ ${text}`;
       reasoningEffort: reasoningEffort || void 0,
       tddMode: tddMode === true
     });
-    messageQueues.set(import_panel_state17.panelState.activeChatId, queue);
+    messageQueues.set(import_panel_state19.panelState.activeChatId, queue);
     renderMessageQueue();
     return true;
   }
@@ -21206,26 +22369,26 @@ ${text}`;
     if (!text && !attachments.length) {
       return;
     }
-    const modeForSend = normalizeAgentModeUi(item.mode || import_panel_state17.panelState.agentMode);
-    import_panel_state17.panelState.editingUserIndex = null;
-    import_panel_state17.panelState.editingUserText = "";
-    import_panel_state17.panelState.editingModelId = "";
-    import_panel_state17.panelState.editingModeId = "";
-    import_panel_state17.panelState.editingAttachments = [];
-    import_panel_state17.panelState.stickToBottom = true;
-    import_panel_state17.panelState.uiMessagesCache.push({
+    const modeForSend = normalizeAgentModeUi(item.mode || import_panel_state19.panelState.agentMode);
+    import_panel_state19.panelState.editingUserIndex = null;
+    import_panel_state19.panelState.editingUserText = "";
+    import_panel_state19.panelState.editingModelId = "";
+    import_panel_state19.panelState.editingModeId = "";
+    import_panel_state19.panelState.editingAttachments = [];
+    import_panel_state19.panelState.stickToBottom = true;
+    import_panel_state19.panelState.uiMessagesCache.push({
       role: "user",
       text,
       attachments,
       mode: modeForSend
     });
-    appendMessage("user", text, import_panel_state17.panelState.uiMessagesCache.length - 1, -1, attachments);
+    appendMessage("user", text, import_panel_state19.panelState.uiMessagesCache.length - 1, -1, attachments);
     setBusy(true, { restartRun: true });
     cancelQueueDrainFallback();
     const clientSendId = `qs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    import_panel_state17.panelState.pendingQueuedSend = {
+    import_panel_state19.panelState.pendingQueuedSend = {
       id: clientSendId,
-      chatId: String(import_panel_state17.panelState.activeChatId || ""),
+      chatId: String(import_panel_state19.panelState.activeChatId || ""),
       at: Date.now()
     };
     host.postMessage({
@@ -21241,18 +22404,18 @@ ${text}`;
   }
   __name(dispatchQueuedSend, "dispatchQueuedSend");
   function awaitingQueuedSendAck() {
-    if (!import_panel_state17.panelState.pendingQueuedSend) {
+    if (!import_panel_state19.panelState.pendingQueuedSend) {
       return false;
     }
-    if (Date.now() - import_panel_state17.panelState.pendingQueuedSend.at > PENDING_QUEUED_SEND_TTL_MS || import_panel_state17.panelState.pendingQueuedSend.chatId !== String(import_panel_state17.panelState.activeChatId || "")) {
-      import_panel_state17.panelState.pendingQueuedSend = null;
+    if (Date.now() - import_panel_state19.panelState.pendingQueuedSend.at > PENDING_QUEUED_SEND_TTL_MS || import_panel_state19.panelState.pendingQueuedSend.chatId !== String(import_panel_state19.panelState.activeChatId || "")) {
+      import_panel_state19.panelState.pendingQueuedSend = null;
       return false;
     }
     return true;
   }
   __name(awaitingQueuedSendAck, "awaitingQueuedSendAck");
   function tryDrainQueue() {
-    if (import_panel_state17.panelState.busy || drainingQueue || awaitingQueuedSendAck()) {
+    if (import_panel_state19.panelState.busy || drainingQueue || awaitingQueuedSendAck()) {
       return;
     }
     const queue = getActiveQueue();
@@ -21262,8 +22425,8 @@ ${text}`;
     drainingQueue = true;
     try {
       const item = queue.shift();
-      if (import_panel_state17.panelState.activeChatId) {
-        messageQueues.set(import_panel_state17.panelState.activeChatId, queue);
+      if (import_panel_state19.panelState.activeChatId) {
+        messageQueues.set(import_panel_state19.panelState.activeChatId, queue);
       }
       renderMessageQueue();
       if (item) {
@@ -21275,12 +22438,12 @@ ${text}`;
   }
   __name(tryDrainQueue, "tryDrainQueue");
   function activePromptSuggestionText() {
-    return import_panel_state17.panelState.activeChatId && promptSuggestions.get(import_panel_state17.panelState.activeChatId) || "";
+    return import_panel_state19.panelState.activeChatId && promptSuggestions.get(import_panel_state19.panelState.activeChatId) || "";
   }
   __name(activePromptSuggestionText, "activePromptSuggestionText");
   function promptSuggestionVisible() {
     return Boolean(
-      import_panel_state17.panelState.promptSuggestionsEnabled && activePromptSuggestionText() && !import_panel_state17.panelState.busy && promptEl && !String(promptEl.value || "") && !import_panel_state17.panelState.pendingAttachments.length
+      import_panel_state19.panelState.promptSuggestionsEnabled && activePromptSuggestionText() && !import_panel_state19.panelState.busy && promptEl && !String(promptEl.value || "") && !import_panel_state19.panelState.pendingAttachments.length
     );
   }
   __name(promptSuggestionVisible, "promptSuggestionVisible");
@@ -21289,14 +22452,14 @@ ${text}`;
       return;
     }
     const visible = promptSuggestionVisible();
-    const next = visible ? `${activePromptSuggestionText()}   \u21E5 Tab` : import_panel_state17.panelState.promptBasePlaceholder || promptEl.placeholder;
+    const next = visible ? `${activePromptSuggestionText()}   \u21E5 Tab` : import_panel_state19.panelState.promptBasePlaceholder || promptEl.placeholder;
     if (promptEl.placeholder !== next) {
       promptEl.placeholder = next;
     }
   }
   __name(refreshPromptSuggestion, "refreshPromptSuggestion");
   function setPromptBasePlaceholder(text) {
-    import_panel_state17.panelState.promptBasePlaceholder = String(text || "");
+    import_panel_state19.panelState.promptBasePlaceholder = String(text || "");
     refreshPromptSuggestion();
   }
   __name(setPromptBasePlaceholder, "setPromptBasePlaceholder");
@@ -21314,8 +22477,8 @@ ${text}`;
   }
   __name(setPromptSuggestion, "setPromptSuggestion");
   function requestPromptSuggestionIfMissing() {
-    const chatId = import_panel_state17.panelState.activeChatId;
-    if (!chatId || !import_panel_state17.panelState.promptSuggestionsEnabled || import_panel_state17.panelState.busy || promptSuggestions.has(chatId) || promptSuggestionRequested.has(chatId)) {
+    const chatId = import_panel_state19.panelState.activeChatId;
+    if (!chatId || !import_panel_state19.panelState.promptSuggestionsEnabled || import_panel_state19.panelState.busy || promptSuggestions.has(chatId) || promptSuggestionRequested.has(chatId)) {
       return;
     }
     promptSuggestionRequested.add(chatId);
@@ -21326,7 +22489,7 @@ ${text}`;
     if (chatId === null) {
       promptSuggestions.clear();
     } else {
-      promptSuggestions.delete(chatId === void 0 ? import_panel_state17.panelState.activeChatId : chatId);
+      promptSuggestions.delete(chatId === void 0 ? import_panel_state19.panelState.activeChatId : chatId);
     }
     refreshPromptSuggestion();
   }
@@ -21336,7 +22499,7 @@ ${text}`;
       return false;
     }
     const text = activePromptSuggestionText();
-    promptSuggestions.delete(import_panel_state17.panelState.activeChatId);
+    promptSuggestions.delete(import_panel_state19.panelState.activeChatId);
     promptEl.value = text;
     promptEl.setSelectionRange(text.length, text.length);
     promptEl.dispatchEvent(new Event("input", { bubbles: true }));
@@ -21350,7 +22513,7 @@ ${text}`;
     }
     const prevMode = sendBtn.dataset.mode || "";
     sendBtn.classList.remove("is-stop", "is-queue");
-    if (!import_panel_state17.panelState.busy) {
+    if (!import_panel_state19.panelState.busy) {
       sendBtn.dataset.mode = "send";
       sendBtn.title = t("send");
       sendBtn.setAttribute("aria-label", t("send"));
@@ -21503,14 +22666,14 @@ ${body}
     const fileType = selectionFileType({ path });
     const name = pathBasename(path);
     const line = meta.startLine > 0 ? meta.startLine === meta.endLine ? `\xB7 ${meta.startLine}` : `\xB7 ${meta.startLine}\u2013${meta.endLine}` : "";
-    const remove = `<button type="button" class="attach-chip-remove mention-chip-remove" data-id="${(0, import_markdown_prep14.escapeHtml)(
+    const remove = `<button type="button" class="attach-chip-remove mention-chip-remove" data-id="${(0, import_markdown_prep16.escapeHtml)(
       meta.id
     )}" title="${t("remove")}" aria-label="${t("remove")}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>`;
-    return `<div class="msg-file-chip composer-mention-chip" data-id="${(0, import_markdown_prep14.escapeHtml)(
+    return `<div class="msg-file-chip composer-mention-chip" data-id="${(0, import_markdown_prep16.escapeHtml)(
       meta.id
-    )}" data-path="${(0, import_markdown_prep14.escapeHtml)(path)}" title="${(0, import_markdown_prep14.escapeHtml)(path)}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep14.escapeHtml)(
+    )}" data-path="${(0, import_markdown_prep16.escapeHtml)(path)}" title="${(0, import_markdown_prep16.escapeHtml)(path)}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep16.escapeHtml)(
       fileType.label
-    )}</span><span class="msg-file-chip-name">${(0, import_markdown_prep14.escapeHtml)(name)}</span>` + (line ? `<span class="msg-file-chip-line">${(0, import_markdown_prep14.escapeHtml)(line)}</span>` : "") + remove + `</div>`;
+    )}</span><span class="msg-file-chip-name">${(0, import_markdown_prep16.escapeHtml)(name)}</span>` + (line ? `<span class="msg-file-chip-line">${(0, import_markdown_prep16.escapeHtml)(line)}</span>` : "") + remove + `</div>`;
   }
   __name(renderComposerMentionChip, "renderComposerMentionChip");
   function tryCommitComposerMention(textarea) {
@@ -21522,7 +22685,7 @@ ${body}
       return false;
     }
     const parsed = parseMentionTarget(mention.query);
-    if (!(0, import_markdown_prep14.isFilePath)(parsed.path)) {
+    if (!(0, import_markdown_prep16.isFilePath)(parsed.path)) {
       return false;
     }
     if (!addPendingMention(mention.query)) {
@@ -21551,7 +22714,7 @@ ${body}
       if (path.includes("://") || path.includes(":")) {
         continue;
       }
-      if (!(0, import_markdown_prep14.isFilePath)(path) && !path.includes("/")) {
+      if (!(0, import_markdown_prep16.isFilePath)(path) && !path.includes("/")) {
         continue;
       }
       hits.push({
@@ -21631,10 +22794,10 @@ ${body}
     }
     selectionPreviewEl.hidden = false;
     selectionPreviewEl.innerHTML = pendingSelections.map((sel) => {
-      const label = (0, import_markdown_prep14.escapeHtml)(formatSelectionLabel(sel));
+      const label = (0, import_markdown_prep16.escapeHtml)(formatSelectionLabel(sel));
       const fileType = selectionFileType(sel);
       const lines = sel.startLine === sel.endLine ? `line ${sel.startLine}` : `lines ${sel.startLine}\u2013${sel.endLine}`;
-      return `<div class="selection-chip" data-id="${(0, import_markdown_prep14.escapeHtml)(sel.id)}" title="${label}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep14.escapeHtml)(fileType.label)}</span><span class="selection-chip-body"><span class="selection-chip-path">${(0, import_markdown_prep14.escapeHtml)(sel.path || "file")}</span><span class="selection-chip-lines">${(0, import_markdown_prep14.escapeHtml)(lines)}</span></span><button type="button" class="selection-chip-remove" data-id="${(0, import_markdown_prep14.escapeHtml)(
+      return `<div class="selection-chip" data-id="${(0, import_markdown_prep16.escapeHtml)(sel.id)}" title="${label}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep16.escapeHtml)(fileType.label)}</span><span class="selection-chip-body"><span class="selection-chip-path">${(0, import_markdown_prep16.escapeHtml)(sel.path || "file")}</span><span class="selection-chip-lines">${(0, import_markdown_prep16.escapeHtml)(lines)}</span></span><button type="button" class="selection-chip-remove" data-id="${(0, import_markdown_prep16.escapeHtml)(
         sel.id
       )}" title="${t("remove")}" aria-label="${t("remove")}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>`;
     }).join("");
@@ -21660,7 +22823,7 @@ ${text}`;
   __name(buildMessageWithSelections, "buildMessageWithSelections");
 
   // media/src/panel/04-i18n-apply.js
-  var import_panel_state18 = __toESM(require_panel_state());
+  var import_panel_state20 = __toESM(require_panel_state());
   var RESTORE_ICON = '<span class="material-symbols-outlined" aria-hidden="true">unarchive</span>';
   var DELETE_ICON = '<span class="material-symbols-outlined" aria-hidden="true">delete</span>';
   var DELETE_SWEEP_ICON = '<span class="material-symbols-outlined" aria-hidden="true">delete_sweep</span>';
@@ -22145,7 +23308,7 @@ ${text}`;
     if (settingsFigmaPatHelpBtn) {
       settingsFigmaPatHelpBtn.textContent = t("figmaOpenTokenHelp");
     }
-    renderFigmaStatus(import_panel_state18.panelState.figmaStatus);
+    renderFigmaStatus(import_panel_state20.panelState.figmaStatus);
     if (settingsCommitNote) {
       settingsCommitNote.textContent = t("commitMessagesNote");
     }
@@ -22314,35 +23477,35 @@ ${text}`;
   }
   __name(buildSlashInitPrompt, "buildSlashInitPrompt");
   function init04I18nApply() {
-    import_panel_state18.panelState.pendingHighlightIndex = null;
-    import_panel_state18.panelState.pendingOpenSearch = null;
-    import_panel_state18.panelState.stickToBottom = true;
+    import_panel_state20.panelState.pendingHighlightIndex = null;
+    import_panel_state20.panelState.pendingOpenSearch = null;
+    import_panel_state20.panelState.stickToBottom = true;
     localizeStaticUi();
-    import_panel_state18.panelState.busy = false;
-    import_panel_state18.panelState.uiMessagesCache = [];
-    import_panel_state18.panelState.pendingAttachments = [];
-    import_panel_state18.panelState.pendingQueuedSend = null;
-    import_panel_state18.panelState.editingUserIndex = null;
-    import_panel_state18.panelState.editingUserText = "";
-    import_panel_state18.panelState.editingModelId = "";
-    import_panel_state18.panelState.editingModeId = "";
-    import_panel_state18.panelState.editingReasoningEffort = "";
-    import_panel_state18.panelState.editingAttachments = [];
-    import_panel_state18.panelState.pickAttachmentsForEdit = false;
-    import_panel_state18.panelState.harborEditSaveAt = 0;
-    import_panel_state18.panelState.agentMode = "auto";
-    import_panel_state18.panelState.chatModes = [];
-    import_panel_state18.panelState.streamingEl = null;
-    import_panel_state18.panelState.streamingRenderScheduled = false;
-    import_panel_state18.panelState.lastRunDurationMs = 0;
-    import_panel_state18.panelState.lastTtftMs = 0;
-    import_panel_state18.panelState.lastRunOutputTokens = 0;
-    import_panel_state18.panelState.lastRunDurationChatId = "";
+    import_panel_state20.panelState.busy = false;
+    import_panel_state20.panelState.uiMessagesCache = [];
+    import_panel_state20.panelState.pendingAttachments = [];
+    import_panel_state20.panelState.pendingQueuedSend = null;
+    import_panel_state20.panelState.editingUserIndex = null;
+    import_panel_state20.panelState.editingUserText = "";
+    import_panel_state20.panelState.editingModelId = "";
+    import_panel_state20.panelState.editingModeId = "";
+    import_panel_state20.panelState.editingReasoningEffort = "";
+    import_panel_state20.panelState.editingAttachments = [];
+    import_panel_state20.panelState.pickAttachmentsForEdit = false;
+    import_panel_state20.panelState.harborEditSaveAt = 0;
+    import_panel_state20.panelState.agentMode = "auto";
+    import_panel_state20.panelState.chatModes = [];
+    import_panel_state20.panelState.streamingEl = null;
+    import_panel_state20.panelState.streamingRenderScheduled = false;
+    import_panel_state20.panelState.lastRunDurationMs = 0;
+    import_panel_state20.panelState.lastTtftMs = 0;
+    import_panel_state20.panelState.lastRunOutputTokens = 0;
+    import_panel_state20.panelState.lastRunDurationChatId = "";
   }
   __name(init04I18nApply, "init04I18nApply");
 
   // media/src/panel/01-bootstrap-i18n.js
-  var import_panel_state19 = __toESM(require_panel_state());
+  var import_panel_state21 = __toESM(require_panel_state());
   var import_i18n_plural = __toESM(require_i18n_plural());
   var host = typeof globalThis !== "undefined" && globalThis.__harborHost || acquireVsCodeApi();
   function cryptoToken(len) {
@@ -22376,6 +23539,8 @@ ${text}`;
       backToAgents: "Back to agents",
       showAgentsList: "Show agents",
       hideAgentsList: "Hide agents",
+      showLeftPanel: "Show left panel",
+      hideLeftPanel: "Hide left panel",
       closeSettings: "Close settings",
       toggleFullscreen: "Full window",
       exitFullscreen: "Exit full window",
@@ -22539,10 +23704,6 @@ ${text}`;
       figmaStatusConnecting: "Status: Connecting\u2026",
       figmaStatusConnected: /* @__PURE__ */ __name((mode, n) => `Status: Connected (${mode || "MCP"}${typeof n === "number" ? `, ${n} tools` : ""})`, "figmaStatusConnected"),
       figmaStatusError: /* @__PURE__ */ __name((msg) => msg ? `Status: Error \u2014 ${msg}` : "Status: Error", "figmaStatusError"),
-      providerConnUnknown: "Status: Unknown",
-      providerConnConnecting: "Status: Connecting\u2026",
-      providerConnConnected: /* @__PURE__ */ __name((name) => name ? `Status: Connected \xB7 ${name}` : "Status: Connected", "providerConnConnected"),
-      providerConnError: /* @__PURE__ */ __name((msg) => msg ? `Status: Offline (${msg})` : "Status: Offline", "providerConnError"),
       providerConnShortUnknown: "Unknown",
       providerConnShortConnecting: "Connecting\u2026",
       providerConnShortConnected: "Connected",
@@ -22631,6 +23792,7 @@ ${text}`;
       send: "Send",
       stop: "Stop",
       queue: "Queue",
+      queueSendNow: "Send now",
       queueRemove: "Remove from queue",
       queueFull: "Message queue is full (10).",
       queuePending: "Queued messages",
@@ -22827,7 +23989,6 @@ ${text}`;
       feedShowPlan: /* @__PURE__ */ __name((n) => n > 0 ? `Show plan \xB7 ${n} lines` : "Show plan", "feedShowPlan"),
       feedJumpNew: "New",
       feedJumpLatest: "Jump to latest",
-      feedStickyTitle: "Back to the start of this turn",
       feedTurnMap: "Chat turns",
       agentsGroupPinned: "Pinned",
       agentsGroupToday: "Today",
@@ -22892,6 +24053,10 @@ ${text}`;
       toolHumanTool: /* @__PURE__ */ __name((name) => name || "Tool", "toolHumanTool"),
       toolHumanCreate: /* @__PURE__ */ __name((path) => path ? `Create ${path}` : "Create file", "toolHumanCreate"),
       toolHumanAskQuestion: /* @__PURE__ */ __name((q) => q ? `Ask: ${q}` : "Ask question", "toolHumanAskQuestion"),
+      questionCardPlaceholder: "Type your answer\u2026",
+      questionCardSend: "Send",
+      questionCardDismiss: "Dismiss question",
+      questionCardAnswered: /* @__PURE__ */ __name((a) => `Your answer: ${a}`, "questionCardAnswered"),
       toolHumanSubmitExit: "Submit final answer",
       toolHumanSkill: /* @__PURE__ */ __name((name) => name ? `Skill \xB7 ${name}` : "Skill", "toolHumanSkill"),
       toolHumanActivate: /* @__PURE__ */ __name((names) => names ? `Activate \xB7 ${names}` : "Activate tools", "toolHumanActivate"),
@@ -22992,7 +24157,52 @@ ${text}`;
       proposedPlanImplementPrefix: "Implement the following plan exactly (components, paths, and steps as written \u2014 do not substitute your own):",
       suggestStepsTitle: "Next steps",
       openGeneratedFile: "Open file",
-      pluginsSettingFilePath: "path to a file"
+      pluginsSettingFilePath: "path to a file",
+      git: "Git",
+      backToChat: "Back to chat",
+      gitRefresh: "Refresh",
+      gitTabGraph: "Graph",
+      gitTabFiles: "Files",
+      gitTabBranches: "Branches",
+      gitNoCommits: "No commits yet.",
+      gitNoChanges: "No changes.",
+      gitNoBranches: "No branches.",
+      gitStage: "Stage",
+      gitUnstage: "Unstage",
+      gitDiscard: "Discard changes",
+      gitStageAll: "Stage all",
+      gitUnstageAll: "Unstage all",
+      gitCommit: "Commit",
+      gitCommitPlaceholder: "Commit message",
+      gitCommitMessageRequired: "Enter a commit message",
+      gitCreateBranch: "Create",
+      gitNewBranchPlaceholder: "New branch name",
+      gitBranchNameRequired: "Enter a branch name",
+      gitCheckout: "Checkout",
+      gitMerge: "Merge",
+      gitRebase: "Rebase",
+      gitDelete: "Delete",
+      gitCherryPick: "Cherry-pick",
+      gitCherryPickPlaceholder: "Commit hash",
+      gitMergePlaceholder: "Branch to merge",
+      gitRebasePlaceholder: "Rebase onto",
+      gitHashRequired: "Enter a commit hash",
+      gitPush: "Push",
+      gitPull: "Pull",
+      gitFetch: "Fetch",
+      gitReset: "Reset",
+      gitRemote: "remote",
+      gitDetachedHead: "detached HEAD",
+      gitBranchLabel: "Git branch",
+      gitDiffError: "Failed to load diff",
+      gitActionFailed: "Git error",
+      gitDone: "Done",
+      gitConfirmTitle: "Confirm",
+      gitConfirmOk: "OK",
+      gitCancel: "Cancel",
+      gitConfirmDiscard: /* @__PURE__ */ __name((n) => n === 1 ? "Discard changes in 1 file?" : `Discard changes in ${n} files?`, "gitConfirmDiscard"),
+      gitConfirmDeleteBranch: /* @__PURE__ */ __name((branch) => `Delete branch "${branch}"?`, "gitConfirmDeleteBranch"),
+      gitConfirmReset: /* @__PURE__ */ __name((mode, hash) => `Reset (${mode}) to ${hash}? Uncommitted work may be lost.`, "gitConfirmReset")
     },
     ru: {
       agents: "\u0410\u0433\u0435\u043D\u0442\u044B",
@@ -23002,6 +24212,8 @@ ${text}`;
       backToAgents: "\u041A \u0441\u043F\u0438\u0441\u043A\u0443 \u0430\u0433\u0435\u043D\u0442\u043E\u0432",
       showAgentsList: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0430\u0433\u0435\u043D\u0442\u043E\u0432",
       hideAgentsList: "\u0421\u043A\u0440\u044B\u0442\u044C \u0430\u0433\u0435\u043D\u0442\u043E\u0432",
+      showLeftPanel: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u043B\u0435\u0432\u0443\u044E \u043F\u0430\u043D\u0435\u043B\u044C",
+      hideLeftPanel: "\u0421\u043A\u0440\u044B\u0442\u044C \u043B\u0435\u0432\u0443\u044E \u043F\u0430\u043D\u0435\u043B\u044C",
       closeSettings: "\u0417\u0430\u043A\u0440\u044B\u0442\u044C \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438",
       toggleFullscreen: "\u041F\u043E\u043B\u043D\u044B\u0439 \u044D\u043A\u0440\u0430\u043D",
       exitFullscreen: "\u0412\u044B\u0439\u0442\u0438 \u0438\u0437 \u043F\u043E\u043B\u043D\u043E\u0433\u043E \u044D\u043A\u0440\u0430\u043D\u0430",
@@ -23165,10 +24377,6 @@ ${text}`;
       figmaStatusConnecting: "\u0421\u0442\u0430\u0442\u0443\u0441: \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u2026",
       figmaStatusConnected: /* @__PURE__ */ __name((mode, n) => `\u0421\u0442\u0430\u0442\u0443\u0441: \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E (${mode || "MCP"}${typeof n === "number" ? `, ${n} tools` : ""})`, "figmaStatusConnected"),
       figmaStatusError: /* @__PURE__ */ __name((msg) => msg ? `\u0421\u0442\u0430\u0442\u0443\u0441: \u043E\u0448\u0438\u0431\u043A\u0430 \u2014 ${msg}` : "\u0421\u0442\u0430\u0442\u0443\u0441: \u043E\u0448\u0438\u0431\u043A\u0430", "figmaStatusError"),
-      providerConnUnknown: "\u0421\u0442\u0430\u0442\u0443\u0441: \u043D\u0435 \u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u043E",
-      providerConnConnecting: "\u0421\u0442\u0430\u0442\u0443\u0441: \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u2026",
-      providerConnConnected: /* @__PURE__ */ __name((name) => name ? `\u0421\u0442\u0430\u0442\u0443\u0441: \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E \xB7 ${name}` : "\u0421\u0442\u0430\u0442\u0443\u0441: \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E", "providerConnConnected"),
-      providerConnError: /* @__PURE__ */ __name((msg) => msg ? `\u0421\u0442\u0430\u0442\u0443\u0441: \u043D\u0435 \u0432 \u0441\u0435\u0442\u0438 (${msg})` : "\u0421\u0442\u0430\u0442\u0443\u0441: \u043D\u0435 \u0432 \u0441\u0435\u0442\u0438", "providerConnError"),
       providerConnShortUnknown: "\u041D\u0435 \u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u043E",
       providerConnShortConnecting: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435\u2026",
       providerConnShortConnected: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E",
@@ -23258,6 +24466,7 @@ ${text}`;
       send: "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C",
       stop: "\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C",
       queue: "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u044C",
+      queueSendNow: "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C \u0441\u0435\u0439\u0447\u0430\u0441",
       queueRemove: "\u0423\u0431\u0440\u0430\u0442\u044C \u0438\u0437 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
       queueFull: "\u041E\u0447\u0435\u0440\u0435\u0434\u044C \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0439 \u0437\u0430\u043F\u043E\u043B\u043D\u0435\u043D\u0430 (10).",
       queuePending: "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
@@ -23480,7 +24689,6 @@ ${text}`;
       feedShowPlan: /* @__PURE__ */ __name((n) => n > 0 ? `\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u043F\u043B\u0430\u043D \xB7 ${n} ${(0, import_i18n_plural.ruPlural)(n, "\u0441\u0442\u0440\u043E\u043A\u0430", "\u0441\u0442\u0440\u043E\u043A\u0438", "\u0441\u0442\u0440\u043E\u043A")}` : "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u043F\u043B\u0430\u043D", "feedShowPlan"),
       feedJumpNew: "\u041D\u043E\u0432\u043E\u0435",
       feedJumpLatest: "\u041A \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0435\u043C\u0443 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044E",
-      feedStickyTitle: "\u041A \u043D\u0430\u0447\u0430\u043B\u0443 \u044D\u0442\u043E\u0433\u043E \u0445\u043E\u0434\u0430",
       feedTurnMap: "\u0425\u043E\u0434\u044B \u0447\u0430\u0442\u0430",
       agentsGroupPinned: "\u0417\u0430\u043A\u0440\u0435\u043F\u043B\u0435\u043D\u043E",
       agentsGroupToday: "\u0421\u0435\u0433\u043E\u0434\u043D\u044F",
@@ -23555,6 +24763,10 @@ ${text}`;
       toolHumanTool: /* @__PURE__ */ __name((name) => name || "Tool", "toolHumanTool"),
       toolHumanCreate: /* @__PURE__ */ __name((path) => path ? `\u0421\u043E\u0437\u0434\u0430\u0442\u044C ${path}` : "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0444\u0430\u0439\u043B", "toolHumanCreate"),
       toolHumanAskQuestion: /* @__PURE__ */ __name((q) => q ? `\u0421\u043F\u0440\u043E\u0441\u0438\u0442\u044C: ${q}` : "\u0417\u0430\u0434\u0430\u0442\u044C \u0432\u043E\u043F\u0440\u043E\u0441", "toolHumanAskQuestion"),
+      questionCardPlaceholder: "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0441\u0432\u043E\u0439 \u043E\u0442\u0432\u0435\u0442...",
+      questionCardSend: "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C",
+      questionCardDismiss: "\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u0432\u043E\u043F\u0440\u043E\u0441",
+      questionCardAnswered: /* @__PURE__ */ __name((a) => `\u0412\u0430\u0448 \u043E\u0442\u0432\u0435\u0442: ${a}`, "questionCardAnswered"),
       toolHumanSubmitExit: "\u0424\u0438\u043D\u0430\u043B\u044C\u043D\u044B\u0439 \u043E\u0442\u0432\u0435\u0442",
       toolHumanSkill: /* @__PURE__ */ __name((name) => name ? `\u0421\u043A\u0438\u043B\u043B \xB7 ${name}` : "\u0421\u043A\u0438\u043B\u043B", "toolHumanSkill"),
       toolHumanActivate: /* @__PURE__ */ __name((names) => names ? `\u0410\u043A\u0442\u0438\u0432\u0430\u0446\u0438\u044F \xB7 ${names}` : "\u0410\u043A\u0442\u0438\u0432\u0430\u0446\u0438\u044F \u0438\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u043E\u0432", "toolHumanActivate"),
@@ -23668,7 +24880,52 @@ ${text}`;
       proposedPlanImplementPrefix: "\u0420\u0435\u0430\u043B\u0438\u0437\u0443\u0439 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u043F\u043B\u0430\u043D \u0442\u043E\u0447\u043D\u043E (\u043A\u043E\u043C\u043F\u043E\u043D\u0435\u043D\u0442\u044B, \u043F\u0443\u0442\u0438 \u0438 \u0448\u0430\u0433\u0438 \u2014 \u043A\u0430\u043A \u043D\u0430\u043F\u0438\u0441\u0430\u043D\u043E, \u0431\u0435\u0437 \u043F\u043E\u0434\u043C\u0435\u043D\u044B \u0441\u0432\u043E\u0438\u043C\u0438):",
       pluginsSettingFilePath: "\u043F\u0443\u0442\u044C \u043A \u0444\u0430\u0439\u043B\u0443",
       openGeneratedFile: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0444\u0430\u0439\u043B",
-      suggestStepsTitle: "\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0435 \u0448\u0430\u0433\u0438"
+      suggestStepsTitle: "\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0435 \u0448\u0430\u0433\u0438",
+      git: "Git",
+      backToChat: "\u041A \u0447\u0430\u0442\u0443",
+      gitRefresh: "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C",
+      gitTabGraph: "\u0413\u0440\u0430\u0444",
+      gitTabFiles: "\u0424\u0430\u0439\u043B\u044B",
+      gitTabBranches: "\u0412\u0435\u0442\u043A\u0438",
+      gitNoCommits: "\u041A\u043E\u043C\u043C\u0438\u0442\u043E\u0432 \u0435\u0449\u0451 \u043D\u0435\u0442.",
+      gitNoChanges: "\u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u0439 \u043D\u0435\u0442.",
+      gitNoBranches: "\u0412\u0435\u0442\u043E\u043A \u043D\u0435\u0442.",
+      gitStage: "\u0412 \u0438\u043D\u0434\u0435\u043A\u0441",
+      gitUnstage: "\u0418\u0437 \u0438\u043D\u0434\u0435\u043A\u0441\u0430",
+      gitDiscard: "\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F",
+      gitStageAll: "\u0412\u0441\u0451 \u0432 \u0438\u043D\u0434\u0435\u043A\u0441",
+      gitUnstageAll: "\u0412\u0441\u0451 \u0438\u0437 \u0438\u043D\u0434\u0435\u043A\u0441\u0430",
+      gitCommit: "\u0417\u0430\u043A\u043E\u043C\u043C\u0438\u0442\u0438\u0442\u044C",
+      gitCommitPlaceholder: "\u0421\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 \u043A\u043E\u043C\u043C\u0438\u0442\u0430",
+      gitCommitMessageRequired: "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u0435 \u043A\u043E\u043C\u043C\u0438\u0442\u0430",
+      gitCreateBranch: "\u0421\u043E\u0437\u0434\u0430\u0442\u044C",
+      gitNewBranchPlaceholder: "\u0418\u043C\u044F \u043D\u043E\u0432\u043E\u0439 \u0432\u0435\u0442\u043A\u0438",
+      gitBranchNameRequired: "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0438\u043C\u044F \u0432\u0435\u0442\u043A\u0438",
+      gitCheckout: "\u041F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0438\u0442\u044C\u0441\u044F",
+      gitMerge: "\u0421\u043B\u0438\u0442\u044C",
+      gitRebase: "Rebase",
+      gitDelete: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C",
+      gitCherryPick: "Cherry-pick",
+      gitCherryPickPlaceholder: "\u0425\u0435\u0448 \u043A\u043E\u043C\u043C\u0438\u0442\u0430",
+      gitMergePlaceholder: "\u0412\u0435\u0442\u043A\u0430 \u0434\u043B\u044F \u0441\u043B\u0438\u044F\u043D\u0438\u044F",
+      gitRebasePlaceholder: "Rebase \u043D\u0430 \u0432\u0435\u0442\u043A\u0443",
+      gitHashRequired: "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0445\u0435\u0448 \u043A\u043E\u043C\u043C\u0438\u0442\u0430",
+      gitPush: "Push",
+      gitPull: "Pull",
+      gitFetch: "Fetch",
+      gitReset: "Reset",
+      gitRemote: "remote",
+      gitDetachedHead: "detached HEAD",
+      gitBranchLabel: "\u0412\u0435\u0442\u043A\u0430 git",
+      gitDiffError: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044C diff",
+      gitActionFailed: "\u041E\u0448\u0438\u0431\u043A\u0430 git",
+      gitDone: "\u0413\u043E\u0442\u043E\u0432\u043E",
+      gitConfirmTitle: "\u041F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u0435",
+      gitConfirmOk: "OK",
+      gitCancel: "\u041E\u0442\u043C\u0435\u043D\u0430",
+      gitConfirmDiscard: /* @__PURE__ */ __name((n) => n === 1 ? "\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u0432 1 \u0444\u0430\u0439\u043B\u0435?" : `\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u0432 ${n} \u0444\u0430\u0439\u043B\u0430\u0445?`, "gitConfirmDiscard"),
+      gitConfirmDeleteBranch: /* @__PURE__ */ __name((branch) => `\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0432\u0435\u0442\u043A\u0443 \xAB${branch}\xBB?`, "gitConfirmDeleteBranch"),
+      gitConfirmReset: /* @__PURE__ */ __name((mode, hash) => `\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C (${mode}) \u043D\u0430 ${hash}? \u041D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u043C\u043E\u0433\u0443\u0442 \u0431\u044B\u0442\u044C \u043F\u043E\u0442\u0435\u0440\u044F\u043D\u044B.`, "gitConfirmReset")
     }
   };
   var STR = UI_STRINGS[UI_LANG];
@@ -23696,7 +24953,7 @@ ${text}`;
     try {
       if (typeof applySelectedMode === "function") {
         applySelectedMode(
-          typeof import_panel_state19.panelState.agentMode === "string" && import_panel_state19.panelState.agentMode ? import_panel_state19.panelState.agentMode : "agent",
+          typeof import_panel_state21.panelState.agentMode === "string" && import_panel_state21.panelState.agentMode ? import_panel_state21.panelState.agentMode : "agent",
           { notify: false }
         );
       }
@@ -23760,6 +25017,7 @@ ${text}`;
   init12bSettingsPlugins();
   init13SettingsPersistModes();
   init14AgentsArchive();
+  initGitPanel();
   init18PickersAndSend();
   init19ClipboardBindings();
   init20MessageRouter();
@@ -23767,9 +25025,9 @@ ${text}`;
   init22ContextPopover();
 
   // <stdin>
-  var import_panel_state20 = __toESM(require_panel_state());
+  var import_panel_state22 = __toESM(require_panel_state());
   var import_feed_time2 = __toESM(require_feed_time());
-  var import_markdown_prep15 = __toESM(require_markdown_prep());
+  var import_markdown_prep17 = __toESM(require_markdown_prep());
   var import_narration_steps2 = __toESM(require_narration_steps());
   var import_plan_summary4 = __toESM(require_plan_summary());
   var import_i18n_plural2 = __toESM(require_i18n_plural());

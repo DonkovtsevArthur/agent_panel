@@ -1,21 +1,40 @@
 mod projects;
 
+use portable_pty::{native_pty_system, Child as PtyChild, CommandBuilder, MasterPty, PtySize};
 use projects::{project_key, session_path, Projects, SavedChat};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     env, fs,
-    io::{BufRead, BufReader, Write},
-    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
     thread,
+    time::Duration,
 };
-use tauri::{Emitter, Manager, State, Url, WebviewWindow};
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, State, Url, WebviewWindow, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 const SIDECAR_EVENT: &str = "harbor-sidecar";
+const TERMINAL_OUTPUT_EVENT: &str = "desktop-terminal-output";
+const TERMINAL_EXIT_EVENT: &str = "desktop-terminal-exit";
+
+/// Имя бинарника Node.js в runtime-каталоге приложения.
+const NODE_BINARY: &str = if cfg!(windows) { "node.exe" } else { "node" };
+
+const WINDOW_STATE_FILE: &str = "window-state.json";
+const WINDOW_MIN_LOGICAL_WIDTH: f64 = 480.0;
+const WINDOW_MIN_LOGICAL_HEIGHT: f64 = 420.0;
+const WINDOW_STATE_SAVE_DELAY: Duration = Duration::from_millis(350);
+
+static WINDOW_STATE_GENERATION: AtomicU64 = AtomicU64::new(0);
+static PENDING_WINDOW_STATE: Mutex<Option<(PathBuf, SavedWindowState)>> = Mutex::new(None);
 
 struct Sidecar {
     child: Child,
@@ -38,6 +57,24 @@ struct Workspace {
 }
 
 type WorkspaceState = Mutex<Workspace>;
+
+/// Один встроенный терминал (вкладка панели справа) на окно приложения.
+struct TerminalSession {
+    writer: Box<dyn Write + Send>,
+    master: Box<dyn MasterPty + Send>,
+    child: Box<dyn PtyChild + Send + Sync>,
+}
+
+impl Drop for TerminalSession {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Открытые терминалы: у каждой вкладки своя сессия со своим id.
+#[derive(Default)]
+struct TerminalState(Mutex<HashMap<u64, TerminalSession>>);
 
 fn runtime_directory(window: &WebviewWindow) -> Result<PathBuf, String> {
     let packaged = window
@@ -63,14 +100,174 @@ fn data_directory(window: &WebviewWindow) -> Result<PathBuf, String> {
         .path()
         .app_data_dir()
         .map_err(|error| error.to_string())?;
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&data)
-        .map_err(|error| error.to_string())?;
-    fs::set_permissions(&data, fs::Permissions::from_mode(0o700))
-        .map_err(|error| error.to_string())?;
+    #[cfg(unix)]
+    {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&data)
+            .map_err(|error| error.to_string())?;
+        fs::set_permissions(&data, fs::Permissions::from_mode(0o700))
+            .map_err(|error| error.to_string())?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir_all(&data).map_err(|error| error.to_string())?;
+    }
     Ok(data)
+}
+
+/// Логические размер и положение окна, запоминаемые между запусками.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+struct SavedWindowState {
+    width: f64,
+    height: f64,
+    x: f64,
+    y: f64,
+    maximized: bool,
+}
+
+impl SavedWindowState {
+    fn is_valid(&self) -> bool {
+        self.width.is_finite()
+            && self.height.is_finite()
+            && self.x.is_finite()
+            && self.y.is_finite()
+            && self.width >= WINDOW_MIN_LOGICAL_WIDTH
+            && self.height >= WINDOW_MIN_LOGICAL_HEIGHT
+    }
+}
+
+fn window_state_path(window: &WebviewWindow) -> Option<PathBuf> {
+    data_directory(window)
+        .ok()
+        .map(|data| data.join(WINDOW_STATE_FILE))
+}
+
+fn read_window_state(path: &Path) -> Option<SavedWindowState> {
+    let text = fs::read_to_string(path).ok()?;
+    let state: SavedWindowState = serde_json::from_str(&text).ok()?;
+    state.is_valid().then_some(state)
+}
+
+fn write_window_state(path: &Path, state: &SavedWindowState) {
+    if let Ok(text) = serde_json::to_string(state) {
+        let _ = fs::write(path, text);
+    }
+}
+
+fn capture_window_state(window: &WebviewWindow) -> Option<SavedWindowState> {
+    let scale = window.scale_factor().ok()?.max(0.1);
+    if window.is_maximized().unwrap_or(false) {
+        // В развёрнутом окне размеры принадлежат экрану — сохраняем только флаг.
+        let mut state = window_state_path(window)
+            .and_then(|path| read_window_state(&path))
+            .or_else(|| {
+                let size = window.inner_size().ok()?;
+                let position = window.outer_position().ok()?;
+                Some(SavedWindowState {
+                    width: size.width as f64 / scale,
+                    height: size.height as f64 / scale,
+                    x: position.x as f64 / scale,
+                    y: position.y as f64 / scale,
+                    maximized: false,
+                })
+            })?;
+        state.maximized = true;
+        return Some(state);
+    }
+    let size = window.inner_size().ok()?;
+    let position = window.outer_position().ok()?;
+    Some(SavedWindowState {
+        width: size.width as f64 / scale,
+        height: size.height as f64 / scale,
+        x: position.x as f64 / scale,
+        y: position.y as f64 / scale,
+        maximized: false,
+    })
+}
+
+/// Сохраняет размер и положение окна после того, как пользователь перестал его тянуть.
+fn schedule_window_state_save(window: &WebviewWindow) {
+    let Some(path) = window_state_path(window) else {
+        return;
+    };
+    let Some(state) = capture_window_state(window) else {
+        return;
+    };
+    if let Ok(mut pending) = PENDING_WINDOW_STATE.lock() {
+        *pending = Some((path, state));
+    }
+    let generation = WINDOW_STATE_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    thread::spawn(move || {
+        thread::sleep(WINDOW_STATE_SAVE_DELAY);
+        if WINDOW_STATE_GENERATION.load(Ordering::SeqCst) == generation {
+            flush_window_state();
+        }
+    });
+}
+
+fn save_window_state_now(window: &WebviewWindow) {
+    WINDOW_STATE_GENERATION.fetch_add(1, Ordering::SeqCst);
+    let Some(path) = window_state_path(window) else {
+        return;
+    };
+    if let Some(state) = capture_window_state(window) {
+        write_window_state(&path, &state);
+    }
+}
+
+fn flush_window_state() {
+    let pending = PENDING_WINDOW_STATE
+        .lock()
+        .ok()
+        .and_then(|mut pending| pending.take());
+    if let Some((path, state)) = pending {
+        write_window_state(&path, &state);
+    }
+}
+
+/// Проверяет, что сохранённая позиция окна всё ещё попадает на подключённый экран.
+/// Экраны заданы в логических координатах: (x, y, ширина, высота).
+fn window_position_on_screen(x: f64, y: f64, screens: &[(f64, f64, f64, f64)]) -> bool {
+    screens.iter().any(|&(sx, sy, sw, sh)| {
+        x >= sx - 40.0
+            && x <= sx + sw - 120.0
+            && y >= sy
+            && y <= sy + sh - 80.0
+    })
+}
+
+fn restore_window_state(window: &WebviewWindow) {
+    let saved = window_state_path(window).and_then(|path| read_window_state(&path));
+    let Some(saved) = saved else {
+        let _ = window.center();
+        return;
+    };
+    let _ = window.set_size(LogicalSize::new(saved.width, saved.height));
+    let screens: Vec<(f64, f64, f64, f64)> = window
+        .available_monitors()
+        .map(|monitors| {
+            monitors
+                .iter()
+                .map(|monitor| {
+                    let scale = monitor.scale_factor().max(0.1);
+                    (
+                        monitor.position().x as f64 / scale,
+                        monitor.position().y as f64 / scale,
+                        monitor.size().width as f64 / scale,
+                        monitor.size().height as f64 / scale,
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if screens.is_empty() || window_position_on_screen(saved.x, saved.y, &screens) {
+        let _ = window.set_position(LogicalPosition::new(saved.x, saved.y));
+    }
+    if saved.maximized {
+        let _ = window.maximize();
+    }
 }
 
 fn canonical_project_folder(folder: PathBuf) -> Result<PathBuf, String> {
@@ -108,7 +305,7 @@ fn start_workspace(
     }
     let runtime = runtime_directory(&window)?;
     let generation = state.next_generation + 1;
-    let mut child = Command::new(runtime.join("node"))
+    let mut child = Command::new(runtime.join(NODE_BINARY))
         .arg(runtime.join("harborSidecar.js"))
         .current_dir(&runtime)
         .env("HARBOR_WORKSPACE", &folder)
@@ -248,6 +445,20 @@ fn set_project_expanded(
 }
 
 #[tauri::command]
+fn set_project_color(
+    window: WebviewWindow,
+    state: State<'_, WorkspaceState>,
+    path: String,
+    color: String,
+) -> Result<(), String> {
+    let data = data_directory(&window)?;
+    let _workspace = state.lock().map_err(|error| error.to_string())?;
+    let mut projects = Projects::load(&data)?;
+    projects.set_color(&path, &color)?;
+    projects.save(&data)
+}
+
+#[tauri::command]
 async fn project_chats(window: WebviewWindow, path: String) -> Result<Vec<SavedChat>, String> {
     let data = data_directory(&window)?;
     if !Projects::load(&data)?.contains(&path) {
@@ -289,15 +500,206 @@ fn open_external(url: String) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err("Поддерживаются ссылки HTTP и HTTPS.".into());
     }
-    let status = Command::new("/usr/bin/open")
-        .arg(url.as_str())
-        .status()
-        .map_err(|error| error.to_string())?;
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("/usr/bin/open");
+        command.arg(url.as_str());
+        command
+    };
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        // Пустой заголовок обязателен: иначе `start` примет URL за имя окна.
+        let mut command = Command::new("cmd");
+        command.args(["/C", "start", "", url.as_str()]);
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut command = Command::new("xdg-open");
+        command.arg(url.as_str());
+        command
+    };
+    let status = command.status().map_err(|error| error.to_string())?;
     if status.success() {
         Ok(())
     } else {
         Err("Не удалось открыть ссылку.".into())
     }
+}
+
+/// Забирает из буфера корректный UTF-8-префикс, оставляя недописанный символ.
+fn take_utf8(pending: &mut Vec<u8>) -> String {
+    if pending.is_empty() {
+        return String::new();
+    }
+    match std::str::from_utf8(pending) {
+        Ok(text) => {
+            let out = text.to_string();
+            pending.clear();
+            out
+        }
+        Err(error) => {
+            let valid = error.valid_up_to();
+            let out = String::from_utf8_lossy(&pending[..valid]).to_string();
+            match error.error_len() {
+                Some(len) => pending.drain(..valid + len),
+                None => pending.drain(..valid),
+            };
+            out
+        }
+    }
+}
+
+fn pty_size(cols: u16, rows: u16) -> PtySize {
+    PtySize {
+        rows: rows.max(1),
+        cols: cols.max(1),
+        pixel_width: 0,
+        pixel_height: 0,
+    }
+}
+
+/// Оболочка вкладки «Терминал»: macOS — `$SHELL -l`, Windows — PowerShell
+/// (есть в любой Windows 10/11) или COMSPEC, если PowerShell не найден.
+#[cfg(unix)]
+fn terminal_shell_command(folder: &Path) -> CommandBuilder {
+    let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+    let mut command = CommandBuilder::new(shell);
+    command.arg("-l");
+    command.cwd(folder);
+    command.env("TERM", "xterm-256color");
+    command
+}
+
+#[cfg(windows)]
+fn terminal_shell_command(folder: &Path) -> CommandBuilder {
+    let powershell = env::var("SystemRoot")
+        .ok()
+        .map(|root| {
+            PathBuf::from(root)
+                .join("System32")
+                .join("WindowsPowerShell")
+                .join("v1.0")
+                .join("powershell.exe")
+        })
+        .filter(|path| path.is_file());
+    let mut command = match powershell {
+        Some(path) => {
+            let mut command = CommandBuilder::new(path.to_string_lossy().into_owned());
+            command.arg("-NoLogo");
+            command
+        }
+        None => CommandBuilder::new(env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into())),
+    };
+    command.cwd(folder);
+    command.env("TERM", "xterm-256color");
+    command
+}
+
+#[tauri::command]
+fn terminal_open(
+    window: WebviewWindow,
+    state: State<'_, TerminalState>,
+    path: String,
+    cols: u16,
+    rows: u16,
+    id: u64,
+) -> Result<(), String> {
+    let folder = canonical_project_folder(require_project(&window, &path)?)?;
+    let mut guard = state.0.lock().map_err(|error| error.to_string())?;
+    guard.remove(&id);
+    let pair = native_pty_system()
+        .openpty(pty_size(cols, rows))
+        .map_err(|error| format!("Не удалось открыть терминал: {error}"))?;
+    let command = terminal_shell_command(&folder);
+    let child = pair
+        .slave
+        .spawn_command(command)
+        .map_err(|error| format!("Не удалось запустить оболочку: {error}"))?;
+    drop(pair.slave);
+    let writer = pair
+        .master
+        .take_writer()
+        .map_err(|error| format!("Не удалось подключиться к терминалу: {error}"))?;
+    let mut reader = pair
+        .master
+        .try_clone_reader()
+        .map_err(|error| format!("Не удалось читать вывод терминала: {error}"))?;
+    guard.insert(
+        id,
+        TerminalSession {
+            writer,
+            master: pair.master,
+            child,
+        },
+    );
+    drop(guard);
+
+    let app = window.app_handle().clone();
+    thread::spawn(move || {
+        let mut buffer = [0u8; 8192];
+        let mut pending: Vec<u8> = Vec::new();
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(count) => {
+                    pending.extend_from_slice(&buffer[..count]);
+                    let text = take_utf8(&mut pending);
+                    if !text.is_empty() {
+                        let _ = window.emit(
+                            TERMINAL_OUTPUT_EVENT,
+                            json!({ "id": id, "data": text }),
+                        );
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        if let Ok(mut guard) = app.state::<TerminalState>().0.lock() {
+            guard.remove(&id);
+        }
+        let _ = window.emit(TERMINAL_EXIT_EVENT, json!({ "id": id }));
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn terminal_write(
+    state: State<'_, TerminalState>,
+    id: u64,
+    data: String,
+) -> Result<(), String> {
+    let mut guard = state.0.lock().map_err(|error| error.to_string())?;
+    let session = guard.get_mut(&id).ok_or("Терминал не открыт.")?;
+    session
+        .writer
+        .write_all(data.as_bytes())
+        .and_then(|_| session.writer.flush())
+        .map_err(|error| format!("Не удалось записать в терминал: {error}"))
+}
+
+#[tauri::command]
+fn terminal_resize(
+    state: State<'_, TerminalState>,
+    id: u64,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    let guard = state.0.lock().map_err(|error| error.to_string())?;
+    let Some(session) = guard.get(&id) else {
+        return Ok(());
+    };
+    session
+        .master
+        .resize(pty_size(cols, rows))
+        .map_err(|error| format!("Не удалось изменить размер терминала: {error}"))
+}
+
+#[tauri::command]
+fn terminal_close(state: State<'_, TerminalState>, id: u64) -> Result<(), String> {
+    let mut guard = state.0.lock().map_err(|error| error.to_string())?;
+    guard.remove(&id);
+    Ok(())
 }
 
 #[derive(serde::Serialize)]
@@ -630,29 +1032,221 @@ fn file_diff(window: WebviewWindow, path: String, file: String) -> Result<FileDi
     read_file_diff(&folder, &file)
 }
 
+fn write_project_file(
+    folder: &Path,
+    file: &str,
+    content: &str,
+    remove_if_empty: bool,
+) -> Result<(), String> {
+    let relative = safe_relative_path(file)?;
+    let target = folder.join(&relative);
+    if remove_if_empty && content.is_empty() {
+        return match fs::remove_file(&target) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("Не удалось удалить файл: {error}")),
+        };
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("Не удалось создать каталог: {error}"))?;
+    }
+    let name = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "Некорректный путь к файлу.".to_string())?;
+    let temp = target.with_file_name(format!(".{name}.harbor-tmp-{}", std::process::id()));
+    let result = (|| -> std::io::Result<()> {
+        fs::write(&temp, content.as_bytes())?;
+        if let Ok(metadata) = fs::metadata(&target) {
+            fs::set_permissions(&temp, metadata.permissions())?;
+        }
+        fs::rename(&temp, &target)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result.map_err(|error| format!("Не удалось сохранить файл: {error}"))
+}
+
+#[tauri::command]
+fn write_file_content(
+    window: WebviewWindow,
+    path: String,
+    file: String,
+    content: String,
+    expected: String,
+    remove_if_empty: bool,
+) -> Result<(), String> {
+    let folder = require_project(&window, &path)?;
+    let relative = safe_relative_path(&file)?;
+    let current = fs::read(folder.join(&relative))
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).to_string());
+    let untouched_missing = expected.is_empty() && current.is_none();
+    if !untouched_missing && current.as_deref() != Some(expected.as_str()) {
+        return Err("Файл изменился с момента открытия изменений — обновите просмотр.".into());
+    }
+    write_project_file(&folder, &file, &content, remove_if_empty)
+}
+
+const MAX_PROJECT_FILES: usize = 20_000;
+const MAX_TEXT_FILE_BYTES: usize = 1_500_000;
+const PROJECT_SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "out",
+    "coverage",
+    "__pycache__",
+    "venv",
+    ".venv",
+    ".harbor",
+    ".next",
+    ".nuxt",
+    ".cache",
+];
+
+/// Список файлов проекта для вкладки «Открыть файл».
+fn collect_project_files(root: &Path, out: &mut Vec<String>) {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if out.len() >= MAX_PROJECT_FILES {
+            break;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if out.len() >= MAX_PROJECT_FILES {
+                break;
+            }
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') || PROJECT_SKIP_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            let path = entry.path();
+            if file_type.is_dir() {
+                stack.push(path);
+            } else if file_type.is_file() {
+                if let Ok(relative) = path.strip_prefix(root) {
+                    out.push(relative.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn project_files(window: WebviewWindow, path: String) -> Result<Vec<String>, String> {
+    let folder = canonical_project_folder(require_project(&window, &path)?)?;
+    let mut files = Vec::new();
+    collect_project_files(&folder, &mut files);
+    files.sort();
+    Ok(files)
+}
+
+#[derive(serde::Serialize)]
+struct ProjectFileText {
+    text: String,
+    binary: bool,
+    truncated: bool,
+    size: u64,
+}
+
+#[tauri::command]
+fn read_project_file(
+    window: WebviewWindow,
+    path: String,
+    file: String,
+) -> Result<ProjectFileText, String> {
+    let folder = require_project(&window, &path)?;
+    let relative = safe_relative_path(&file)?;
+    let target = folder.join(&relative);
+    let metadata =
+        fs::metadata(&target).map_err(|error| format!("Не удалось открыть файл: {error}"))?;
+    if !metadata.is_file() {
+        return Err("Это не файл.".into());
+    }
+    let bytes = fs::read(&target).map_err(|error| format!("Не удалось прочитать файл: {error}"))?;
+    let truncated = bytes.len() > MAX_TEXT_FILE_BYTES;
+    let slice = &bytes[..bytes.len().min(MAX_TEXT_FILE_BYTES)];
+    let binary = slice.contains(&0);
+    Ok(ProjectFileText {
+        text: if binary {
+            String::new()
+        } else {
+            String::from_utf8_lossy(slice).to_string()
+        },
+        binary,
+        truncated,
+        size: bytes.len() as u64,
+    })
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(WorkspaceState::default())
+        .manage(TerminalState::default())
         .invoke_handler(tauri::generate_handler![
             choose_workspace,
             initial_workspace,
             get_projects,
             select_project,
             set_project_expanded,
+            set_project_color,
             project_chats,
             panel_message,
             open_external,
+            terminal_open,
+            terminal_write,
+            terminal_resize,
+            terminal_close,
             project_changes,
             chat_changed_files,
-            file_diff
+            file_diff,
+            write_file_content,
+            project_files,
+            read_project_file
         ])
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                // Windows: окно без системной строки заголовка; кнопки
+                // свернуть/развернуть/закрыть рисует оболочка (desktop.ts).
+                // macOS: прозрачная строка заголовка задаётся в tauri.conf.json.
+                #[cfg(target_os = "windows")]
+                let _ = window.set_decorations(false);
+                restore_window_state(&window);
+                let events_window = window.clone();
+                window.on_window_event(move |event| match event {
+                    WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
+                        schedule_window_state_save(&events_window)
+                    }
+                    WindowEvent::CloseRequested { .. } => save_window_state_now(&events_window),
+                    _ => {}
+                });
+                let _ = window.show();
+            }
+            Ok(())
+        })
         .build(tauri::generate_context!())
         .expect("failed to initialize Harbor Desktop")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                flush_window_state();
+                if let Some(window) = app.get_webview_window("main") {
+                    save_window_state_now(&window);
+                }
                 if let Ok(mut workspace) = app.state::<WorkspaceState>().lock() {
                     workspace.sidecars.clear();
+                }
+                if let Ok(mut terminal) = app.state::<TerminalState>().0.lock() {
+                    terminal.clear();
                 }
             }
         });
@@ -661,6 +1255,45 @@ fn main() {
 #[cfg(test)]
 mod changes_tests {
     use super::*;
+
+    #[test]
+    fn window_state_roundtrips_through_file() {
+        let dir = temp_repo("window-state");
+        let file = dir.join(WINDOW_STATE_FILE);
+        assert!(read_window_state(&file).is_none());
+        let state = SavedWindowState {
+            width: 1440.0,
+            height: 900.0,
+            x: 120.0,
+            y: 80.0,
+            maximized: false,
+        };
+        write_window_state(&file, &state);
+        assert_eq!(read_window_state(&file), Some(state));
+    }
+
+    #[test]
+    fn rejects_undersized_or_broken_window_state() {
+        let dir = temp_repo("window-state-bad");
+        let file = dir.join(WINDOW_STATE_FILE);
+        fs::write(
+            &file,
+            r#"{"width":200,"height":900,"x":0,"y":0,"maximized":false}"#,
+        )
+        .unwrap();
+        assert!(read_window_state(&file).is_none());
+        fs::write(&file, "not json").unwrap();
+        assert!(read_window_state(&file).is_none());
+    }
+
+    #[test]
+    fn checks_saved_position_against_screens() {
+        let screens = [(0.0, 0.0, 1440.0, 900.0), (1440.0, 0.0, 1920.0, 1080.0)];
+        assert!(window_position_on_screen(100.0, 100.0, &screens));
+        assert!(window_position_on_screen(1500.0, 50.0, &screens));
+        assert!(!window_position_on_screen(-500.0, 100.0, &screens));
+        assert!(!window_position_on_screen(100.0, 2000.0, &screens));
+    }
 
     fn temp_repo(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -736,5 +1369,18 @@ mod changes_tests {
         let untracked = read_file_diff(&dir, "fresh.txt");
         assert!(untracked.is_ok());
         assert!(safe_relative_path("../x").is_err());
+    }
+
+    #[test]
+    fn writes_file_content_and_removes_empty_new_file() {
+        let dir = temp_repo("write");
+        fs::write(dir.join("a.txt"), "old\n").unwrap();
+        write_project_file(&dir, "a.txt", "new\n", false).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "new\n");
+        assert!(write_project_file(&dir, "../escape.txt", "x", false).is_err());
+
+        fs::write(dir.join("fresh.txt"), "x\n").unwrap();
+        write_project_file(&dir, "fresh.txt", "", true).unwrap();
+        assert!(!dir.join("fresh.txt").exists());
     }
 }

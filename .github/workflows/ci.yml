@@ -46,6 +46,31 @@ jobs:
           setTimeout(() => { console.error('sidecar ping timeout'); process.exit(1); }, 8000);
           "
 
+  desktop-windows:
+    name: Harbor Desktop Windows (portable zip)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run compile
+      - name: Build portable app (no installer)
+        working-directory: desktop
+        run: npx --yes @tauri-apps/cli@2 build --no-bundle
+      - name: Package portable zip (deploy from plugin)
+        working-directory: desktop
+        run: node package-portable.mjs
+      - name: Rust tests (desktop)
+        run: cargo test --manifest-path desktop/src-tauri/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harbor-desktop-windows
+          path: desktop/build/releases/*.zip
+
   jetbrains:
     name: JetBrains plugin compile
     runs-on: ubuntu-latest

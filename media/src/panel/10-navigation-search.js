@@ -1,6 +1,6 @@
   import { panelState } from "./lib/panel-state.js";
   import { host, state, t } from "./01-bootstrap-i18n.js";
-  import { agentsListEl, agentsRailBackdrop, agentsScreen, archiveListEl, archiveScreen, chatScreen, chatSearchInput, chatSearchPanel, chatSearchResults, composerEl, mcpScreen, messagesEl, settingsScreen, toggleAgentsRailBtn, workspaceShell } from "./02-dom-refs.js";
+  import { agentsListEl, agentsRailBackdrop, agentsScreen, archiveListEl, archiveScreen, chatScreen, gitScreen, chatSearchInput, chatSearchPanel, chatSearchResults, composerEl, mcpScreen, messagesEl, settingsScreen, toggleAgentsRailBtn, workspaceShell } from "./02-dom-refs.js";
   import { contextMax, contextUsed, setContextUsage } from "./08-scroll-and-turns.js";
   import { closeMcpCustomEditModal, closeMcpEditModal, renderMcpServersList, renderSkillsSettings } from "./12-settings-mcp-skills.js";
   import { renderPluginsSettings } from "./12b-settings-plugins.js";
@@ -94,7 +94,13 @@
     if (!toggleAgentsRailBtn) {
       return;
     }
-    const label = panelState.agentsRailOpen ? t("hideAgentsList") : t("showAgentsList");
+    // Harbor Desktop: the rail is the left panel (projects menu + chat list),
+    // and its toggle mirrors the right-panel toggle (desktop-dock-toggle):
+    // dock icon plus a tooltip that names the panel.
+    const isDesktop = document.documentElement.getAttribute("data-shell") === "desktop";
+    const label = panelState.agentsRailOpen
+      ? t(isDesktop ? "hideLeftPanel" : "hideAgentsList")
+      : t(isDesktop ? "showLeftPanel" : "showAgentsList");
     toggleAgentsRailBtn.title = label;
     toggleAgentsRailBtn.setAttribute("aria-label", label);
     toggleAgentsRailBtn.setAttribute(
@@ -103,7 +109,15 @@
     );
     const icon = toggleAgentsRailBtn.querySelector(".material-symbols-outlined");
     if (icon) {
-      icon.textContent = panelState.agentsRailOpen ? "menu_open" : "menu";
+      if (isDesktop) {
+        // Material's dock_to_right draws the narrow pane on the left — the
+        // left panel this button toggles.
+        icon.textContent = "dock_to_right";
+      } else {
+        // Both states use menu_open; CSS mirrors it when closed so the chevron
+        // points right (opens to the right) and flips left (hide) when open.
+        icon.textContent = "menu_open";
+      }
     }
   }
 
@@ -117,15 +131,15 @@
       workspaceShell.classList.toggle("is-rail-open", panelState.agentsRailOpen);
       workspaceShell.classList.toggle("is-narrow", workspaceNarrow);
     }
+    const onChat = currentScreen === "chat";
     if (agentsScreen) {
-      agentsScreen.hidden = !(currentScreen === "chat" && panelState.agentsRailOpen);
+      // On the chat screen the rail stays in the layout so CSS can animate its
+      // open/close (`.is-rail-open` collapses it); `hidden` is only for other screens.
+      agentsScreen.hidden = !onChat;
+      agentsScreen.toggleAttribute("inert", !(onChat && panelState.agentsRailOpen));
     }
     if (agentsRailBackdrop) {
-      agentsRailBackdrop.hidden = !(
-        currentScreen === "chat" &&
-        panelState.agentsRailOpen &&
-        workspaceNarrow
-      );
+      agentsRailBackdrop.hidden = !onChat;
     }
     syncAgentsRailToggleUi();
   }
@@ -173,7 +187,7 @@
       name === "chat" ||
       name === "archive" ||
       name === "settings" ||
-      name === "mcp"
+      name === "mcp" || name === "git"
         ? name
         : "agents";
     if (screen === "agents") {
@@ -199,7 +213,7 @@
     }
     if (archiveScreen) {
       archiveScreen.hidden = screen !== "archive";
-    }
+    } if (gitScreen) { gitScreen.hidden = screen !== "git"; } if (screen === "git" && screenChanged) { host.postMessage({ type: "gitPanelRequest" }); }
     if (settingsScreen) {
       settingsScreen.hidden = !settingsVisible;
     }
@@ -219,6 +233,7 @@
     } else if (
       screenChanged &&
       screen === "chat" &&
+      panelState.agentsRailOpen &&
       agentsListEl &&
       agentsScreen &&
       !agentsScreen.hidden

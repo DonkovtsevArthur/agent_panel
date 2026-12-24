@@ -4,6 +4,25 @@
  */
 import * as fs from "fs";
 import * as path from "path";
+import {
+  gitCheckoutBranch,
+  gitCherryPick,
+  gitCommit,
+  gitCreateBranch,
+  gitDeleteBranch,
+  gitDiscardPaths,
+  gitFetch,
+  gitMergeBranch,
+  gitPull,
+  gitPush,
+  gitRebaseBranch,
+  gitReset,
+  gitStagePaths,
+  readCommitDiff,
+  readGitPanelState,
+} from "./gitPanel";
+import type { GitCommandResult } from "./gitPanel";
+import { readCurrentBranch, readIsGitRepo } from "./gitGraph";
 import { runAgentTurn, type AgentPhase } from "./agentLoop";
 import type { AgentStepEvent } from "./agentSteps";
 import type { ContextBreakdown } from "./contextBreakdown";
@@ -83,6 +102,10 @@ import {
   type MessageAttachment,
 } from "./attachments";
 import { resolveToolApproval } from "./toolApproval";
+import {
+  cancelPendingAskQuestions,
+  resolveAskQuestionAnswer,
+} from "./askQuestionTool";
 import { resolveUiLanguage } from "./i18n";
 import {
   humanizeProviderError,
@@ -184,6 +207,8 @@ export interface HeadlessPanelOptions {
   emit: HeadlessEmit;
   /** Notify IDE to refresh VFS after edits */
   onVfsRefresh?: (paths: string[]) => void;
+  /** A (re)loaded webview got its initial state — re-deliver pending UI cards. */
+  onPanelReady?: () => void;
 }
 
 function readJsonFile(filePath: string): unknown | undefined {
@@ -458,9 +483,55 @@ export class HeadlessPanelHost {
       agentId: agent?.id || "",
       agentName: name,
       chatTitle: name,
+      workspaceName: this.opts.workspaceRoot
+        ? path.basename(this.opts.workspaceRoot)
+        : "",
       chatId: this.store.activeChatId || "",
       branches,
     };
+  }
+
+  private async postGitPanelData(): Promise<void> {
+    const cwd = this.opts.workspaceRoot;
+    if (!cwd) {
+      this.post({
+        type: "gitPanelData",
+        state: {
+          branches: [],
+          files: [],
+          layout: { nodes: [], edges: [], laneRows: [], columnCount: 0 },
+          error: "No workspace folder open",
+        },
+      });
+      return;
+    }
+    const state = await readGitPanelState(cwd);
+    this.post({ type: "gitPanelData", state });
+  }
+
+  private async runGitPanelAction(
+    action: string,
+    run: (cwd: string) => Promise<GitCommandResult>
+  ): Promise<void> {
+    const cwd = this.opts.workspaceRoot;
+    if (!cwd) {
+      this.post({
+        type: "gitOpResult",
+        action,
+        ok: false,
+        error: "No workspace folder open",
+      });
+      return;
+    }
+    const result = await run(cwd);
+    this.post({
+      type: "gitOpResult",
+      action,
+      ok: result.ok,
+      error: result.error,
+      output: result.output,
+    });
+    await this.postGitPanelData();
   }
 
   async handleWebviewMessage(msg: {
@@ -532,6 +603,7 @@ export class HeadlessPanelHost {
         const stopChatId =
           String(msg.chatId || "").trim() || this.store.activeChatId || "";
         this.abortChatRun(stopChatId, "user-stop");
+        cancelPendingAskQuestions(stopChatId);
         if (stopChatId) {
           this.setStatusForChat(stopChatId, "", true);
         }
@@ -543,6 +615,12 @@ export class HeadlessPanelHost {
         resolveToolApproval(
           String(msg.requestId || ""),
           msg.approved === true
+        );
+        return { ok: true };
+      case "askQuestionResult":
+        resolveAskQuestionAnswer(
+          String(msg.requestId || ""),
+          msg.answer == null ? null : String(msg.answer)
         );
         return { ok: true };
       case "cancelSubagent": {
@@ -636,6 +714,105 @@ export class HeadlessPanelHost {
         return this.onDiscardChanges(
           Array.isArray(msg.paths) ? (msg.paths as unknown[]) : []
         );
+      case "gitPanelRequest":
+        await this.postGitPanelData();
+        return { ok: true };
+      case "gitShowCommit": {
+        const hash = String(msg.hash || "");
+        const diff = await readCommitDiff(this.opts.workspaceRoot, hash);
+        this.post({
+          type: "gitCommitDiff",
+          hash,
+          text: diff.text,
+          error: diff.error,
+        });
+        return { ok: true };
+      }
+      case "gitStagePaths":
+        await this.runGitPanelAction("stage", (cwd) =>
+          gitStagePaths(
+            cwd,
+            Array.isArray(msg.paths) ? (msg.paths as string[]) : [],
+            msg.stage !== false
+          )
+        );
+        return { ok: true };
+      case "gitDiscardPaths":
+        await this.runGitPanelAction("discard", (cwd) =>
+          gitDiscardPaths(
+            cwd,
+            Array.isArray(msg.paths) ? (msg.paths as string[]) : []
+          )
+        );
+        return { ok: true };
+      case "gitCommit":
+        await this.runGitPanelAction("commit", (cwd) =>
+          gitCommit(
+            cwd,
+            String(msg.message || ""),
+            Array.isArray(msg.paths) ? (msg.paths as string[]) : undefined,
+            msg.amend === true
+          )
+        );
+        return { ok: true };
+      case "gitCheckoutBranch":
+        await this.runGitPanelAction("checkout", (cwd) =>
+          gitCheckoutBranch(cwd, String(msg.name || ""))
+        );
+        return { ok: true };
+      case "gitCreateBranch":
+        await this.runGitPanelAction("createBranch", (cwd) =>
+          gitCreateBranch(
+            cwd,
+            String(msg.name || ""),
+            msg.startPoint ? String(msg.startPoint) : undefined
+          )
+        );
+        return { ok: true };
+      case "gitDeleteBranch":
+        await this.runGitPanelAction("deleteBranch", (cwd) =>
+          gitDeleteBranch(
+            cwd,
+            String(msg.name || ""),
+            msg.force === true
+          )
+        );
+        return { ok: true };
+      case "gitMergeBranch":
+        await this.runGitPanelAction("merge", (cwd) =>
+          gitMergeBranch(cwd, String(msg.name || ""))
+        );
+        return { ok: true };
+      case "gitRebaseBranch":
+        await this.runGitPanelAction("rebase", (cwd) =>
+          gitRebaseBranch(cwd, String(msg.name || ""))
+        );
+        return { ok: true };
+      case "gitCherryPick":
+        await this.runGitPanelAction("cherryPick", (cwd) =>
+          gitCherryPick(cwd, String(msg.hash || ""))
+        );
+        return { ok: true };
+      case "gitReset":
+        await this.runGitPanelAction("reset", (cwd) =>
+          gitReset(
+            cwd,
+            String(msg.hash || ""),
+            msg.mode === "soft" || msg.mode === "mixed" ? msg.mode : "hard"
+          )
+        );
+        return { ok: true };
+      case "gitPush":
+        await this.runGitPanelAction("push", (cwd) =>
+          gitPush(cwd, msg.setUpstream === true)
+        );
+        return { ok: true };
+      case "gitPull":
+        await this.runGitPanelAction("pull", (cwd) => gitPull(cwd));
+        return { ok: true };
+      case "gitFetch":
+        await this.runGitPanelAction("fetch", (cwd) => gitFetch(cwd));
+        return { ok: true };
       case "modelChanged":
         this.selectedModel = String(msg.model || "").trim();
         if (this.store.activeChatId) {
@@ -1505,6 +1682,12 @@ export class HeadlessPanelHost {
     }
     const meta = this.agentMeta();
     const busy = this.chatRunState.get(activeChatId) === "running";
+    const gitBranch = this.opts.workspaceRoot
+      ? await readCurrentBranch(this.opts.workspaceRoot)
+      : undefined;
+    const gitAvailable = this.opts.workspaceRoot
+      ? await readIsGitRepo(this.opts.workspaceRoot)
+      : false;
     this.post({
       type: "init",
       models,
@@ -1531,6 +1714,8 @@ export class HeadlessPanelHost {
       modes: this.serializeModes(),
       harborHost: "jetbrains",
       fontSize: getConfig().fontSize,
+      gitBranch,
+      gitAvailable,
       providerConnStatus: this.getProviderConnStatusForModel(this.selectedModel),
       status: this.chatStatusState.get(this.store.activeChatId || "") || null,
     });
@@ -1561,6 +1746,8 @@ export class HeadlessPanelHost {
         this.lastRequestUsage.get(this.store.activeChatId || "")
           ?.cacheReadTokens || 0,
       status: this.chatStatusState.get(this.store.activeChatId || "") || null,
+      gitBranch,
+      gitAvailable,
       providerConnStatus: this.getProviderConnStatusForModel(this.selectedModel),
       fontSize: getConfig().fontSize,
     });
@@ -1570,6 +1757,7 @@ export class HeadlessPanelHost {
     }
     this.ensureAllProvidersProbed();
     this.scheduleScmRefresh([200, 800]);
+    this.opts.onPanelReady?.();
     return { ok: true };
   }
 

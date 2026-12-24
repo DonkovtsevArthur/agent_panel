@@ -24,7 +24,8 @@
   --vscode-editorWidget-background: #fff;
   --vscode-editorWidget-border: #dedfe3;
   --vscode-panel-border: #e1e2e5;
-  --vscode-focusBorder: #005fb8;
+  /* Graphite from the Harbor palette: the shell never uses the blue VS Code default. */
+  --vscode-focusBorder: #303238;
   --vscode-button-background: #005fb8;
   --vscode-button-foreground: #fff;
   --vscode-button-hoverBackground: #004e99;
@@ -33,6 +34,12 @@
   --vscode-toolbar-hoverBackground: #e9e9eb;
   --vscode-list-inactiveSelectionBackground: #dadada99;
   --vscode-list-hoverBackground: #00000014;
+  --vscode-list-activeSelectionBackground: color-mix(in srgb, var(--vscode-foreground) 16%, transparent);
+  --vscode-list-activeSelectionForeground: var(--vscode-foreground);
+  /* Selected/active chrome — neutral foreground tint, the same recipe the
+     webview panel uses for hover/selection. No blue accent here. */
+  --desktop-selected-background: color-mix(in srgb, var(--vscode-foreground) 14%, var(--vscode-editor-background));
+  --desktop-selected-border: color-mix(in srgb, var(--vscode-foreground) 22%, var(--vscode-panel-border));
 }
 
 /* —— Хром оболочки: «Настройки» внизу левой панели —— */
@@ -85,6 +92,20 @@
   border-bottom: 1px solid var(--vscode-panel-border);
 }
 
+/* Окно без системной строки заголовка: на macOS «светофор» лежит поверх
+   левой верхней полосы, на Windows справа свои кнопки окна. */
+html.desktop-platform-mac .desktop-settings-chrome {
+  padding-left: 78px;
+}
+
+html.desktop-platform-win .desktop-settings-chrome {
+  padding-right: calc(12px + var(--desktop-win-controls-width));
+}
+
+html.desktop-platform-mac .desktop-tree-heading {
+  padding-left: 78px;
+}
+
 .desktop-folder-row {
   display: flex;
   align-items: center;
@@ -129,12 +150,6 @@
   transform: rotate(90deg);
 }
 
-.desktop-folder-row:hover,
-.desktop-row-chevron:hover,
-.desktop-row-open:hover {
-  background: var(--vscode-toolbar-hoverBackground);
-}
-
 .desktop-folder-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -164,6 +179,12 @@
   display: flex;
   align-items: center;
   min-width: 0;
+  border-radius: 6px;
+}
+
+.desktop-project-row:hover,
+.desktop-project-row:focus-within {
+  background: var(--vscode-toolbar-hoverBackground);
 }
 
 .desktop-folder-row {
@@ -171,8 +192,14 @@
 }
 
 .desktop-project-row .desktop-add-chat {
+  background: transparent;
   opacity: 0;
   pointer-events: none;
+}
+
+.desktop-project-row .desktop-add-chat:hover,
+.desktop-project-row .desktop-add-chat:active {
+  background: transparent;
 }
 
 .desktop-project-row:hover .desktop-add-chat,
@@ -185,8 +212,239 @@
   font-weight: 600;
 }
 
+/* Цвет папки: без цвета — контурная иконка цвета текста, с цветом —
+   залитая сплошным цветом папки иконка; имя всегда цвета текста. */
+.desktop-folder-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  color: var(--desktop-folder-color, currentColor);
+}
+
+.desktop-folder-icon > .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.desktop-folder-filled {
+  display: none;
+  width: 100%;
+  height: 100%;
+}
+
+.desktop-folder-filled > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+
+.desktop-folder-icon.is-colored > .material-symbols-outlined {
+  display: none;
+}
+
+.desktop-folder-icon.is-colored > .desktop-folder-filled {
+  display: block;
+}
+
+.desktop-project-row .desktop-folder-color-btn {
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.desktop-project-row .desktop-folder-color-btn:hover,
+.desktop-project-row .desktop-folder-color-btn:active {
+  background: transparent;
+}
+
+.desktop-project-row:hover .desktop-folder-color-btn,
+.desktop-project-row:focus-within .desktop-folder-color-btn,
+.desktop-project-row .desktop-folder-color-btn[aria-expanded="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Плавающее окно настроек папки: меню «Цвет папки» → палитра свотчей. */
+.desktop-folder-popover {
+  position: fixed;
+  z-index: 30;
+  padding: 6px;
+  border: 1px solid var(--vscode-editorWidget-border);
+  border-radius: 10px;
+  background: var(--vscode-editorWidget-background);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+}
+
+.desktop-folder-popover[hidden] {
+  display: none;
+}
+
+.desktop-color-palette {
+  display: grid;
+  grid-template-columns: repeat(4, 24px);
+  gap: 6px;
+  padding: 8px;
+}
+
+.desktop-folder-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 150px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desktop-folder-menu-item:hover,
+.desktop-folder-menu-item:focus-visible {
+  background: var(--vscode-toolbar-hoverBackground);
+  outline: none;
+}
+
+.desktop-folder-menu-item > .material-symbols-outlined {
+  flex: 0 0 auto;
+  font-size: 18px;
+  opacity: 0.75;
+}
+
+.desktop-color-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--swatch-color);
+  color: #fff;
+  cursor: pointer;
+}
+
+.desktop-color-swatch > .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.desktop-color-swatch:hover,
+.desktop-color-swatch:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--swatch-color) 70%, #000);
+  outline-offset: 2px;
+}
+
+.desktop-color-swatch.is-default {
+  --swatch-color: var(--vscode-foreground);
+  border: 1px solid var(--vscode-editorWidget-border);
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+}
+
 .desktop-project-chats.agents-list.is-v2 {
   padding: 1px 0 4px 19px;
+}
+
+/* Тот же бокс, что у кнопки «⋯» общего списка: строки неактивной папки не
+   меняют ширину, когда папку открывают и её список рисует общая панель.
+   Слот стоит РЯДОМ со строкой (сосед .agent-row в .agent-row-wrap), а не
+   внутри неё: внутри его 24px бокс поднимает высоту строки с 30 до 39px. */
+.desktop-row-action-slot {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin: 3px 4px 0 0;
+}
+
+/* Цветная точка статуса хода в слоте .agent-list-status списка Desktop:
+   в работе — цвет режима с пульсом, готово — зелёная, ошибка — красная. */
+.agents-list .agent-run-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--vscode-descriptionForeground, #888);
+  flex: none;
+}
+
+.agents-list .agent-list-status.is-running .agent-run-dot {
+  background: var(--vscode-charts-blue, #3794ff);
+  animation: harbor-run-dot-pulse 1.2s ease-in-out infinite;
+}
+
+.agents-list .agent-list-status.is-running[data-mode="plan"] .agent-run-dot {
+  background: var(--mode-plan);
+}
+
+.agents-list .agent-list-status.is-running[data-mode="ask"] .agent-run-dot {
+  background: var(--mode-ask);
+}
+
+.agents-list .agent-list-status.is-running[data-mode="auto"] .agent-run-dot {
+  background: var(--mode-auto);
+}
+
+.agents-list .agent-list-status.is-error .agent-run-dot {
+  background: var(--vscode-errorForeground, #f14c4c);
+}
+
+.agents-list .agent-list-status.is-unread .agent-run-dot {
+  background: var(--vscode-testing-iconPassed, #73c991);
+}
+
+/* Точка состояния у свёрнутого проекта: идёт работа (пульсирует в цвете
+   режима), чат завершился с ошибкой (красная), чат выполнил задачу (зелёная). */
+.desktop-folder-run-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--vscode-charts-blue, #3794ff);
+  animation: harbor-run-dot-pulse 1.2s ease-in-out infinite;
+}
+
+.desktop-folder-run-dot[data-mode="plan"] {
+  background: var(--mode-plan);
+}
+
+.desktop-folder-run-dot[data-mode="ask"] {
+  background: var(--mode-ask);
+}
+
+.desktop-folder-run-dot[data-mode="auto"] {
+  background: var(--mode-auto);
+}
+
+.desktop-folder-run-dot[data-status="error"] {
+  background: var(--vscode-errorForeground, #f14c4c);
+  animation: none;
+}
+
+.desktop-folder-run-dot[data-status="success"] {
+  background: var(--vscode-testing-iconPassed, #73c991);
+  animation: none;
+}
+
+.desktop-folder-run-dot[hidden] {
+  display: none;
+}
+
+@keyframes harbor-run-dot-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .desktop-project-chats[hidden] {
@@ -206,6 +464,10 @@
   color: var(--vscode-descriptionForeground);
 }
 
+html.desktop-platform-mac .desktop-status {
+  padding-left: 84px;
+}
+
 .desktop-status.is-error {
   color: var(--vscode-errorForeground);
 }
@@ -213,7 +475,7 @@
 html:not([data-desktop-ready]) #workspaceShell,
 html:not([data-desktop-ready]) #settingsScreen,
 html:not([data-desktop-ready]) #archiveScreen,
-#chatAgentName {
+#openGitBtn {
   display: none !important;
 }
 
@@ -237,111 +499,768 @@ html:not([data-desktop-ready]) #archiveScreen,
   gap: 8px;
 }
 
-/* —— Верхний правый угол окна: «Изменения» —— */
+/* —— Верхний правый угол окна: кнопка правой панели —— */
+:root {
+  --desktop-win-controls-width: 0px;
+}
+
+html.desktop-platform-win {
+  --desktop-win-controls-width: 132px;
+}
+
 .desktop-top-actions {
   position: fixed;
   top: 6px;
-  right: 10px;
+  right: calc(10px + var(--desktop-win-controls-width));
   z-index: 80;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
+  align-items: center;
+  transition: right 0.22s ease;
 }
 
 .desktop-top-actions[hidden] {
   display: none;
 }
 
-.desktop-top-btn {
+/* Кнопки окна на Windows (на macOS остаются системные «светофоры»). */
+.desktop-window-controls {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 90;
   display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 8px 0 7px;
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 7px;
-  background: var(--vscode-editorWidget-background);
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
+  align-items: flex-start;
+  height: 34px;
 }
 
-.desktop-top-btn:hover,
-.desktop-top-btn[aria-expanded="true"] {
-  background: var(--vscode-toolbar-hoverBackground);
-}
-
-.desktop-top-btn > .material-symbols-outlined {
-  font-size: 17px;
-}
-
-.desktop-top-btn .desktop-top-chevron {
-  font-size: 16px;
-  opacity: 0.7;
-}
-
-.desktop-top-menu {
-  min-width: 230px;
-  padding: 4px;
-  border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
-  border-radius: 8px;
-  background: var(--vscode-editorWidget-background);
-  box-shadow: 0 8px 24px #0000002e;
-}
-
-.desktop-top-menu[hidden] {
+.desktop-window-controls[hidden] {
   display: none;
 }
 
-.desktop-top-menu-item {
+.desktop-window-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+}
+
+.desktop-window-btn:hover,
+.desktop-window-btn:focus-visible {
+  background: var(--vscode-toolbar-hoverBackground);
+  color: var(--vscode-foreground);
+}
+
+.desktop-window-btn:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: -2px;
+}
+
+.desktop-window-btn.desktop-window-close:hover,
+.desktop-window-btn.desktop-window-close:focus-visible {
+  background: #e81123;
+  color: #fff;
+}
+
+.desktop-window-btn .material-symbols-outlined {
+  font-size: 16px;
+}
+
+.desktop-window-close .material-symbols-outlined {
+  font-size: 18px;
+}
+
+/* Кнопка левой панели держится у края самой панели, а не у центральной
+   колонки чата (общий panel.css центрирует шапку отступом). */
+html[data-shell="desktop"] .chat-top {
+  padding-left: 10px;
+}
+
+/* macOS: когда левая панель скрыта, шапка чата у края окна — освобождаем
+   место под системные кнопки окна. С открытой широкой панелью кнопки над ней. */
+html.desktop-platform-mac[data-shell="desktop"] .chat-top {
+  padding-left: 78px;
+}
+
+html.desktop-platform-mac[data-shell="desktop"] .workspace-shell.is-rail-open:not(.is-narrow) .chat-top {
+  padding-left: 10px;
+}
+
+html.desktop-platform-win[data-shell="desktop"] .chat-top {
+  padding-right: calc(max(10px, calc((100% - var(--chat-max-width)) / 2)) + var(--desktop-win-controls-width));
+}
+
+/* Шапка экрана архива/агентов — та же полоса у края окна. */
+html.desktop-platform-mac .agents-top {
+  padding-left: 78px;
+}
+
+html.desktop-platform-win .agents-top {
+  padding-right: calc(max(10px, calc((100% - var(--chat-max-width)) / 2)) + var(--desktop-win-controls-width));
+}
+
+.desktop-dock-toggle,
+html[data-shell="desktop"] #toggleAgentsRailBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--vscode-foreground) 3%, var(--vscode-editor-background));
+  color: inherit;
+  opacity: 1;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.desktop-dock-toggle:hover,
+.desktop-dock-toggle:focus-visible,
+html[data-shell="desktop"] #toggleAgentsRailBtn:hover,
+html[data-shell="desktop"] #toggleAgentsRailBtn:focus-visible {
+  background: var(--vscode-toolbar-hoverBackground);
+  border-color: color-mix(in srgb, var(--vscode-foreground) 16%, var(--vscode-panel-border));
+}
+
+.desktop-dock-toggle:focus-visible,
+html[data-shell="desktop"] #toggleAgentsRailBtn:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+.desktop-dock-toggle .material-symbols-outlined,
+html[data-shell="desktop"] #toggleAgentsRailBtn .material-symbols-outlined {
+  position: relative;
+  font-size: 19px;
+  /* Shared panel CSS mirrors menu_open when closed; the dock glyph is not mirrored. */
+  transform: none;
+}
+
+/* Активная панель: закрашиваем в иконке только её область — узкую панель.
+   Геометрия взята из глифа Material Symbols (сетка 960 ед., кегль 19px):
+   узкий прямоугольник 120×560 ед. с отступом 200 ед. от края. */
+.desktop-dock-toggle[aria-expanded="true"] .material-symbols-outlined::after,
+html[data-shell="desktop"] #toggleAgentsRailBtn[aria-pressed="true"] .material-symbols-outlined::after {
+  content: "";
+  position: absolute;
+  top: 3.96px;
+  height: 11.08px;
+  width: 2.38px;
+  border-radius: 0.5px;
+  background: currentColor;
+}
+
+/* Правая панель: dock_to_left рисует узкую панель справа (x 640..760). */
+.desktop-dock-toggle[aria-expanded="true"] .material-symbols-outlined::after {
+  left: 12.67px;
+}
+
+/* Левая панель: dock_to_right рисует узкую панель слева (x 200..320). */
+html[data-shell="desktop"] #toggleAgentsRailBtn[aria-pressed="true"] .material-symbols-outlined::after {
+  left: 3.96px;
+}
+
+/* —— Изменение ширины левой и правой панелей —— */
+:root {
+  --desktop-rail-width: 280px;
+}
+
+/* Левая панель: ширина задаётся переменной (drag-ручка у правого края).
+   В узком режиме рейка остаётся выезжающим drawer'ом без ресайза. */
+html[data-shell="desktop"] .workspace-shell:not(.is-narrow) > .agents-rail {
+  --harbor-rail-width: var(--desktop-rail-width);
+  position: relative;
+  flex: 0 0 var(--desktop-rail-width);
+  width: var(--desktop-rail-width);
+  max-width: none;
+}
+
+.desktop-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 6;
+  width: 7px;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+  transition: background 0.12s ease;
+}
+
+.desktop-resizer:hover,
+.desktop-resizer:focus-visible {
+  background: color-mix(in srgb, var(--vscode-focusBorder) 18%, transparent);
+}
+
+.desktop-resizer:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: -2px;
+}
+
+.desktop-rail-resizer {
+  right: -4px;
+}
+
+.desktop-dock-resizer {
+  left: -4px;
+}
+
+.workspace-shell.is-narrow .desktop-rail-resizer {
+  display: none;
+}
+
+/* Во время перетаскивания отключаем анимации ширины и выделение текста. */
+html.desktop-resizing {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html.desktop-resizing body {
+  cursor: col-resize;
+}
+
+html.desktop-resizing iframe {
+  pointer-events: none;
+}
+
+html.desktop-resizing .desktop-side-panel,
+html.desktop-resizing .desktop-top-actions,
+html.desktop-resizing #workspaceShell,
+html.desktop-resizing .agents-rail {
+  transition: none !important;
+}
+
+/* —— Боковая панель справа: вкладки «Терминал», «Изменения», «Git» —— */
+:root {
+  --desktop-dock-width: clamp(280px, 48vw, 560px);
+}
+
+html.desktop-dock-changes {
+  --desktop-dock-width: clamp(420px, 68vw, 1080px);
+}
+
+.desktop-side-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  width: var(--desktop-dock-width);
+  border-left: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-editor-background);
+  color: var(--vscode-editor-foreground);
+  transform: translateX(100%);
+  visibility: hidden;
+  container-type: inline-size;
+  transition: transform 0.22s ease, width 0.22s ease, visibility 0s linear 0.22s;
+}
+
+.desktop-side-panel.is-open {
+  transform: translateX(0);
+  visibility: visible;
+  transition: transform 0.22s ease, width 0.22s ease;
+}
+
+html.desktop-dock-open .desktop-top-actions {
+  right: calc(var(--desktop-dock-width) + 10px + var(--desktop-win-controls-width));
+}
+
+/* Центральное поле занимает только свободное место: при открытой правой
+   панели резервируем её ширину, и колонка чата сама перестраивается под
+   оставшуюся область (включая переход ширины «узкой» и «широкой» вкладки). */
+html[data-shell="desktop"] #workspaceShell {
+  transition: margin-right 0.22s ease;
+}
+
+html.desktop-dock-open #workspaceShell {
+  margin-right: var(--desktop-dock-width);
+}
+
+.desktop-dock-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 8px;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 7px calc(8px + var(--desktop-win-controls-width)) 7px 10px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.desktop-dock-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.desktop-dock-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes desktop-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+@keyframes desktop-pane-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+
+.desktop-dock-tab-item {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 34px;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--vscode-foreground) 3%, var(--vscode-editor-background));
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+/* Вкладки выезжают при открытии панели. */
+.desktop-side-panel.is-open .desktop-dock-tab-item {
+  animation: desktop-tab-in 0.26s cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
+}
+
+.desktop-dock-tab-item:hover,
+.desktop-dock-tab-item:focus-within {
+  background: var(--vscode-toolbar-hoverBackground);
+  border-color: color-mix(in srgb, var(--vscode-foreground) 16%, var(--vscode-panel-border));
+}
+
+.desktop-dock-tab-item.is-active {
+  border-color: var(--desktop-selected-border);
+  background: var(--desktop-selected-background);
+}
+
+.desktop-dock-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 4px 0 9px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 0;
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   text-align: left;
   cursor: pointer;
 }
 
-.desktop-top-menu-item:hover,
-.desktop-top-menu-item:focus-visible {
-  background: var(--vscode-toolbar-hoverBackground);
+.desktop-dock-tab:focus-visible,
+.desktop-dock-tab-close:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
 }
 
-.desktop-top-menu-item > .material-symbols-outlined {
+.desktop-dock-tab > .material-symbols-outlined {
+  flex: 0 0 auto;
   font-size: 17px;
+  opacity: 0.72;
+}
+
+.desktop-dock-tab.is-active > .material-symbols-outlined {
+  color: var(--vscode-foreground);
+  opacity: 1;
+}
+
+.desktop-dock-tab-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-dock-tab-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin-right: 4px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.desktop-dock-tab-close:hover {
+  background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  color: inherit;
+}
+
+.desktop-dock-tab-close .material-symbols-outlined {
+  font-size: 15px;
+}
+
+.desktop-dock-add {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.desktop-dock-add-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.desktop-dock-add-btn:hover,
+.desktop-dock-add-btn:focus-visible,
+.desktop-dock-add-btn[aria-expanded="true"] {
+  background: var(--vscode-toolbar-hoverBackground);
+  color: inherit;
+}
+
+.desktop-dock-add-btn:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+.desktop-dock-add-btn .material-symbols-outlined {
+  font-size: 19px;
+}
+
+.desktop-dock-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 250px;
+  padding: 6px;
+  border: 1px solid var(--vscode-editorWidget-border);
+  border-radius: 10px;
+  background: var(--vscode-editorWidget-background);
+}
+
+.desktop-dock-menu[hidden] {
+  display: none;
+}
+
+.desktop-dock-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desktop-dock-menu-item:hover,
+.desktop-dock-menu-item:focus-visible {
+  background: var(--vscode-toolbar-hoverBackground);
+  outline: none;
+}
+
+.desktop-dock-menu-item > .material-symbols-outlined {
+  flex: 0 0 auto;
+  font-size: 18px;
+  opacity: 0.75;
+}
+
+.desktop-dock-menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-dock-menu-sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--vscode-panel-border);
+}
+
+.desktop-dock-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+
+.desktop-dock-keys kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--vscode-foreground) 8%, var(--vscode-editor-background));
+  color: var(--vscode-descriptionForeground);
+  font: 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.desktop-changes-scope-btn.is-active .desktop-dock-keys kbd {
+  background: color-mix(in srgb, var(--vscode-foreground) 14%, var(--vscode-editor-background));
+}
+
+/* В узкой панели плашки хоткеев прячутся, чтобы вкладки не сжимались. */
+@container (max-width: 640px) {
+  .desktop-dock-tab .desktop-dock-keys {
+    display: none;
+  }
+}
+
+@container (max-width: 360px) {
+  .desktop-changes-scope-btn .desktop-dock-keys {
+    display: none;
+  }
+}
+
+.desktop-dock-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.desktop-dock-close:hover,
+.desktop-dock-close:focus-visible {
+  background: var(--vscode-toolbar-hoverBackground);
+  color: inherit;
+}
+
+.desktop-dock-close:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+.desktop-dock-close .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.desktop-dock-panes {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+.desktop-dock-pane,
+.desktop-terminal-panel,
+.desktop-changes-panel,
+.desktop-git-panel,
+.desktop-dock-launcher {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  animation: desktop-pane-in 0.22s cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
+}
+
+.desktop-dock-pane[hidden],
+.desktop-terminal-panel[hidden],
+.desktop-changes-panel[hidden],
+.desktop-git-panel[hidden],
+.desktop-dock-launcher[hidden] {
+  display: none;
+}
+
+/* Стартовый экран панели: список того, что можно открыть. */
+.desktop-dock-launcher {
+  align-items: center;
+  overflow-y: auto;
+  padding: 28px 18px;
+}
+
+.desktop-dock-launcher-title,
+.desktop-dock-launcher-sub,
+.desktop-dock-launcher-list {
+  width: min(100%, 380px);
+}
+
+.desktop-dock-launcher-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.desktop-dock-launcher-sub {
+  margin-top: 4px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.desktop-dock-launcher-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 14px;
+}
+
+.desktop-dock-launcher-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--vscode-foreground) 3%, var(--vscode-editor-background));
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.desktop-dock-launcher-item:hover,
+.desktop-dock-launcher-item:focus-visible {
+  border-color: color-mix(in srgb, var(--vscode-foreground) 16%, var(--vscode-panel-border));
+  background: var(--vscode-toolbar-hoverBackground);
+  outline: none;
+}
+
+.desktop-dock-launcher-item:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.desktop-dock-launcher-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.desktop-dock-launcher-item:disabled:hover {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--vscode-foreground) 3%, var(--vscode-editor-background));
+}
+
+.desktop-dock-launcher-item > .material-symbols-outlined {
+  flex: 0 0 auto;
+  font-size: 18px;
+  opacity: 0.75;
+}
+
+.desktop-dock-launcher-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-dock-launcher-sep {
+  height: 1px;
+  margin: 6px 2px;
+  background: var(--vscode-panel-border);
+}
+
+/* Экран Git общей панели внутри своей вкладки: своя шапка не нужна,
+   оставляем только кнопку обновления. */
+.desktop-git-panel > .git-screen {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+
+.desktop-git-panel .git-top {
+  justify-content: flex-end;
+  padding: 4px 8px;
+}
+
+.desktop-git-panel #gitBackBtn,
+.desktop-git-panel #gitScreenTitle {
+  display: none;
+}
+
+.desktop-terminal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  font-size: 12px;
+}
+
+.desktop-terminal-head > .material-symbols-outlined {
+  font-size: 16px;
   opacity: 0.8;
 }
 
-/* —— Диалог «Изменения» —— */
-.desktop-changes-dialog {
-  width: min(1040px, 92vw);
-  height: min(680px, 86vh);
-  padding: 0;
-  border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
-  border-radius: 10px;
-  background: var(--vscode-editor-background);
-  color: inherit;
+.desktop-terminal-project {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--vscode-descriptionForeground);
+}
+
+.desktop-terminal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 6px 4px 6px 10px;
   overflow: hidden;
 }
 
-.desktop-changes-dialog[open] {
-  display: flex;
-  flex-direction: column;
+.desktop-terminal-body .xterm {
+  height: 100%;
 }
 
-.desktop-changes-dialog::backdrop {
-  background: #1e212852;
+/* xterm.css красит viewport в чёрный — в светлой оболочке это давало
+   чёрную полосу под текстом терминала. */
+.desktop-terminal-body .xterm .xterm-viewport {
+  background-color: transparent;
 }
 
+/* —— Вкладка «Изменения»: шапка, переключатели области и режима —— */
 .desktop-changes-head {
   display: flex;
   align-items: center;
@@ -377,9 +1296,64 @@ html:not([data-desktop-ready]) #archiveScreen,
   color: #cf222e;
 }
 
+.desktop-changes-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 8px 10px 8px 14px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.desktop-changes-scope {
+  display: flex;
+  flex: 0 0 auto;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--vscode-foreground) 3%, var(--vscode-editor-background));
+}
+
+.desktop-changes-scope-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  padding: 4px 9px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.desktop-changes-scope-btn + .desktop-changes-scope-btn {
+  border-left: 1px solid var(--vscode-panel-border);
+}
+
+.desktop-changes-scope-btn:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+  color: inherit;
+}
+
+.desktop-changes-scope-btn.is-active {
+  background: var(--desktop-selected-background);
+  color: var(--vscode-foreground);
+  font-weight: 600;
+}
+
+.desktop-changes-scope-btn .desktop-dock-keys kbd {
+  min-width: 18px;
+  height: 18px;
+  font-size: 10px;
+}
+
 .desktop-changes-mode {
   display: flex;
   flex: 0 0 auto;
+  margin-left: auto;
   border: 1px solid var(--vscode-panel-border);
   border-radius: 7px;
   overflow: hidden;
@@ -400,25 +1374,27 @@ html:not([data-desktop-ready]) #archiveScreen,
 }
 
 .desktop-changes-mode-btn[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--vscode-button-background) 14%, transparent);
-  color: var(--vscode-button-background);
+  background: var(--desktop-selected-background);
+  color: var(--vscode-foreground);
   font-weight: 600;
 }
 
-.desktop-changes-close {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--vscode-descriptionForeground);
-  cursor: pointer;
-}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-side-panel.is-open .desktop-dock-tab,
+  .desktop-terminal-panel,
+  .desktop-changes-panel,
+  .desktop-git-panel {
+    animation: none;
+  }
 
-.desktop-changes-close:hover {
-  background: var(--vscode-toolbar-hoverBackground);
+  .desktop-dock-toggle,
+  html[data-shell="desktop"] #toggleAgentsRailBtn,
+  .desktop-dock-tab,
+  .desktop-dock-close,
+  .desktop-changes-scope-btn,
+  html[data-shell="desktop"] #workspaceShell {
+    transition: none;
+  }
 }
 
 .desktop-changes-body {
@@ -459,7 +1435,7 @@ html:not([data-desktop-ready]) #archiveScreen,
 }
 
 .desktop-changes-file[aria-selected="true"] {
-  background: color-mix(in srgb, var(--vscode-button-background) 14%, transparent);
+  background: var(--desktop-selected-background);
 }
 
 .desktop-changes-file-path {
@@ -605,4 +1581,502 @@ html:not([data-desktop-ready]) #archiveScreen,
   padding: 14px;
   font-size: 12.5px;
   color: var(--vscode-descriptionForeground);
+}
+
+/* Плашка блока изменений с кнопками «Принять» / «Отклонить». */
+.desktop-diff-hunk {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-top: 1px solid var(--vscode-panel-border);
+  border-bottom: 1px solid var(--vscode-panel-border);
+  background: color-mix(in srgb, var(--vscode-foreground) 4%, var(--vscode-editor-background));
+  font-size: 11.5px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.desktop-diff-hunk.is-accepted .desktop-diff-hunk-label {
+  color: #1a7f37;
+}
+
+.desktop-diff-hunk-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-diff-hunk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  padding: 2px 7px 2px 4px;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.desktop-diff-hunk-btn .material-symbols-outlined {
+  font-size: 14px;
+}
+
+.desktop-diff-hunk-btn:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.desktop-diff-hunk-btn.is-accept[aria-pressed="true"] {
+  color: #1a7f37;
+  border-color: color-mix(in srgb, #1a7f37 45%, transparent);
+  background: color-mix(in srgb, #1a7f37 10%, transparent);
+}
+
+.desktop-diff-hunk-btn.is-reject:hover {
+  color: #cf222e;
+  border-color: color-mix(in srgb, #cf222e 45%, transparent);
+}
+
+.desktop-diff-grid .desktop-diff-line.is-accepted,
+.desktop-diff-grid .desktop-diff-num.is-accepted {
+  opacity: 0.6;
+}
+
+/* —— Общие элементы новых вкладок панели —— */
+.desktop-pane-head,
+.desktop-overview-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 10px 6px 14px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  font-size: 12.5px;
+}
+
+.desktop-pane-head > .material-symbols-outlined,
+.desktop-overview-head > .material-symbols-outlined {
+  font-size: 17px;
+  opacity: 0.8;
+}
+
+.desktop-pane-head-title,
+.desktop-overview-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.desktop-pane-icon-btn {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.desktop-pane-icon-btn:hover,
+.desktop-pane-icon-btn:focus-visible {
+  background: var(--vscode-toolbar-hoverBackground);
+  color: inherit;
+}
+
+.desktop-pane-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.desktop-pane-icon-btn:disabled:hover {
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+}
+
+.desktop-pane-icon-btn .material-symbols-outlined {
+  font-size: 17px;
+}
+
+.desktop-pane-note {
+  padding: 8px 10px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+}
+
+.desktop-pane-note-block {
+  padding: 18px;
+  font-size: 12.5px;
+}
+
+.desktop-pane-search {
+  flex: 0 0 auto;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--vscode-input-border);
+  border-radius: 7px;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  font: inherit;
+  font-size: 12px;
+}
+
+.desktop-pane-search::placeholder {
+  color: var(--vscode-input-placeholderForeground);
+}
+
+.desktop-pane-search:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 0;
+}
+
+/* —— Вкладка «Обзор» —— */
+.desktop-overview-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.desktop-overview-card {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--vscode-foreground) 2%, var(--vscode-editor-background));
+}
+
+.desktop-overview-card-title {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.desktop-overview-rows {
+  display: grid;
+  grid-template-columns: minmax(90px, max-content) minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.desktop-overview-rows dt {
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+}
+
+.desktop-overview-rows dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-overview-files {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.desktop-overview-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.desktop-overview-file-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-overview-file-stats {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.desktop-overview-file-stats .add { color: #1a7f37; }
+.desktop-overview-file-stats .del { color: #cf222e; }
+
+/* —— Вкладка «Браузер» —— */
+.desktop-browser-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.desktop-browser-url {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--vscode-input-border);
+  border-radius: 7px;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  font: inherit;
+  font-size: 12px;
+}
+
+.desktop-browser-url:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 0;
+}
+
+.desktop-browser-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.desktop-browser-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.desktop-browser-hint[hidden] {
+  display: none;
+}
+
+.desktop-browser-hint p {
+  margin: 0;
+  max-width: 360px;
+  line-height: 1.5;
+}
+
+.desktop-browser-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.desktop-browser-frame[hidden] {
+  display: none;
+}
+
+/* —— Вкладка «Открыть файл» —— */
+.desktop-file-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+}
+
+/* Переключатель «Текст / Изменения» в шапке вкладки файла. */
+.desktop-file-mode {
+  flex: 0 0 auto;
+  margin-left: 0;
+}
+
+.desktop-file-mode[hidden] {
+  display: none;
+}
+
+.desktop-file-list-col {
+  flex: 0 0 clamp(150px, 34%, 260px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 6px 8px 10px;
+  border-right: 1px solid var(--vscode-panel-border);
+}
+
+.desktop-file-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.desktop-file-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.desktop-file-row:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.desktop-file-row[aria-selected="true"] {
+  background: var(--desktop-selected-background);
+}
+
+.desktop-file-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Бейдж статуса изменённого файла (M/A/D/R/U) и счётчики строк. */
+.desktop-file-status {
+  display: inline-block;
+  flex: 0 0 12px;
+  width: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.desktop-file-status-M { color: var(--vscode-gitDecoration-modifiedResourceForeground, #895503); }
+.desktop-file-status-A,
+.desktop-file-status-U { color: var(--vscode-gitDecoration-addedResourceForeground, #1a7f37); }
+.desktop-file-status-D { color: var(--vscode-gitDecoration-deletedResourceForeground, #cf222e); }
+.desktop-file-status-R,
+.desktop-file-status-C { color: var(--vscode-gitDecoration-renamedResourceForeground, #0969da); }
+
+.desktop-file-stats {
+  flex: 0 0 auto;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.desktop-file-stats .add { color: #1a7f37; }
+.desktop-file-stats .del { color: #cf222e; }
+
+/* Каталоги дерева файлов. */
+.desktop-tree-dirrow {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.desktop-tree-dirrow:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.desktop-tree-dirrow > .material-symbols-outlined {
+  flex: 0 0 auto;
+  font-size: 15px;
+}
+
+.desktop-tree-dirrow > .desktop-tree-chevron {
+  opacity: 0.7;
+}
+
+.desktop-file-viewer {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+  background: var(--vscode-editor-background);
+}
+
+.desktop-file-meta {
+  position: sticky;
+  top: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-editor-background);
+  color: var(--vscode-descriptionForeground);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-file-code {
+  margin: 0;
+  padding: 10px 12px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+  tab-size: 4;
+}
+
+/* —— Мини-карта ходов в ленте чата ——
+   В Desktop полоски-маркеры чуть длиннее (12px вместо 8px); колонка карты
+   шире на столько же, чтобы маркеры по-прежнему стояли вплотную к
+   скроллбару 10px, а всплывающая подсказка сдвинута левее на их длину. */
+html[data-shell="desktop"] .feed-turn-map {
+  width: 14px;
+}
+
+html[data-shell="desktop"] .feed-turn-tick {
+  width: 12px;
+}
+
+html[data-shell="desktop"] .feed-turn-tip {
+  right: 30px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desktop-dock-tab-item,
+  .desktop-dock-pane,
+  .desktop-pane-icon-btn,
+  .desktop-dock-add-btn,
+  .desktop-dock-tab-close {
+    animation: none;
+    transition: none;
+  }
 }

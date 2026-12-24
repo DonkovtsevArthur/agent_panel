@@ -233,7 +233,28 @@ export type WebviewToHost =
   /** Toggle the fullscreen editor chat tab. */
   | { type: "toggleFullscreen" }
   /** The user answered a tool-approval prompt. */
-  | { type: "toolApprovalResult"; requestId: string; approved: boolean };
+  | { type: "toolApprovalResult"; requestId: string; approved: boolean }
+  /**
+   * The user answered (or dismissed) the `ask_question` card.
+   * `answer: null` = dismissed / cancelled.
+   */
+  | { type: "askQuestionResult"; requestId: string; answer: string | null }
+  // --- Git panel (desktop / VS Code) ---
+  | { type: "gitPanelRequest" }
+  | { type: "gitShowCommit"; hash: string }
+  | { type: "gitStagePaths"; paths: string[]; stage: boolean }
+  | { type: "gitDiscardPaths"; paths: string[] }
+  | { type: "gitCommit"; message: string; paths?: string[]; amend?: boolean }
+  | { type: "gitCheckoutBranch"; name: string }
+  | { type: "gitCreateBranch"; name: string; startPoint?: string }
+  | { type: "gitDeleteBranch"; name: string; force?: boolean }
+  | { type: "gitMergeBranch"; name: string }
+  | { type: "gitRebaseBranch"; name: string }
+  | { type: "gitCherryPick"; hash: string }
+  | { type: "gitReset"; hash: string; mode: "soft" | "mixed" | "hard" }
+  | { type: "gitPush"; setUpstream?: boolean }
+  | { type: "gitPull" }
+  | { type: "gitFetch" };
 
 // ---------------------------------------------------------------------------
 // Host -> webview payload shapes.
@@ -304,6 +325,8 @@ export interface ChatSurfaceState {
   agentName?: string;
   chatId?: string;
   chatTitle?: string;
+  /** Project (workspace folder) name shown in the chat header breadcrumb. */
+  workspaceName?: string;
   contextUsed?: number;
   contextMax?: number;
   contextBreakdown?: unknown;
@@ -312,6 +335,10 @@ export interface ChatSurfaceState {
   highlightMessageIndex?: number;
   branches?: unknown[];
   status?: UiStatusLike | null;
+  /** Current git branch of the workspace (optional). */
+  gitBranch?: string;
+  /** True when the workspace is inside a git work tree. */
+  gitAvailable?: boolean;
   totalInputTokens?: number;
   totalOutputTokens?: number;
   totalCacheReadTokens?: number;
@@ -564,7 +591,93 @@ export type HostToWebview =
   /** SCM discard aborted (no chat, a run is active, or the user kept changes). */
   | { type: "discardCancelled"; chatId?: string }
   /** Chat history wiped; the panel must reset feed + composer state. */
-  | { type: "cleared"; chatId?: string };
+  | { type: "cleared"; chatId?: string }
+  /**
+   * `ask_question` tool: render the interactive question card above the
+   * composer. The panel answers with `askQuestionResult`.
+   */
+  | {
+      type: "askQuestion";
+      requestId: string;
+      chatId?: string;
+      question: string;
+      options?: Array<{ label: string; description?: string }>;
+    }
+  // --- Git panel (desktop / VS Code) ---
+  | { type: "gitPanelData"; state: GitPanelState }
+  | { type: "gitCommitDiff"; hash: string; text: string; error?: string }
+  | {
+      type: "gitOpResult";
+      action: string;
+      ok: boolean;
+      error?: string;
+      output?: string;
+    };
+
+/** One decoration token parsed from `git log --format=%D`. */
+export interface GitGraphRef {
+  raw: string;
+  kind: "head" | "branch" | "remote" | "tag" | "other";
+  name: string;
+}
+
+export interface GitGraphCommit {
+  hash: string;
+  shortHash: string;
+  parents: string[];
+  author: string;
+  date: string;
+  subject: string;
+  refs: GitGraphRef[];
+}
+
+export interface GitGraphNode extends GitGraphCommit {
+  row: number;
+  column: number;
+}
+
+export interface GitGraphEdge {
+  fromRow: number;
+  fromColumn: number;
+  toRow: number;
+  toColumn: number;
+  firstParent: boolean;
+}
+
+export interface GitGraphLaneRow {
+  lanes: Array<string | null>;
+}
+
+export interface GitGraphLayout {
+  nodes: GitGraphNode[];
+  edges: GitGraphEdge[];
+  laneRows: GitGraphLaneRow[];
+  columnCount: number;
+}
+
+export interface GitBranchInfo {
+  name: string;
+  current: boolean;
+  remote: boolean;
+  upstream?: string;
+}
+
+export interface GitStatusFile {
+  path: string;
+  origPath?: string;
+  /** Two-char porcelain code, e.g. ` M`, `M `, `??`, `R `. */
+  status: string;
+  index: string;
+  worktree: string;
+}
+
+export interface GitPanelState {
+  head?: string;
+  branches: GitBranchInfo[];
+  files: GitStatusFile[];
+  layout: GitGraphLayout;
+  error?: string;
+}
 
 /** JSON-RPC methods: JetBrains Kotlin ↔ Node sidecar. */
 export type SidecarMethod =

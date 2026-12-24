@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Harbor Desktop</title>
   <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="xterm.css">
   <link rel="stylesheet" href="desktop.css">
   <script defer src="desktop.js"></script>
   <script defer src="marked.js"></script>
   <script defer src="panel.js"></script>
 </head>
 <body>
-  <p id="desktopStatus" class="desktop-status" role="status">Откройте папку, чтобы начать чат.</p>
+  <p id="desktopStatus" class="desktop-status" role="status" data-tauri-drag-region="deep">Откройте папку, чтобы начать чат.</p>
   <!-- PANEL -->
   <!-- Хром оболочки: при старте строки уходят в левую панель (desktop.ts). -->
   <div id="desktopRailFooter" class="desktop-rail-footer">
@@ -20,14 +21,14 @@
       <span class="desktop-settings-label">Настройки</span>
     </button>
   </div>
-  <div id="desktopSettingsChrome" class="desktop-settings-chrome">
+  <div id="desktopSettingsChrome" class="desktop-settings-chrome" data-tauri-drag-region="deep">
     <button class="desktop-back-btn" id="desktopBackToChat" type="button" aria-label="Вернуться к чату" title="Вернуться к чату">
       <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
       <span class="desktop-back-label">Вернуться к чату</span>
     </button>
   </div>
   <template id="desktopProjectTreeTemplate">
-    <div class="desktop-tree-heading">
+    <div class="desktop-tree-heading" data-tauri-drag-region="deep">
       <span class="agents-title">Проекты</span>
       <button class="icon-btn" id="desktopTreeAdd" type="button" aria-label="Добавить папку" title="Добавить папку">
         <span class="material-symbols-outlined" aria-hidden="true">create_new_folder</span>
@@ -35,45 +36,149 @@
     </div>
     <div class="desktop-tree" id="desktopProjectTree" aria-label="Папки проектов"></div>
   </template>
-  <div id="desktopTopActions" class="desktop-top-actions" hidden>
-    <button class="desktop-top-btn" id="desktopChangesBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="Изменения" aria-label="Изменения">
-      <span class="material-symbols-outlined" aria-hidden="true">difference</span>
-      <span class="desktop-top-label">Изменения</span>
-      <span class="material-symbols-outlined desktop-top-chevron" aria-hidden="true">expand_more</span>
-    </button>
-    <div class="desktop-top-menu" id="desktopChangesMenu" role="menu" hidden>
-      <button type="button" class="desktop-top-menu-item" data-scope="chat" role="menuitem">
-        <span class="material-symbols-outlined" aria-hidden="true">history</span>
-        <span>Изменения этого чата</span>
-      </button>
-      <button type="button" class="desktop-top-menu-item" data-scope="project" role="menuitem">
-        <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
-        <span>Все изменения проекта</span>
-      </button>
-    </div>
-  </div>
-  <dialog id="desktopChangesDialog" class="desktop-changes-dialog" aria-label="Изменения файлов">
-    <div class="desktop-changes-head">
-      <span class="material-symbols-outlined" aria-hidden="true">difference</span>
-      <div class="desktop-changes-titles">
-        <div class="desktop-changes-title" id="desktopChangesTitle">Изменения</div>
-        <div class="desktop-changes-summary" id="desktopChangesSummary"></div>
+  <aside id="desktopSidePanel" class="desktop-side-panel" aria-hidden="true">
+    <div class="desktop-dock-bar" data-tauri-drag-region>
+      <div class="desktop-dock-tabs" id="desktopDockTabs" role="tablist" aria-label="Вкладки панели" data-tauri-drag-region="deep"></div>
+      <div class="desktop-dock-add">
+        <button class="desktop-dock-add-btn" id="desktopDockAdd" type="button" aria-label="Новая вкладка" title="Новая вкладка" aria-haspopup="menu" aria-expanded="false" aria-controls="desktopDockMenu">
+          <span class="material-symbols-outlined" aria-hidden="true">add</span>
+        </button>
+        <div class="desktop-dock-menu" id="desktopDockMenu" role="menu" aria-label="Новая вкладка" hidden>
+          <button type="button" class="desktop-dock-menu-item" role="menuitem" data-kind="overview">
+            <span class="material-symbols-outlined" aria-hidden="true">tune</span>
+            <span class="desktop-dock-menu-label">Обзор</span>
+            <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>R</kbd></span>
+          </button>
+          <button type="button" class="desktop-dock-menu-item" role="menuitem" data-kind="browser">
+            <span class="material-symbols-outlined" aria-hidden="true">public</span>
+            <span class="desktop-dock-menu-label">Браузер</span>
+            <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>B</kbd></span>
+          </button>
+          <button type="button" class="desktop-dock-menu-item" role="menuitem" data-kind="terminal">
+            <span class="material-symbols-outlined" aria-hidden="true">terminal</span>
+            <span class="desktop-dock-menu-label">Терминал</span>
+            <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>T</kbd></span>
+          </button>
+          <button type="button" class="desktop-dock-menu-item" role="menuitem" data-kind="file">
+            <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
+            <span class="desktop-dock-menu-label">Открыть файл</span>
+            <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>P</kbd></span>
+          </button>
+          <div class="desktop-dock-menu-sep" role="separator"></div>
+          <button type="button" class="desktop-dock-menu-item" role="menuitem" data-kind="changes-chat">
+            <span class="material-symbols-outlined" aria-hidden="true">difference</span>
+            <span class="desktop-dock-menu-label">Изменения чата</span>
+            <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>H</kbd></span>
+          </button>
+          <button type="button" class="desktop-dock-menu-item" role="menuitem" data-kind="changes-project">
+            <span class="material-symbols-outlined" aria-hidden="true">difference</span>
+            <span class="desktop-dock-menu-label">Изменения проекта</span>
+            <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>A</kbd></span>
+          </button>
+          <button type="button" class="desktop-dock-menu-item" role="menuitem" data-kind="git">
+            <span class="material-symbols-outlined" aria-hidden="true">account_tree</span>
+            <span class="desktop-dock-menu-label">Git</span>
+            <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>G</kbd></span>
+          </button>
+        </div>
       </div>
-      <div class="desktop-changes-mode" id="desktopChangesMode" role="group" aria-label="Режим отображения">
-        <button type="button" class="desktop-changes-mode-btn" data-mode="split" aria-pressed="true" title="Рядом">Рядом</button>
-        <button type="button" class="desktop-changes-mode-btn" data-mode="unified" aria-pressed="false" title="Единый">Единый</button>
-      </div>
-      <button type="button" class="desktop-changes-close" id="desktopChangesClose" aria-label="Закрыть" title="Закрыть">
+      <button class="desktop-dock-close" id="desktopDockClose" type="button" aria-label="Закрыть панель" title="Закрыть панель">
         <span class="material-symbols-outlined" aria-hidden="true">close</span>
       </button>
     </div>
-    <div class="desktop-changes-body">
-      <div class="desktop-changes-list" id="desktopChangesList" role="listbox" aria-label="Изменённые файлы"></div>
-      <div class="desktop-changes-viewer" id="desktopChangesViewer">
-        <div class="desktop-changes-empty">Выберите файл, чтобы посмотреть изменения.</div>
+    <div class="desktop-dock-panes" id="desktopDockPanes">
+    <section id="desktopDockLauncher" class="desktop-dock-launcher" aria-label="Что открыть" hidden>
+      <div class="desktop-dock-launcher-title">Что открыть?</div>
+      <div class="desktop-dock-launcher-sub">Выберите вкладку — её можно закрыть или добавить ещё через «+».</div>
+      <div class="desktop-dock-launcher-list">
+        <button type="button" class="desktop-dock-launcher-item" data-kind="overview">
+          <span class="material-symbols-outlined" aria-hidden="true">tune</span>
+          <span class="desktop-dock-launcher-label">Обзор</span>
+          <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>R</kbd></span>
+        </button>
+        <button type="button" class="desktop-dock-launcher-item" data-kind="browser">
+          <span class="material-symbols-outlined" aria-hidden="true">public</span>
+          <span class="desktop-dock-launcher-label">Браузер</span>
+          <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>B</kbd></span>
+        </button>
+        <button type="button" class="desktop-dock-launcher-item" data-kind="terminal">
+          <span class="material-symbols-outlined" aria-hidden="true">terminal</span>
+          <span class="desktop-dock-launcher-label">Терминал</span>
+          <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>T</kbd></span>
+        </button>
+        <button type="button" class="desktop-dock-launcher-item" data-kind="file">
+          <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
+          <span class="desktop-dock-launcher-label">Открыть файл</span>
+          <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>P</kbd></span>
+        </button>
+        <div class="desktop-dock-launcher-sep" role="separator"></div>
+        <button type="button" class="desktop-dock-launcher-item" data-kind="changes-chat">
+          <span class="material-symbols-outlined" aria-hidden="true">difference</span>
+          <span class="desktop-dock-launcher-label">Изменения чата</span>
+          <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>H</kbd></span>
+        </button>
+        <button type="button" class="desktop-dock-launcher-item" data-kind="changes-project">
+          <span class="material-symbols-outlined" aria-hidden="true">difference</span>
+          <span class="desktop-dock-launcher-label">Изменения проекта</span>
+          <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>A</kbd></span>
+        </button>
+        <button type="button" class="desktop-dock-launcher-item" data-kind="git">
+          <span class="material-symbols-outlined" aria-hidden="true">account_tree</span>
+          <span class="desktop-dock-launcher-label">Git</span>
+          <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>G</kbd></span>
+        </button>
       </div>
+    </section>
+    <section id="desktopChangesPanel" class="desktop-changes-panel" role="tabpanel" aria-label="Изменения файлов" hidden>
+      <div class="desktop-changes-head">
+        <span class="material-symbols-outlined" aria-hidden="true">difference</span>
+        <div class="desktop-changes-titles">
+          <div class="desktop-changes-title" id="desktopChangesTitle">Изменения</div>
+          <div class="desktop-changes-summary" id="desktopChangesSummary"></div>
+        </div>
+      </div>
+      <div class="desktop-changes-toolbar">
+        <div class="desktop-changes-scope" id="desktopChangesScope" role="group" aria-label="Область изменений">
+          <button type="button" class="desktop-changes-scope-btn" data-scope="chat" aria-pressed="true" title="Изменения этого чата (⌃⌘H)">
+            <span>Чат</span>
+            <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>H</kbd></span>
+          </button>
+          <button type="button" class="desktop-changes-scope-btn" data-scope="project" aria-pressed="false" title="Все изменения проекта (⌃⌘A)">
+            <span>Проект</span>
+            <span class="desktop-dock-keys" aria-hidden="true"><kbd>⌃</kbd><kbd>⌘</kbd><kbd>A</kbd></span>
+          </button>
+        </div>
+        <div class="desktop-changes-mode" id="desktopChangesMode" role="group" aria-label="Режим отображения">
+          <button type="button" class="desktop-changes-mode-btn" data-mode="split" aria-pressed="true" title="Рядом">Рядом</button>
+          <button type="button" class="desktop-changes-mode-btn" data-mode="unified" aria-pressed="false" title="Единый">Единый</button>
+        </div>
+      </div>
+      <div class="desktop-changes-body">
+        <div class="desktop-changes-list" id="desktopChangesList" role="listbox" aria-label="Изменённые файлы"></div>
+        <div class="desktop-changes-viewer" id="desktopChangesViewer">
+          <div class="desktop-changes-empty">Выберите файл, чтобы посмотреть изменения.</div>
+        </div>
+      </div>
+    </section>
+    <section id="desktopGitPanel" class="desktop-git-panel" role="tabpanel" aria-label="Git" hidden></section>
     </div>
-  </dialog>
+  </aside>
+  <div id="desktopWindowControls" class="desktop-window-controls" hidden>
+    <button class="desktop-window-btn" id="desktopWinMin" type="button" aria-label="Свернуть" title="Свернуть">
+      <span class="material-symbols-outlined" aria-hidden="true">remove</span>
+    </button>
+    <button class="desktop-window-btn" id="desktopWinMax" type="button" aria-label="Развернуть" title="Развернуть">
+      <span class="material-symbols-outlined" aria-hidden="true">check_box_outline_blank</span>
+    </button>
+    <button class="desktop-window-btn desktop-window-close" id="desktopWinClose" type="button" aria-label="Закрыть" title="Закрыть">
+      <span class="material-symbols-outlined" aria-hidden="true">close</span>
+    </button>
+  </div>
+  <div id="desktopTopActions" class="desktop-top-actions" hidden>
+    <button class="desktop-dock-toggle" id="desktopDockToggle" type="button" title="Панели: обзор (⌃⌘R), браузер (⌃⌘B), терминал (⌃⌘T), файл (⌃⌘P), изменения (⌃⌘H / ⌃⌘A), Git (⌃⌘G)" aria-label="Панели" aria-expanded="false" aria-controls="desktopSidePanel">
+      <span class="material-symbols-outlined" aria-hidden="true">dock_to_left</span>
+    </button>
+  </div>
   <dialog id="desktopApproval">
     <form method="dialog">
       <h2>Разрешить вызов инструмента?</h2>

@@ -5,6 +5,7 @@
   import { forceHarborUiRepaint, harborHostAvailable } from "./06-jetbrains-polyfills.js";
   import { attachmentLooksLikeImage, closeMentionMenu, findMentionAtCursor, parseMentionTarget, pathBasename, renderAttachPreview } from "./07-composer-dom.js";
   import { autoResizePrompt, persistDraftPrompt } from "./08-scroll-and-turns.js";
+  import { clearStoppedRunArtifacts, sealToolGroups } from "./09-timeline-tools.js";
   import { showScreen } from "./10-navigation-search.js";
   import { focusPrompt } from "./15-plan-build-scm.js";
   import { escapeHtml, isFilePath } from "./lib/markdown-prep.js";
@@ -12,6 +13,7 @@
   import { appendMessage, showCopyToast } from "./17-message-render.js";
   import { cancelQueueDrainFallback, getSelectedModel, normalizeAgentModeUi, setAgentMode, setBusy } from "./18-pickers-and-send.js";
   import { userSlashCommands } from "./20-message-router.js";
+  import { clearAskQuestionCard } from "./20b-question-card.js";
   let pendingSelections = [];
   export let pendingMentions = [];
   let drainingQueue = false;
@@ -294,6 +296,19 @@
         row.appendChild(meta);
       }
 
+      const sendNowBtn = document.createElement("button");
+      sendNowBtn.type = "button";
+      sendNowBtn.className = "message-queue-send";
+      sendNowBtn.title = t("queueSendNow");
+      sendNowBtn.setAttribute("aria-label", t("queueSendNow"));
+      sendNowBtn.dataset.queueId = item.id;
+      const sendNowIcon = document.createElement("span");
+      sendNowIcon.className = "material-symbols-outlined";
+      sendNowIcon.setAttribute("aria-hidden", "true");
+      sendNowIcon.textContent = "send";
+      sendNowBtn.appendChild(sendNowIcon);
+      row.appendChild(sendNowBtn);
+
       const removeBtn = document.createElement("button");
       removeBtn.type = "button";
       removeBtn.className = "message-queue-remove";
@@ -321,6 +336,37 @@
       messageQueues.set(panelState.activeChatId, next);
     }
     renderMessageQueue();
+  }
+
+  /**
+   * Force a queued message into work right now: drop it from the queue and
+   * dispatch it immediately. The host aborts the current run on the new
+   * "send" ("new-run"), so the panel drops the interrupted turn's unsealed
+   * output the way Stop does; the rest of the queue waits for the new run.
+   */
+  export function sendQueuedMessageNow(queueId) {
+    const queue = getActiveQueue();
+    const index = queue.findIndex((item) => item.id === queueId);
+    if (index < 0) {
+      return false;
+    }
+    const [item] = queue.splice(index, 1);
+    if (panelState.activeChatId) {
+      messageQueues.set(panelState.activeChatId, queue);
+    }
+    renderMessageQueue();
+    if (!item) {
+      return false;
+    }
+    if (panelState.busy) {
+      clearStoppedRunArtifacts();
+      sealToolGroups();
+      if (panelState.activeChatId) {
+        clearAskQuestionCard(panelState.activeChatId);
+      }
+    }
+    dispatchQueuedSend(item);
+    return true;
   }
 
   export function restoreQueuedMessage(queueId) {

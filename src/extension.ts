@@ -25,6 +25,12 @@ import {
 import { warmUpAgentRuntime } from "./runtimeWarmup";
 import { registerHarborLanguageModelProvider } from "./lmProvider";
 import { setPluginAuthLoginUrlOpener } from "./plugins/authRuntime";
+import {
+  deployDesktop,
+  desktopPayloadRoot,
+  loadDesktopManifest,
+} from "./desktopDeploy";
+import { launchDesktop } from "./desktopLauncher";
 
 export function activate(context: vscode.ExtensionContext): void {
   setPluginAuthLoginUrlOpener((url) => {
@@ -105,6 +111,21 @@ export function activate(context: vscode.ExtensionContext): void {
   updateRuntimeItem();
   context.subscriptions.push(runtimeItem);
 
+  // Кнопка запуска Harbor Desktop — только если VSIX собран с payload Desktop
+  // (per-platform vsix из scripts/build-harbor-desktop-vsix.sh).
+  const desktopManifest = loadDesktopManifest(context.extensionPath);
+  if (desktopManifest) {
+    const desktopItem = vscode.window.createStatusBarItem(
+      vscode.StatusBarAlignment.Left,
+      95
+    );
+    desktopItem.command = "agentPanel.openDesktop";
+    desktopItem.text = "$(device-desktop) Harbor Desktop";
+    desktopItem.tooltip = `Harbor Desktop ${desktopManifest.desktopVersion}: развернуть и открыть на текущем проекте`;
+    desktopItem.show();
+    context.subscriptions.push(desktopItem);
+  }
+
   startEditorContextTracking(context.subscriptions);
   startTerminalOutputTracking(context.subscriptions);
   registerGitDiffProvider(context.subscriptions);
@@ -147,6 +168,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("agentPanel.gennadiyLogin", async () => {
       const { openGennadiyAuthLogin } = await import("./gennadiyAuthLogin");
       await openGennadiyAuthLogin();
+    }),
+    vscode.commands.registerCommand("agentPanel.openDesktop", async () => {
+      await openHarborDesktop(context);
     }),
     vscode.commands.registerCommand(
       "agentPanel.openCommitMessageSettings",
@@ -198,6 +222,63 @@ export function activate(context: vscode.ExtensionContext): void {
 }
 
 export function deactivate(): void {}
+
+/**
+ * Разворачивает и запускает Harbor Desktop из payload расширения
+ * (портативный архив: у пользователя не запускается exe-установщик).
+ */
+async function openHarborDesktop(context: vscode.ExtensionContext): Promise<void> {
+  let ru = true;
+  try {
+    ru = resolveUiLanguage(getConfig().language) === "ru";
+  } catch {
+    /* default to Russian on config errors */
+  }
+  const t = (ruText: string, enText: string): string => (ru ? ruText : enText);
+  try {
+    const manifest = loadDesktopManifest(context.extensionPath);
+    if (!manifest) {
+      void vscode.window.showWarningMessage(
+        t(
+          "В этом VSIX нет Harbor Desktop. Установите сборку вашей платформы (…-desktop-win-x64.vsix).",
+          "This VSIX has no Harbor Desktop payload. Install the build for your platform (…-desktop-win-x64.vsix)."
+        )
+      );
+      return;
+    }
+    const projectDir = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
+    const outcome = await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: `Harbor Desktop ${manifest.desktopVersion}`,
+        cancellable: false,
+      },
+      async (progress) => {
+        const deployed = await deployDesktop(
+          desktopPayloadRoot(context.extensionPath),
+          manifest,
+          { progress: (message) => progress.report({ message }) }
+        );
+        const launched = launchDesktop(deployed.installRoot, projectDir);
+        return { deployed, launched };
+      }
+    );
+    void vscode.window.showInformationMessage(
+      outcome.deployed.alreadyDeployed
+        ? t(
+            `Harbor Desktop ${outcome.deployed.version} уже развёрнут: ${outcome.deployed.installRoot}`,
+            `Harbor Desktop ${outcome.deployed.version} is already deployed: ${outcome.deployed.installRoot}`
+          )
+        : t(
+            `Harbor Desktop ${outcome.deployed.version} развёрнут и запущен: ${outcome.deployed.installRoot}`,
+            `Harbor Desktop ${outcome.deployed.version} deployed and launched: ${outcome.deployed.installRoot}`
+          )
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    void vscode.window.showErrorMessage(`Harbor Desktop: ${message}`);
+  }
+}
 
 /**
  * Trust-on-first-use consent for internal CAs (tlsPolicy): modal with the

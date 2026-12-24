@@ -2211,7 +2211,13 @@ async function createLiveSession(
   const loadoutSessionRef: { session?: any } = {};
   const customTools: any[] = [
     ...extraTools,
-    ...(enableAskQuestion ? [createAskQuestionTool(createPiTool)] : []),
+    ...(enableAskQuestion
+      ? [
+          createAskQuestionTool(createPiTool, {
+            chatId: String(options.chatId || "default"),
+          }),
+        ]
+      : []),
     createFetchWebContentTool(createPiTool),
   ];
   for (const pluginTool of pluginToolRows) {

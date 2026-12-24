@@ -14,7 +14,12 @@ Module._load = function (request, ...rest) {
 
 const {
   askQuestionInputSchema,
+  cancelPendingAskQuestions,
   createAskQuestionTool,
+  parseAskQuestionOptions,
+  resolveAskQuestionAnswer,
+  setAskQuestionHook,
+  waitForAskQuestionAnswer,
 } = require(path.join(OUT, "askQuestionTool.js"));
 const {
   createFetchWebContentTool,
@@ -47,6 +52,89 @@ test("ask_question asks through the tool contract", async () => {
   // Headless stub: no quick pick / input box → cancelled answer, no throw.
   const cancelled = await tool.execute({ question: "Что делаем?" });
   assert.match(String(cancelled), /не ответил|did not answer|не удалось/);
+});
+
+test("ask_question renders through the host hook and returns the user's answer", async () => {
+  created.length = 0;
+  const seen = [];
+  setAskQuestionHook(async (request) => {
+    seen.push(request);
+    return "Первый";
+  });
+  try {
+    const tool = createAskQuestionTool(createTool, { chatId: "chat-1" });
+    const answer = await tool.execute({
+      question: "Что делаем?",
+      options: [
+        { label: "Первый", description: "Подробности" },
+        "Второй",
+      ],
+    });
+    assert.equal(answer, "Первый");
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].chatId, "chat-1");
+    assert.equal(seen[0].question, "Что делаем?");
+    assert.deepEqual(seen[0].options, [
+      { label: "Первый", description: "Подробности" },
+      { label: "Второй" },
+    ]);
+  } finally {
+    setAskQuestionHook(undefined);
+  }
+});
+
+test("ask_question treats a dismissed card as cancelled, not an exception", async () => {
+  created.length = 0;
+  setAskQuestionHook(async () => null);
+  try {
+    const tool = createAskQuestionTool(createTool);
+    const result = await tool.execute({ question: "Что делаем?" });
+    assert.match(String(result), /не ответил|did not answer/);
+  } finally {
+    setAskQuestionHook(undefined);
+  }
+});
+
+test("ask_question falls back to native UI when the hook has no panel", async () => {
+  created.length = 0;
+  setAskQuestionHook(async () => undefined);
+  try {
+    const tool = createAskQuestionTool(createTool);
+    const result = await tool.execute({ question: "Что делаем?" });
+    assert.match(String(result), /не ответил|did not answer|не удалось/);
+  } finally {
+    setAskQuestionHook(undefined);
+  }
+});
+
+test("ask_question option parser accepts strings and {label, description}", () => {
+  const parsed = parseAskQuestionOptions([
+    "Один",
+    { label: "Два", description: "  пояснение  " },
+    { label: "  " },
+    { title: "Три" },
+    42,
+  ]);
+  assert.deepEqual(parsed, [
+    { label: "Один" },
+    { label: "Два", description: "пояснение" },
+    { label: "Три" },
+  ]);
+  assert.deepEqual(parseAskQuestionOptions("not an array"), []);
+});
+
+test("ask_question pending answers resolve and cancel per chat", async () => {
+  const resolved = waitForAskQuestionAnswer("q-resolve", 5000, "chat-1");
+  resolveAskQuestionAnswer("q-resolve", "Готово");
+  assert.equal(await resolved, "Готово");
+
+  const chatOne = waitForAskQuestionAnswer("q-chat-1", 5000, "chat-1");
+  const chatTwo = waitForAskQuestionAnswer("q-chat-2", 5000, "chat-2");
+  cancelPendingAskQuestions("chat-1");
+  assert.equal(await chatOne, null);
+  // Another chat's pending question is untouched by a per-chat cancel.
+  resolveAskQuestionAnswer("q-chat-2", "Осталось");
+  assert.equal(await chatTwo, "Осталось");
 });
 
 test("fetch_web_content rejects non-http URLs without touching the network", async () => {

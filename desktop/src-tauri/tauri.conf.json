@@ -12,14 +12,17 @@
     "windows": [{
       "label": "main",
       "title": "Harbor Desktop",
-      "width": 1080,
-      "height": 720,
+      "width": 1440,
+      "height": 900,
       "minWidth": 480,
       "minHeight": 420,
-      "dragDropEnabled": false
+      "visible": false,
+      "dragDropEnabled": false,
+      "titleBarStyle": "Overlay",
+      "hiddenTitle": true
     }],
     "security": {
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'"
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; frame-src http: https:; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'"
     }
   },
   "bundle": {

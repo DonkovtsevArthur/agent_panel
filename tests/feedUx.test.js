@@ -32,7 +32,6 @@ test("feed UX is wired into message rendering and the router", () => {
 test("feed UX styles exist", () => {
   for (const cls of [
     "feed-jump",
-    "feed-sticky-question",
     "feed-turn-map",
     "feed-time-sep",
     "msg-meta",
@@ -99,10 +98,10 @@ test("store migration backfills legacy message times", () => {
   assert.equal(out[1].ts, 7000);
 });
 
-test("turn map ticks sit right next to the 10px chat scrollbar", () => {
-  assert.match(styles, /#messages::-webkit-scrollbar \{\s*width: 10px;/);
-  assert.match(styles, /\.feed-turn-map \{[^}]*right: 10px;[^}]*width: 10px;/);
-  assert.match(styles, /\.feed-turn-tick \{[^}]*left: 1px;[^}]*width: 8px;/);
+test("turn map ticks sit right next to the 7px chat scrollbar", () => {
+  assert.match(styles, /#messages::-webkit-scrollbar \{\s*width: 7px;/);
+  assert.match(styles, /\.feed-turn-map \{[^}]*right: 7px;[^}]*width: 7px;/);
+  assert.match(styles, /\.feed-turn-tick \{[^}]*left: 1px;[^}]*width: 5px;/);
   // Compact stack at an even step, vertically centered — not by scroll offset.
   assert.match(panel, /(?:const|var|let) FEED_TICK_STEP = 8;/);
   assert.match(panel, /const stackTop = Math\.max\(0, \(track - stackHeight\) \/ 2\);/);

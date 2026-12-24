@@ -20,6 +20,24 @@ export type FileDiffPayload = {
   binary: boolean;
 };
 
+/** Непрерывный блок изменённых строк (без общих строк между ними). */
+export type DiffHunk = {
+  id: string;
+  start: number;
+  end: number;
+  oldStart: number;
+  oldCount: number;
+  newStart: number;
+  newCount: number;
+};
+
+/** Кнопки «Принять» / «Отклонить» у блока изменений (как в ревью VS Code). */
+export type DiffHunkActions = {
+  accepted?: ReadonlySet<string>;
+  onAccept?: (hunk: DiffHunk) => void;
+  onReject?: (hunk: DiffHunk) => void;
+};
+
 const MAX_LCS_CELLS = 4_000_000;
 
 function splitLines(text: string): string[] {
@@ -154,6 +172,82 @@ export function toSideBySide(ops: DiffOp[]): SideBySideRow[] {
   return rows;
 }
 
+/** Блоки изменений: подряд идущие `del`/`add`, разделённые общими строками. */
+export function computeHunks(ops: DiffOp[]): DiffHunk[] {
+  const hunks: DiffHunk[] = [];
+  let index = 0;
+  while (index < ops.length) {
+    if (ops[index].kind === "equal") {
+      index++;
+      continue;
+    }
+    const start = index;
+    let oldStart = 0;
+    let oldCount = 0;
+    let newStart = 0;
+    let newCount = 0;
+    while (index < ops.length && ops[index].kind !== "equal") {
+      const op = ops[index];
+      if (op.kind === "del") {
+        if (oldCount === 0) oldStart = op.oldLine;
+        oldCount++;
+      } else if (op.kind === "add") {
+        if (newCount === 0) newStart = op.newLine;
+        newCount++;
+      }
+      index++;
+    }
+    hunks.push({
+      id: `${oldStart}:${oldCount}:${newStart}:${newCount}`,
+      start,
+      end: index,
+      oldStart,
+      oldCount,
+      newStart,
+      newCount,
+    });
+  }
+  return hunks;
+}
+
+/**
+ * Текст файла, где перечисленные блоки откатаны к старым строкам, а
+ * остальные изменения оставлены как в рабочей копии.
+ */
+export function textWithRevertedHunks(
+  diff: FileDiffPayload,
+  ops: DiffOp[],
+  reverted: ReadonlySet<string>
+): string {
+  const hunks = computeHunks(ops);
+  const hunkOfOp = new Map<number, DiffHunk>();
+  for (const hunk of hunks) {
+    for (let index = hunk.start; index < hunk.end; index++) hunkOfOp.set(index, hunk);
+  }
+  const lines: string[] = [];
+  for (let index = 0; index < ops.length; index++) {
+    const op = ops[index];
+    if (op.kind === "equal") {
+      lines.push(op.text);
+      continue;
+    }
+    const hunk = hunkOfOp.get(index);
+    const isReverted = hunk ? reverted.has(hunk.id) : false;
+    if (isReverted) {
+      if (op.kind === "del") lines.push(op.text);
+    } else if (op.kind === "add") {
+      lines.push(op.text);
+    }
+  }
+  const allReverted = hunks.every((hunk) => reverted.has(hunk.id));
+  const reference = allReverted ? diff.old : diff.new;
+  const eol = reference.includes("\r\n") ? "\r\n" : "\n";
+  const trailing = /\r?\n$/.test(reference);
+  if (!lines.length) return trailing && reference ? eol : "";
+  const joined = lines.join(eol);
+  return trailing ? joined + eol : joined;
+}
+
 export function diffTotals(ops: DiffOp[]): { added: number; removed: number } {
   let added = 0;
   let removed = 0;
@@ -173,12 +267,48 @@ function cell(className: string, text = ""): HTMLDivElement {
 
 export type DiffViewMode = "split" | "unified";
 
+function hunkControls(
+  hunk: DiffHunk,
+  ordinal: number,
+  accepted: boolean,
+  actions: DiffHunkActions
+): HTMLDivElement {
+  const row = document.createElement("div");
+  row.className = "desktop-diff-hunk" + (accepted ? " is-accepted" : "");
+  row.dataset.hunk = hunk.id;
+  const label = document.createElement("span");
+  label.className = "desktop-diff-hunk-label";
+  label.textContent = accepted ? `Изменение ${ordinal} · принято` : `Изменение ${ordinal}`;
+  row.append(label);
+  if (actions.onAccept) {
+    const accept = document.createElement("button");
+    accept.type = "button";
+    accept.className = "desktop-diff-hunk-btn is-accept";
+    accept.setAttribute("aria-pressed", accepted ? "true" : "false");
+    accept.title = accepted ? "Снять отметку «принято»" : "Принять изменение";
+    accept.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">check</span>${accepted ? "Принято" : "Принять"}`;
+    accept.addEventListener("click", () => actions.onAccept?.(hunk));
+    row.append(accept);
+  }
+  if (actions.onReject) {
+    const reject = document.createElement("button");
+    reject.type = "button";
+    reject.className = "desktop-diff-hunk-btn is-reject";
+    reject.title = "Отклонить изменение — вернуть строки из HEAD";
+    reject.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">undo</span>Отклонить`;
+    reject.addEventListener("click", () => actions.onReject?.(hunk));
+    row.append(reject);
+  }
+  return row;
+}
+
 /** Отрисовать diff в контейнере (контейнер очищается). */
 export function renderFileDiff(
   container: HTMLElement,
   path: string,
   diff: FileDiffPayload,
-  mode: DiffViewMode
+  mode: DiffViewMode,
+  actions?: DiffHunkActions
 ): void {
   container.replaceChildren();
   if (diff.binary) {
@@ -217,6 +347,26 @@ export function renderFileDiff(
     return;
   }
 
+  const hunks = computeHunks(ops);
+  const hunkStart = new Map<number, { hunk: DiffHunk; ordinal: number }>();
+  const hunkOfOp = new Map<number, DiffHunk>();
+  hunks.forEach((hunk, index) => {
+    hunkStart.set(hunk.start, { hunk, ordinal: index + 1 });
+    for (let opIndex = hunk.start; opIndex < hunk.end; opIndex++) hunkOfOp.set(opIndex, hunk);
+  });
+  const review = actions && (actions.onAccept || actions.onReject) ? actions : undefined;
+  const isAccepted = (opIndex: number): boolean => {
+    const hunk = hunkOfOp.get(opIndex);
+    return !!hunk && !!actions?.accepted?.has(hunk.id);
+  };
+  const controlsFor = (opIndex: number): HTMLElement | null => {
+    const entry = hunkStart.get(opIndex);
+    if (!entry || !review) return null;
+    return hunkControls(entry.hunk, entry.ordinal, isAccepted(opIndex), review);
+  };
+  const withAccepted = (base: string, opIndex: number): string =>
+    isAccepted(opIndex) ? base + " is-accepted" : base;
+
   const grid = document.createElement("div");
   grid.className = mode === "unified" ? "desktop-diff-grid is-unified" : "desktop-diff-grid";
 
@@ -227,7 +377,10 @@ export function renderFileDiff(
     );
     head.style.gridColumn = "1 / -1";
     grid.append(head);
-    for (const op of ops) {
+    for (let index = 0; index < ops.length; index++) {
+      const op = ops[index];
+      const controls = controlsFor(index);
+      if (controls) grid.append(controls);
       if (op.kind === "equal") {
         grid.append(
           cell("desktop-diff-num", String(op.oldLine)),
@@ -236,15 +389,15 @@ export function renderFileDiff(
         );
       } else if (op.kind === "del") {
         grid.append(
-          cell("desktop-diff-num is-del", String(op.oldLine)),
-          cell("desktop-diff-num is-del", ""),
-          cell("desktop-diff-line is-del", "- " + op.text)
+          cell(withAccepted("desktop-diff-num is-del", index), String(op.oldLine)),
+          cell(withAccepted("desktop-diff-num is-del", index), ""),
+          cell(withAccepted("desktop-diff-line is-del", index), "- " + op.text)
         );
       } else {
         grid.append(
-          cell("desktop-diff-num is-add", ""),
-          cell("desktop-diff-num is-add", String(op.newLine)),
-          cell("desktop-diff-line is-add", "+ " + op.text)
+          cell(withAccepted("desktop-diff-num is-add", index), ""),
+          cell(withAccepted("desktop-diff-num is-add", index), String(op.newLine)),
+          cell(withAccepted("desktop-diff-line is-add", index), "+ " + op.text)
         );
       }
     }
@@ -254,24 +407,58 @@ export function renderFileDiff(
     const newHead = cell("desktop-diff-head", "Стало (рабочая копия)");
     newHead.style.gridColumn = "3 / 5";
     grid.append(oldHead, newHead);
-    for (const row of toSideBySide(ops)) {
-      if (row.old) {
-        const cls = row.old.kind === "del" ? " is-del" : "";
+    let index = 0;
+    while (index < ops.length) {
+      const op = ops[index];
+      if (op.kind === "equal") {
         grid.append(
-          cell("desktop-diff-num" + cls, String(row.old.line)),
-          cell("desktop-diff-line" + cls, row.old.text)
+          cell("desktop-diff-num", String(op.oldLine)),
+          cell("desktop-diff-line", op.text),
+          cell("desktop-diff-num", String(op.newLine)),
+          cell("desktop-diff-line", op.text)
         );
-      } else {
-        grid.append(cell("desktop-diff-num desktop-diff-blank"), cell("desktop-diff-line desktop-diff-blank"));
+        index++;
+        continue;
       }
-      if (row.new) {
-        const cls = row.new.kind === "add" ? " is-add" : "";
-        grid.append(
-          cell("desktop-diff-num" + cls, String(row.new.line)),
-          cell("desktop-diff-line" + cls, row.new.text)
-        );
-      } else {
-        grid.append(cell("desktop-diff-num desktop-diff-blank"), cell("desktop-diff-line desktop-diff-blank"));
+      const controls = controlsFor(index);
+      if (controls) grid.append(controls);
+      const dels: { line: number; text: string; accepted: boolean }[] = [];
+      const adds: { line: number; text: string; accepted: boolean }[] = [];
+      while (index < ops.length && ops[index].kind !== "equal") {
+        const next = ops[index];
+        const accepted = isAccepted(index);
+        if (next.kind === "del") dels.push({ line: next.oldLine, text: next.text, accepted });
+        else if (next.kind === "add") adds.push({ line: next.newLine, text: next.text, accepted });
+        index++;
+      }
+      const count = Math.max(dels.length, adds.length);
+      for (let row = 0; row < count; row++) {
+        const oldItem = dels[row];
+        if (oldItem) {
+          const oldCls = " is-del" + (oldItem.accepted ? " is-accepted" : "");
+          grid.append(
+            cell("desktop-diff-num" + oldCls, String(oldItem.line)),
+            cell("desktop-diff-line" + oldCls, oldItem.text)
+          );
+        } else {
+          grid.append(
+            cell("desktop-diff-num desktop-diff-blank"),
+            cell("desktop-diff-line desktop-diff-blank")
+          );
+        }
+        const newItem = adds[row];
+        if (newItem) {
+          const newCls = " is-add" + (newItem.accepted ? " is-accepted" : "");
+          grid.append(
+            cell("desktop-diff-num" + newCls, String(newItem.line)),
+            cell("desktop-diff-line" + newCls, newItem.text)
+          );
+        } else {
+          grid.append(
+            cell("desktop-diff-num desktop-diff-blank"),
+            cell("desktop-diff-line desktop-diff-blank")
+          );
+        }
       }
     }
   }

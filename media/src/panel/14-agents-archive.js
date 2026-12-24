@@ -1,4 +1,5 @@
   import { host, t, UI_LANG } from "./01-bootstrap-i18n.js";
+  import { panelState } from "./lib/panel-state.js";
   import { agentsListEl, agentsScreen, archiveListEl, chatAgentNameEl, deleteAllArchiveBtn, openArchiveBtn } from "./02-dom-refs.js";
   import { DELETE_ICON, RESTORE_ICON } from "./04-i18n-apply.js";
   import { modeDisplayName } from "./08-scroll-and-turns.js";
@@ -160,24 +161,30 @@
     }
   }
 
+  /**
+   * Colored dot status in the chat list (same in Desktop, VS Code and
+   * JetBrains): running — pulsing in the mode accent, success — green,
+   * error — red.
+   */
   function agentStatusHtml(a) {
     if (a.runState === "running") {
       const mode = String(a.runMode || "").trim();
+      const modeAttr = mode ? ` data-mode="${escapeHtml(mode)}"` : "";
       return (
-        `<span class="agent-list-status is-running"${mode ? ` data-mode="${escapeHtml(mode)}"` : ""} role="img" aria-label="${escapeHtml(t("agentRunRunning"))}" title="${escapeHtml(t("agentRunRunning"))}">` +
-        `<span class="material-symbols-outlined" aria-hidden="true">progress_activity</span></span>`
+        `<span class="agent-list-status is-running"${modeAttr} role="img" aria-label="${escapeHtml(t("agentRunRunning"))}" title="${escapeHtml(t("agentRunRunning"))}">` +
+        `<span class="agent-run-dot"></span></span>`
       );
     }
     if (a.runState === "error") {
       return (
         `<span class="agent-list-status is-error" role="img" aria-label="${escapeHtml(t("agentRunError"))}" title="${escapeHtml(t("agentRunError"))}">` +
-        `<span class="material-symbols-outlined" aria-hidden="true">error</span></span>`
+        `<span class="agent-run-dot"></span></span>`
       );
     }
     if (a.runState === "success") {
       return (
-        `<span class="agent-list-status is-unread" role="img" aria-label="${escapeHtml(t("agentUnread"))}" title="${escapeHtml(t("agentUnread"))}">` +
-        `<span class="agent-unread-dot"></span></span>`
+        `<span class="agent-list-status is-unread" role="img" aria-label="${escapeHtml(t("agentRunDone"))}" title="${escapeHtml(t("agentRunDone"))}">` +
+        `<span class="agent-run-dot"></span></span>`
       );
     }
     if (a.pinned) {
@@ -189,8 +196,8 @@
     return `<span class="agent-list-status" aria-hidden="true"></span>`;
   }
 
-  /** Строка мета: «Работает · модель», «Ошибка · 10:02», «модель · 14:20 · +87 −3». */
-  function fillAgentMeta(metaEl, a, group) {
+  /** Строка мета: «Работает», «Ошибка», «+87 −3». */
+  function fillAgentMeta(metaEl, a) {
     metaEl.replaceChildren();
     const parts = [];
     const add = (text, cls) => {
@@ -201,21 +208,10 @@
       span.textContent = text;
       parts.push(span);
     };
-    const model = shortModelChip(a.model);
-    const hasModel = model && model !== "—";
     if (a.runState === "running") {
       add(t("agentRunRunning"), "agent-meta-running");
-      if (hasModel) {
-        add(model);
-      }
     } else if (a.runState === "error") {
       add(t("agentRunErrorShort"), "agent-meta-error");
-      add(agentTimeLabel(a, group));
-    } else {
-      if (hasModel) {
-        add(model);
-      }
-      add(agentTimeLabel(a, group));
     }
     const added = Number(a.diffAdded) || 0;
     const removed = Number(a.diffRemoved) || 0;
@@ -335,7 +331,6 @@
 
     const frag = document.createDocumentFragment();
     for (const a of shown) {
-      const dateGroup = agentDateGroup(a.ts);
       const block = document.createElement("div");
       block.className = "agent-block";
       block.dataset.agent = a.id;
@@ -355,7 +350,6 @@
           : "") +
         `</div>` +
         `<div class="agent-meta"></div>` +
-        `<div class="agent-preview"></div>` +
         `</div>` +
         `</div>` +
         `<button type="button" class="agent-more" data-agent-menu="${escapeHtml(a.id)}" title="${escapeHtml(t("agentMenu"))}" aria-label="${escapeHtml(t("agentMenu"))}" aria-haspopup="menu" aria-expanded="false">` +
@@ -367,13 +361,7 @@
       if (badge) {
         badge.textContent = modeDisplayName(a.mode);
       }
-      fillAgentMeta(block.querySelector(".agent-meta"), a, dateGroup);
-      const preview = block.querySelector(".agent-preview");
-      if (a.active && a.preview && !a.empty) {
-        preview.innerHTML = renderPreviewMarkdown(a.preview);
-      } else {
-        preview.remove();
-      }
+      fillAgentMeta(block.querySelector(".agent-meta"), a);
       if (a.active) {
         block.querySelector(".agent-row").setAttribute("aria-current", "true");
       }
@@ -381,7 +369,7 @@
     }
     const hadBlocks = Boolean(agentsListEl.querySelector(".agent-block"));
     agentsListEl.replaceChildren(frag);
-    if (!hadBlocks && !query && agentsScreen && !agentsScreen.hidden) {
+    if (!hadBlocks && !query && agentsScreen && !agentsScreen.hidden && panelState.agentsRailOpen) {
       animateStaggerIn(agentsListEl.querySelectorAll(".agent-block"), 24);
     }
     if (agentMenuEl && !agentMenuEl.hidden) {

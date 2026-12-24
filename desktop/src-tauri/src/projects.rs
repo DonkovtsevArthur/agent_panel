@@ -4,9 +4,10 @@ use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
     io::{BufReader, ErrorKind},
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 
 #[derive(Default, Deserialize, Serialize)]
 pub struct Projects {
@@ -18,6 +19,16 @@ pub struct Projects {
 pub struct Project {
     pub path: String,
     pub expanded: bool,
+    /// Цвет папки в дереве проектов (`#rrggbb`). Пустой — папка без цвета
+    /// (значение по умолчанию).
+    #[serde(default)]
+    pub color: String,
+}
+
+fn is_hex_color(color: &str) -> bool {
+    color.len() == 7
+        && color.starts_with('#')
+        && color[1..].chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
 impl Projects {
@@ -34,12 +45,11 @@ impl Projects {
         let temp = data.join(format!("projects.{}.tmp", std::process::id()));
         let target = data.join("projects.json");
         let result = (|| {
-            let file = OpenOptions::new()
-                .create(true)
-                .truncate(true)
-                .write(true)
-                .mode(0o600)
-                .open(&temp)?;
+            let mut options = OpenOptions::new();
+            options.create(true).truncate(true).write(true);
+            #[cfg(unix)]
+            options.mode(0o600);
+            let file = options.open(&temp)?;
             serde_json::to_writer(&file, self)?;
             file.sync_all()?;
             fs::rename(&temp, target)
@@ -63,6 +73,7 @@ impl Projects {
             self.folders.push(Project {
                 path: path.into(),
                 expanded: true,
+                color: String::new(),
             });
         }
     }
@@ -70,6 +81,20 @@ impl Projects {
     pub fn activate(&mut self, path: &str, reveal: bool) {
         self.add(path, reveal);
         self.active = Some(path.into());
+    }
+
+    /// Пустая строка сбрасывает цвет папки — папка снова без цвета.
+    pub fn set_color(&mut self, path: &str, color: &str) -> Result<(), String> {
+        if !color.is_empty() && !is_hex_color(color) {
+            return Err("Недопустимый цвет папки.".into());
+        }
+        let folder = self
+            .folders
+            .iter_mut()
+            .find(|folder| folder.path == path)
+            .ok_or("Этот проект не добавлен.")?;
+        folder.color = color.to_ascii_lowercase();
+        Ok(())
     }
 }
 
@@ -120,6 +145,7 @@ pub struct SavedChat {
     id: String,
     name: String,
     pinned: bool,
+    ts: u64,
 }
 
 pub fn saved_chats(data: &Path, path: &str) -> Result<Vec<SavedChat>, String> {
@@ -157,6 +183,7 @@ pub fn saved_chats(data: &Path, path: &str) -> Result<Vec<SavedChat>, String> {
                     id: agent.id,
                     name,
                     pinned: agent.pinned_at.unwrap_or(0) != 0,
+                    ts: timestamp,
                 },
             ))
         })
@@ -226,6 +253,41 @@ mod tests {
         assert_eq!(loaded.active.as_deref(), Some("/tmp/alpha"));
         assert_eq!(loaded.folders.len(), 2);
         assert!(loaded.folders[1].expanded);
+    }
+
+    #[test]
+    fn new_folders_stay_uncolored_and_keep_a_chosen_color() {
+        let data = TestData::new();
+        let mut projects = Projects::default();
+        projects.activate("/tmp/alpha", true);
+        projects.add("/tmp/beta", true);
+        assert!(projects.folders.iter().all(|folder| folder.color.is_empty()));
+        projects.set_color("/tmp/beta", "#3B82C4").unwrap();
+        projects.save(&data.0).unwrap();
+
+        let mut loaded = Projects::load(&data.0).unwrap();
+        assert!(loaded.folders[0].color.is_empty());
+        assert_eq!(loaded.folders[1].color, "#3b82c4");
+        assert!(loaded.set_color("/tmp/beta", "red").is_err());
+        assert!(loaded.set_color("/tmp/missing", "#3b82c4").is_err());
+        loaded.set_color("/tmp/beta", "").unwrap();
+        assert!(loaded.folders[1].color.is_empty());
+    }
+
+    #[test]
+    fn legacy_folders_without_color_load_uncolored() {
+        let data = TestData::new();
+        let legacy = json!({
+            "active": "/tmp/alpha",
+            "folders": [
+                { "path": "/tmp/alpha", "expanded": true },
+                { "path": "/tmp/beta", "expanded": false }
+            ]
+        });
+        fs::write(data.0.join("projects.json"), legacy.to_string()).unwrap();
+
+        let loaded = Projects::load(&data.0).unwrap();
+        assert!(loaded.folders.iter().all(|folder| folder.color.is_empty()));
     }
 
     #[test]

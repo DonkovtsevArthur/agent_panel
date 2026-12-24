@@ -108,6 +108,14 @@
       <add-to-group group-id="Vcs.MessageActionGroup" anchor="first"/>
       <add-to-group group-id="ToolsMenu" anchor="last"/>
     </action>
+    <action
+      id="HarborAgents.OpenDesktop"
+      class="com.harbor.agents.actions.OpenDesktopAction"
+      text="Open Harbor Desktop"
+      description="Deploy and open Harbor Desktop on the current project"
+      icon="/icons/harbor.svg">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+    </action>
 
     <group id="HarborAgents.EditorPopupGroup" text="Harbor Agents" popup="true">
       <add-to-group group-id="EditorPopupMenu" anchor="last"/>

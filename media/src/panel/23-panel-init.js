@@ -21,6 +21,7 @@
   import { init12bSettingsPlugins } from "./12b-settings-plugins.js";
   import { init13SettingsPersistModes } from "./13-settings-persist-modes.js";
   import { init14AgentsArchive } from "./14-agents-archive.js";
+  import { initGitPanel } from "./15b-git-panel.js";
   import { init18PickersAndSend } from "./18-pickers-and-send.js";
   import { init19ClipboardBindings } from "./19-clipboard-bindings.js";
   import { init20MessageRouter } from "./20-message-router.js";
@@ -39,6 +40,7 @@
   init12bSettingsPlugins();
   init13SettingsPersistModes();
   init14AgentsArchive();
+  initGitPanel();
   init18PickersAndSend();
   init19ClipboardBindings();
   init20MessageRouter();

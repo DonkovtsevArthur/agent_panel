@@ -11,7 +11,6 @@
   /* ===================================================================
    * Лента: навигация и подписи.
    * - кнопка «↓» над полем ввода (с меткой «Новое», если ниже дописалось);
-   * - закреплённый вопрос текущего хода при прокрутке его ответа;
    * - мини-карта ходов у правого края + Alt+↑/↓;
    * - разделители по времени между ходами;
    * - сворачивание длинных сообщений пользователя;
@@ -28,7 +27,6 @@
   const FEED_JUMP_DISTANCE_PX = 240;
 
   let feedOverlayEl = null;
-  let feedStickyEl = null;
   let feedMapEl = null;
   let feedTipEl = null;
   let feedJumpEl = null;
@@ -132,7 +130,7 @@
 
   /** Длинное сообщение пользователя (вставленный лог) — свернуть до ~7 строк. */
   /**
-   * One-line label of a user turn for the sticky question / turn map.
+   * One-line label of a user turn for the turn map.
    * Build handoff → «Build plan · <goal>» instead of the raw
    * «[[harbor:implement_plan]] Implement the following plan…» payload.
    */
@@ -283,23 +281,6 @@
       feedOverlayEl = document.createElement("div");
       feedOverlayEl.className = "feed-overlay";
 
-      feedStickyEl = document.createElement("button");
-      feedStickyEl.type = "button";
-      feedStickyEl.className = "feed-sticky-question";
-      feedStickyEl.hidden = true;
-      feedStickyEl.innerHTML =
-        `<span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span>` +
-        `<span class="feed-sticky-text"></span>` +
-        `<span class="feed-sticky-count"></span>`;
-      feedStickyEl.addEventListener("click", () => {
-        const wraps = feedUserWraps();
-        const idx = Number(feedStickyEl.dataset.turn);
-        if (Number.isInteger(idx) && wraps[idx]) {
-          scrollFeedToTurn(wraps[idx]);
-        }
-      });
-      feedOverlayEl.appendChild(feedStickyEl);
-
       feedMapEl = document.createElement("div");
       feedMapEl.className = "feed-turn-map";
       feedMapEl.hidden = true;
@@ -418,30 +399,6 @@
 
     const wraps = feedUserWraps();
     const current = feedCurrentTurnIndex(wraps, top);
-
-    // Закреплённый вопрос: его пузырь уже ушёл вверх, а ответ ещё на экране.
-    let showSticky = false;
-    if (current >= 0) {
-      const wrap = wraps[current];
-      const turn = wrap.parentElement;
-      const wrapBottom = wrap.getBoundingClientRect().bottom;
-      const turnBottom = turn ? turn.getBoundingClientRect().bottom : 0;
-      if (wrapBottom < top + 2 && turnBottom > top + 56) {
-        const msg = wrap.querySelector(".msg.user");
-        const raw = feedUserSummary(msg);
-        if (raw) {
-          showSticky = true;
-          feedStickyEl.dataset.turn = String(current);
-          feedStickyEl.querySelector(".feed-sticky-text").textContent = raw;
-          feedStickyEl.querySelector(".feed-sticky-count").textContent =
-            wraps.length > 1 ? `${current + 1} / ${wraps.length}` : "";
-          feedStickyEl.title = t("feedStickyTitle");
-        }
-      }
-    }
-    if (feedStickyEl) {
-      feedStickyEl.hidden = !showSticky;
-    }
 
     // Мини-карта ходов — только в длинных чатах с прокруткой.
     const scrollable = messagesEl.scrollHeight > messagesEl.clientHeight * 1.3;

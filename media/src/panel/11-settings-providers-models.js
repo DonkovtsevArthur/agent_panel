@@ -1,6 +1,6 @@
   import { panelState } from "./lib/panel-state.js";
   import { host, t } from "./01-bootstrap-i18n.js";
-  import { fetchModelsAddBtn, fetchModelsList, fetchModelsModal, fetchModelsSearch, fetchModelsSearchWrap, fetchModelsSelectNewBtn, fetchModelsSelectWrap, fetchModelsStatus, fetchModelsTitle, modelEditApiList, modelEditApiPane, modelEditApiSearch, modelEditApiSearchWrap, modelEditApiSelectNewBtn, modelEditApiStatus, modelEditContext, modelEditDoneBtn, modelEditId, modelEditJsonPane, modelEditLabel, modelEditManualPane, modelEditModal, modelEditNewProvider, modelEditNewProviderId, modelEditNewProviderKey, modelEditNewProviderName, modelEditNewProviderUrl, modelEditOutput, modelEditProvider, modelEditTabs, modelEditTitle, modelEditVision, NEW_PROVIDER_VALUE, providerConnById, providerConnStatusEl, providerEditApiKey, providerEditBaseUrl, providerEditId, providerEditModal, providerEditName, providerEditPromptCache, providerEditProtocol, providerEditStatusUrl, providerEditTitle, settingsCommitModelList, settingsFigmaConnectBtn, settingsFigmaDisconnectBtn, settingsFigmaPatBlock, settingsFigmaPatConnectBtn, settingsFigmaStatus, settingsJsonHint, settingsModelsHint, settingsModelsJson, settingsModelsList, settingsProvidersHint, settingsProvidersList, settingsRejectUnauthorized, settingsSaveStatus, settingsVisionModelList } from "./02-dom-refs.js";
+  import { fetchModelsAddBtn, fetchModelsList, fetchModelsModal, fetchModelsSearch, fetchModelsSearchWrap, fetchModelsSelectNewBtn, fetchModelsSelectWrap, fetchModelsStatus, fetchModelsTitle, modelEditApiList, modelEditApiPane, modelEditApiSearch, modelEditApiSearchWrap, modelEditApiSelectNewBtn, modelEditApiStatus, modelEditContext, modelEditDoneBtn, modelEditId, modelEditJsonPane, modelEditLabel, modelEditManualPane, modelEditModal, modelEditNewProvider, modelEditNewProviderId, modelEditNewProviderKey, modelEditNewProviderName, modelEditNewProviderUrl, modelEditOutput, modelEditProvider, modelEditTabs, modelEditTitle, modelEditVision, NEW_PROVIDER_VALUE, providerConnById, providerEditApiKey, providerEditBaseUrl, providerEditId, providerEditModal, providerEditName, providerEditPromptCache, providerEditProtocol, providerEditStatusUrl, providerEditTitle, settingsCommitModelList, settingsFigmaConnectBtn, settingsFigmaDisconnectBtn, settingsFigmaPatBlock, settingsFigmaPatConnectBtn, settingsFigmaStatus, settingsJsonHint, settingsModelsHint, settingsModelsJson, settingsModelsList, settingsProvidersHint, settingsProvidersList, settingsRejectUnauthorized, settingsSaveStatus, settingsVisionModelList } from "./02-dom-refs.js";
   import { CLOUD_DOWNLOAD_ICON, DELETE_ICON, DELETE_SWEEP_ICON, guessModelSupportsVision, HEART_ICON, INFO_ICON, resolveModelSupportsVision, SETTINGS_ICON } from "./04-i18n-apply.js";
   import { renderMcpServersList } from "./12-settings-mcp-skills.js";
   import { schedulePersistSettings, settingsProviders } from "./13-settings-persist-modes.js";
@@ -2749,35 +2749,13 @@
     }, ok ? 1200 : 4000);
   }
 
+  /** Статус провайдера обновляет только точку в списке провайдеров настроек:
+   *  строки статуса в шапке чата больше нет. */
   export function renderProviderConnStatus(status) {
     const id = String(status?.providerId || "").trim();
     if (id) {
       providerConnById[id] = status || providerConnById[id] || {};
       applyProviderStatusDots();
-    }
-    if (!providerConnStatusEl) {
-      return;
-    }
-    const state = status?.state || "unknown";
-    const name = String(status?.providerName || status?.providerId || "").trim();
-    let text = t("providerConnUnknown");
-    if (state === "connecting") {
-      text = t("providerConnConnecting");
-    } else if (state === "connected") {
-      text = t("providerConnConnected", name);
-    } else if (state === "error") {
-      text = t("providerConnError", status?.message || "");
-    }
-    const prevState = providerConnStatusEl.dataset.state || "";
-    const wasHidden = providerConnStatusEl.hidden;
-    providerConnStatusEl.hidden = false;
-    providerConnStatusEl.dataset.state = state;
-    providerConnStatusEl.textContent = text;
-    providerConnStatusEl.title = name
-      ? `${name}${status?.message ? ` — ${status.message}` : ""}`
-      : text;
-    if (!wasHidden && prevState && prevState !== state) {
-      flashElement(providerConnStatusEl);
     }
   }
 

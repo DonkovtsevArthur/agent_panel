@@ -152,6 +152,107 @@ test("a host message drives the DOM: agentsList renders the rail", (t) => {
   );
 });
 
+test("agents rail toggle animates via .is-rail-open and keeps the rail mounted on chat", (t) => {
+  const { window } = bootPanel(t);
+  const doc = window.document;
+  hostSays(window, {
+    type: "agentsList",
+    agents: [{ id: "a1", name: "Agent One" }],
+    archivedCount: 0,
+    screen: "chat",
+  });
+
+  const shell = doc.getElementById("workspaceShell");
+  const screen = doc.getElementById("agentsScreen");
+  const backdrop = doc.getElementById("agentsRailBackdrop");
+  const toggle = doc.getElementById("toggleAgentsRailBtn");
+  assert.ok(toggle, "shell has #toggleAgentsRailBtn");
+  assert.equal(
+    toggle.querySelector(".material-symbols-outlined").textContent,
+    "menu_open",
+    "toggle icon is the mirrored menu_open glyph"
+  );
+
+  // Closed by default: the rail stays in the DOM (CSS collapses it), inert.
+  assert.equal(screen.hidden, false, "rail stays mounted on the chat screen");
+  assert.equal(shell.classList.contains("is-rail-open"), false);
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  assert.equal(screen.hasAttribute("inert"), true, "closed rail is inert");
+  assert.equal(backdrop.hidden, false, "backdrop stays mounted for the fade transition");
+
+  toggle.click();
+  assert.equal(shell.classList.contains("is-rail-open"), true, "click opens the rail class");
+  assert.equal(toggle.getAttribute("aria-pressed"), "true");
+  assert.equal(screen.hidden, false);
+  assert.equal(screen.hasAttribute("inert"), false, "open rail is interactive");
+
+  toggle.click();
+  assert.equal(shell.classList.contains("is-rail-open"), false, "click closes the rail class");
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  assert.equal(screen.hasAttribute("inert"), true);
+
+  // Leaving the chat screen hides the rail (other screens do not show it).
+  hostSays(window, { type: "showArchive" });
+  assert.equal(screen.hidden, true, "rail is hidden outside the chat screen");
+  assert.equal(backdrop.hidden, true, "backdrop is hidden outside the chat screen");
+});
+
+
+test("git panel: no header button; gitPanelData renders graph, files and branches", (t) => {
+  const { window } = bootPanel(t);
+  assert.equal(
+    window.document.getElementById("openGitBtn"),
+    null,
+    "chat header has no Git button"
+  );
+
+  const hash = "a".repeat(40);
+  hostSays(window, {
+    type: "gitPanelData",
+    state: {
+      head: "main",
+      branches: [
+        { name: "main", current: true, remote: false, upstream: "origin/main" },
+        { name: "feature", current: false, remote: false },
+      ],
+      files: [
+        { path: "src/a.ts", status: " M", index: " ", worktree: "M" },
+        { path: "new.txt", status: "??", index: "?", worktree: "?" },
+      ],
+      layout: {
+        nodes: [
+          {
+            hash,
+            shortHash: "aaaaaaa",
+            parents: [],
+            author: "Ann",
+            date: "2026-12-24T10:00:00Z",
+            subject: "initial commit",
+            refs: [{ raw: "HEAD -> main", kind: "head", name: "main" }],
+            row: 0,
+            column: 0,
+          },
+        ],
+        edges: [],
+        laneRows: [{ lanes: [] }],
+        columnCount: 1,
+      },
+    },
+  });
+
+  const graph = window.document.getElementById("gitGraphList");
+  assert.ok(graph.querySelectorAll(".git-graph-row").length === 1, "graph row rendered");
+  assert.ok(graph.textContent.includes("initial commit"), "commit subject rendered");
+  const files = window.document.getElementById("gitFilesTree");
+  assert.ok(files.textContent.includes("a.ts"), "file tree rendered");
+  assert.ok(
+    window.document.getElementById("gitFilesTree").querySelectorAll(".git-file-row").length === 2,
+    "both changed files rendered"
+  );
+  const branches = window.document.getElementById("gitBranchList");
+  assert.ok(branches.textContent.includes("feature"), "branches rendered");
+});
+
 test("agent rows keep the colored status badges (running / error / unread)", (t) => {
   const { window } = bootPanel(t);
   hostSays(window, {
@@ -174,7 +275,7 @@ test("agent rows keep the colored status badges (running / error / unread)", (t)
   const rail = window.document.getElementById("agentsList");
   const row = (id) => rail.querySelector(`.agent-block[data-agent="${id}"]`);
 
-  // «Работает» — the spinner accent follows the chat mode (plan → --mode-plan).
+  // «Работает» — colored dot, its accent follows the chat mode (plan → --mode-plan).
   const running = row("a1").querySelector(".agent-list-status");
   assert.ok(running.classList.contains("is-running"), "running badge missing");
   assert.equal(
@@ -183,22 +284,30 @@ test("agent rows keep the colored status badges (running / error / unread)", (t)
     "running badge lost the mode accent"
   );
   assert.ok(
+    running.querySelector(".agent-run-dot"),
+    "running dot missing"
+  );
+  assert.ok(
     row("a1").querySelector(".agent-meta-running"),
     "blue «Работает» meta line missing"
   );
 
-  // «Ошибка» — red icon plus the red meta line.
+  // «Ошибка» — red dot plus the red meta line.
   const failed = row("a2").querySelector(".agent-list-status");
   assert.ok(failed.classList.contains("is-error"), "error badge missing");
+  assert.ok(failed.querySelector(".agent-run-dot"), "error dot missing");
   assert.ok(
     row("a2").querySelector(".agent-meta-error"),
     "red «Ошибка» meta line missing"
   );
 
-  // Blue dot — the agent finished in the background (turn-finished notice).
+  // Green dot — the agent finished in the background (done indicator).
   const fresh = row("a3").querySelector(".agent-list-status");
   assert.ok(fresh.classList.contains("is-unread"), "unread badge missing");
-  assert.ok(row("a3").querySelector(".agent-unread-dot"), "unread dot missing");
+  assert.ok(
+    row("a3").querySelector(".agent-list-status.is-unread .agent-run-dot"),
+    "done dot missing"
+  );
   assert.ok(
     row("a3").classList.contains("is-unread"),
     "unread row state missing"
@@ -208,6 +317,41 @@ test("agent rows keep the colored status badges (running / error / unread)", (t)
   const badge = row("a3").querySelector(".agent-mode-badge");
   assert.ok(badge, "mode badge missing");
   assert.equal(badge.dataset.mode, "ask", "mode badge lost its mode");
+});
+
+test("desktop shell shows colored run-status dots in the chat list", (t) => {
+  const { window } = bootPanel(t, {
+    beforeEval: (win) => {
+      win.document.documentElement.setAttribute("data-shell", "desktop");
+    },
+  });
+  hostSays(window, {
+    type: "agentsList",
+    agents: [
+      { id: "a1", name: "Running", runState: "running", runMode: "plan", empty: false },
+      { id: "a2", name: "Failed", runState: "error", empty: false },
+      { id: "a3", name: "Done", runState: "success", empty: false },
+    ],
+    archivedCount: 0,
+    screen: "chat",
+  });
+
+  const rail = window.document.getElementById("agentsList");
+  const row = (id) => rail.querySelector(`.agent-block[data-agent="${id}"]`);
+
+  const running = row("a1").querySelector(".agent-list-status.is-running");
+  assert.ok(running, "running status missing");
+  assert.equal(running.dataset.mode, "plan", "running dot lost the mode accent");
+  assert.ok(running.querySelector(".agent-run-dot"), "running dot missing");
+  assert.ok(
+    row("a2").querySelector(".agent-list-status.is-error .agent-run-dot"),
+    "error dot missing"
+  );
+  assert.ok(
+    row("a3").querySelector(".agent-list-status.is-unread .agent-run-dot"),
+    "done dot missing"
+  );
+  assert.equal(rail.querySelectorAll(".cube-bit").length, 0, "cube bits must be gone");
 });
 
 test("a host message drives the DOM: messagesReplaced renders the whole feed", (t) => {
@@ -823,6 +967,79 @@ test("settings: sub-agent limit inputs hydrate and save", (t) => {
 // `transform`, экран становится containing block для этого fixed-меню, и его
 // top/right (в координатах вьюпорта) уносят меню за край — визуально «меню не
 // работает».
+test("ask_question card renders options and posts click / text / dismiss answers", (t) => {
+  const { window, posted } = bootPanel(t);
+  const answersOf = () =>
+    posted.filter((m) => m && m.type === "askQuestionResult");
+
+  hostSays(window, {
+    type: "askQuestion",
+    requestId: "q1",
+    chatId: "c1",
+    question: "Что делаем?",
+    options: [
+      { label: "Первый", description: "С описанием" },
+      "Второй",
+    ],
+  });
+  const card = window.document.getElementById("questionCard");
+  assert.ok(card, "question card is created");
+  assert.equal(card.hidden, false, "question card is visible");
+  assert.match(
+    card.querySelector(".question-card-question").textContent,
+    /Что делаем\?/
+  );
+  const options = card.querySelectorAll(".question-card-option");
+  assert.equal(options.length, 2);
+  assert.equal(options[0].querySelector(".question-card-badge").textContent, "1");
+  assert.match(
+    options[0].querySelector(".question-card-option-desc").textContent,
+    /С описанием/
+  );
+
+  options[0].dispatchEvent(
+    new window.MouseEvent("click", { bubbles: true, cancelable: true })
+  );
+  assert.equal(answersOf().length, 1);
+  assert.deepEqual(
+    { requestId: answersOf()[0].requestId, answer: answersOf()[0].answer },
+    { requestId: "q1", answer: "Первый" }
+  );
+  assert.equal(card.querySelector(".question-card-answer").hidden, false);
+
+  hostSays(window, {
+    type: "askQuestion",
+    requestId: "q2",
+    chatId: "c1",
+    question: "Уточните детали",
+    options: ["Один"],
+  });
+  const input = card.querySelector(".question-card-input");
+  input.value = "Свой ответ";
+  input.dispatchEvent(
+    new window.KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+    })
+  );
+  assert.equal(answersOf().length, 2);
+  assert.equal(answersOf()[1].answer, "Свой ответ");
+
+  hostSays(window, {
+    type: "askQuestion",
+    requestId: "q3",
+    chatId: "c1",
+    question: "Ещё вопрос",
+  });
+  card.querySelector(".question-card-dismiss").dispatchEvent(
+    new window.MouseEvent("click", { bubbles: true, cancelable: true })
+  );
+  assert.equal(answersOf().length, 3);
+  assert.equal(answersOf()[2].answer, null);
+  assert.equal(card.hidden, true, "dismiss hides the card");
+});
+
 test("the agents ⋯ menu opens and no screen keeps a leftover transform", async (t) => {
   const { window, posted } = bootPanel(t);
   hostSays(window, {

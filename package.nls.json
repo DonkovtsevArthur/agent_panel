@@ -108,5 +108,6 @@
   "config.mcp.lazyTools.description": "Lazy MCP tools: every MCP server (including Jira / Confluence / Figma) is sent as <server>_read / <server>_write with a list of tool names only. The model loads a tool schema (describe) only when the task needs that server, so unrelated servers cost almost nothing per request. Overrides the two on-demand settings above; one extra model call when a server is used.",
   "config.mcp.agentRules.enabled.description": "When a custom MCP server connects, write a block to the workspace AGENTS.md describing what the server is for and how to call its tools (removed when the server is deleted or disabled).",
   "config.mcp.servers.description": "Custom MCP servers (stdio or HTTP). Manage them in Harbor Agents Settings → MCP Servers.",
-  "command.gennadiyLogin.title": "Sign in to Gennadiy (auth login)"
+  "command.gennadiyLogin.title": "Sign in to Gennadiy (auth login)",
+  "command.openDesktop.title": "Open Harbor Desktop"
 }

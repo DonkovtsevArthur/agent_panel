@@ -10,6 +10,8 @@ const out = path.join(root, "out");
 const media = path.join(root, "media");
 const dist = path.join(desktop, "dist");
 const runtime = path.join(desktop, "src-tauri", "runtime");
+// На Windows Node.js запускается как node.exe (main.rs ищет то же имя).
+const nodeBinary = process.platform === "win32" ? "node.exe" : "node";
 const [major, minor] = process.versions.node.split(".").map(Number);
 
 if (major < 22 || (major === 22 && minor < 19)) {
@@ -42,6 +44,11 @@ buildSync({
   minify: false,
   keepNames: true,
 });
+buildSync({
+  entryPoints: [path.join(root, "node_modules", "@xterm", "xterm", "css", "xterm.css")],
+  outfile: path.join(dist, "xterm.css"),
+  minify: true,
+});
 
 try {
   await Promise.all([
@@ -51,7 +58,7 @@ try {
     cp(path.join(media, "fonts"), path.join(dist, "fonts"), { recursive: true }),
     copyFile(path.join(out, "harborSidecar.js"), path.join(runtime, "harborSidecar.js")),
     cp(path.join(out, "pi"), path.join(runtime, "pi"), { recursive: true, filter: (file) => !file.endsWith(".map") }),
-    copyFile(process.execPath, path.join(runtime, "node")),
+    copyFile(process.execPath, path.join(runtime, nodeBinary)),
   ]);
 } catch (error) {
   if (error.code === "ENOENT") {

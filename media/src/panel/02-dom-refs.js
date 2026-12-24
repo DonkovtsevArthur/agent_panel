@@ -32,7 +32,7 @@
   export const agentsRailBackdrop = document.getElementById("agentsRailBackdrop");
   export const agentsScreen = document.getElementById("agentsScreen");
   export const archiveScreen = document.getElementById("archiveScreen");
-  export const settingsScreen = document.getElementById("settingsScreen");
+  export const settingsScreen = document.getElementById("settingsScreen"), gitScreen = document.getElementById("gitScreen"), openGitBtn = document.getElementById("openGitBtn");
   export const chatScreen = document.getElementById("chatScreen");
   export const chatBranchesEl = document.getElementById("chatBranches");
   export const agentsListEl = document.getElementById("agentsList");
@@ -129,9 +129,11 @@
   export const providerEditCancelBtn = document.getElementById("providerEditCancelBtn");
   export const providerEditDoneBtn = document.getElementById("providerEditDoneBtn");
   export const toggleAgentsRailBtn = document.getElementById("toggleAgentsRailBtn");
+  export const chatWorkspaceIconEl = document.getElementById("chatWorkspaceIcon");
+  export const chatWorkspaceNameEl = document.getElementById("chatWorkspaceName");
+  export const chatWorkspaceSepEl = document.getElementById("chatWorkspaceSep");
   export const chatAgentNameEl = document.getElementById("chatAgentName");
   export const chatTitleEl = document.getElementById("chatTitle");
-  export const providerConnStatusEl = document.getElementById("providerConnStatus");
   export const openChatSearchBtn = document.getElementById("openChatSearchBtn");
   export const chatSearchPanel = document.getElementById("chatSearchPanel");
   export const chatSearchInput = /** @type {HTMLInputElement | null} */ (document.getElementById("chatSearchInput"));
@@ -311,6 +313,23 @@
         "commitScopeWorkspaceNamed",
         panelState.settingsWorkspaceName
       );
+    }
+  }
+
+  /** Project name in the chat header: folder icon + name + "/" before the chat title. */
+  export function renderChatWorkspaceLabel() {
+    const name = String(panelState.settingsWorkspaceName || "").trim();
+    const visible = name.length > 0;
+    if (chatWorkspaceIconEl) {
+      chatWorkspaceIconEl.hidden = !visible;
+    }
+    if (chatWorkspaceNameEl) {
+      chatWorkspaceNameEl.hidden = !visible;
+      chatWorkspaceNameEl.textContent = name;
+      chatWorkspaceNameEl.title = name;
+    }
+    if (chatWorkspaceSepEl) {
+      chatWorkspaceSepEl.hidden = !visible;
     }
   }
   export const settingsMcpNote = document.getElementById("settingsMcpNote");

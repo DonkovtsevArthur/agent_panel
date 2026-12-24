@@ -1709,7 +1709,9 @@
       }
       return;
     }
-    const fromAgents = Boolean(agentsScreen && !agentsScreen.hidden);
+    const fromAgents = Boolean(
+      agentsScreen && !agentsScreen.hidden && panelState.agentsRailOpen
+    );
     openChatSearch({ fromAgents });
   });
 

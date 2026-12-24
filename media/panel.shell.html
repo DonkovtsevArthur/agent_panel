@@ -16,12 +16,14 @@
   <section id="chatScreen" class="screen chat-screen" hidden>
     <div class="chat-top">
       <button type="button" class="icon-btn" id="toggleAgentsRailBtn" title="Agents" aria-label="Agents" aria-pressed="false">
-        <span class="material-symbols-outlined" aria-hidden="true">menu</span>
+        <span class="material-symbols-outlined" aria-hidden="true">menu_open</span>
       </button>
       <div class="chat-top-text">
+        <span id="chatWorkspaceIcon" class="material-symbols-outlined chat-workspace-icon" aria-hidden="true" hidden>folder</span>
+        <span id="chatWorkspaceName" class="chat-workspace-name" hidden></span>
+        <span id="chatWorkspaceSep" class="chat-workspace-sep" aria-hidden="true" hidden>/</span>
         <div id="chatAgentName" class="chat-agent-name">Agent</div>
         <div id="chatTitle" class="chat-title" hidden></div>
-        <div id="providerConnStatus" class="provider-conn-status" data-state="unknown" hidden>Status: Unknown</div>
       </div>
     </div>
     <div id="chatBranches" class="chat-branches" hidden role="tablist" aria-label="Conversation branches"></div>
@@ -48,6 +50,12 @@
       <div id="composerScmActions" class="composer-scm-actions" hidden></div>
       <div id="mentionMenu" class="mention-menu" role="listbox" hidden></div>
       <div id="messageQueue" class="message-queue" hidden role="list" aria-label="Queued messages"></div>
+      <div class="chat-git-branch-row" id="chatGitBranch" hidden title="">
+        <span class="chat-git-branch">
+          <span class="material-symbols-outlined" aria-hidden="true">account_tree</span>
+          <span class="chat-git-branch-name" id="chatGitBranchName"></span>
+        </span>
+      </div>
       <div class="composer" id="composer" data-mode="agent">
         <div id="selectionPreview" class="selection-preview" hidden></div>
         <div id="attachPreview" class="attach-preview" hidden></div>
@@ -126,6 +134,105 @@
     </div>
     <div id="archiveList" class="agents-list"></div>
   </section>
+
+
+  <section id="gitScreen" class="screen git-screen" hidden>
+    <div class="git-top">
+      <button type="button" class="icon-btn" id="gitBackBtn" title="Back to chat" aria-label="Back to chat">
+        <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+      </button>
+      <div class="agents-title" id="gitScreenTitle">Git</div>
+      <button type="button" class="icon-btn" id="gitRefreshBtn" title="Refresh" aria-label="Refresh">
+        <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
+      </button>
+    </div>
+    <div class="git-toolbar">
+      <span class="git-current-branch" id="gitCurrentBranch" title="Current branch"></span>
+      <div class="git-tabs" role="tablist">
+        <button type="button" class="git-tab is-active" data-git-tab="graph" role="tab">Graph</button>
+        <button type="button" class="git-tab" data-git-tab="files" role="tab">Files</button>
+        <button type="button" class="git-tab" data-git-tab="branches" role="tab">Branches</button>
+      </div>
+      <div class="git-remote-actions">
+        <button type="button" class="text-btn git-tool-btn" id="gitFetchBtn">Fetch</button>
+        <button type="button" class="text-btn git-tool-btn" id="gitPullBtn">Pull</button>
+        <button type="button" class="text-btn git-tool-btn" id="gitPushBtn">Push</button>
+        <label class="git-upstream-toggle" title="Set upstream on push">
+          <input type="checkbox" id="gitPushSetUpstream" />
+          <span>-u</span>
+        </label>
+      </div>
+    </div>
+    <div id="gitStatusLine" class="git-status-line" hidden></div>
+    <div id="gitPaneGraph" class="git-pane git-pane-graph">
+      <div id="gitGraphList" class="git-graph-list"></div>
+      <div id="gitDiffPanel" class="git-diff-panel" hidden>
+        <div class="git-diff-head">
+          <span class="git-diff-title" id="gitDiffTitle"></span>
+          <span class="git-diff-actions">
+            <select id="gitResetMode" class="settings-input git-reset-mode" title="Reset mode">
+              <option value="soft">soft</option>
+              <option value="mixed">mixed</option>
+              <option value="hard">hard</option>
+            </select>
+            <button type="button" class="text-btn git-tool-btn" id="gitResetBtn">Reset</button>
+            <button type="button" class="text-btn git-tool-btn" id="gitCherryPickFromDiffBtn">Cherry-pick</button>
+            <button type="button" class="icon-btn" id="gitDiffCloseBtn" title="Close" aria-label="Close">
+              <span class="material-symbols-outlined" aria-hidden="true">close</span>
+            </button>
+          </span>
+        </div>
+        <pre id="gitDiffBody" class="git-diff-body"></pre>
+      </div>
+    </div>
+    <div id="gitPaneFiles" class="git-pane git-pane-files" hidden>
+      <div class="git-files-toolbar">
+        <button type="button" class="text-btn git-tool-btn" id="gitStageAllBtn">Stage all</button>
+        <button type="button" class="text-btn git-tool-btn" id="gitUnstageAllBtn">Unstage all</button>
+      </div>
+      <div id="gitFilesTree" class="git-files-tree"></div>
+      <div class="git-commit-box">
+        <textarea id="gitCommitMessage" class="git-commit-input" rows="2" placeholder="Commit message"></textarea>
+        <button type="button" class="text-btn git-commit-btn" id="gitCommitBtn">Commit</button>
+      </div>
+    </div>
+    <div id="gitPaneBranches" class="git-pane git-pane-branches" hidden>
+      <div class="git-branch-create">
+        <input id="gitNewBranchName" class="settings-input git-branch-input" type="text" placeholder="New branch name" />
+        <button type="button" class="text-btn git-tool-btn" id="gitCreateBranchBtn">Create</button>
+      </div>
+      <div id="gitBranchList" class="git-branch-list"></div>
+      <div class="git-branch-ops">
+        <div class="git-branch-op-row">
+          <input id="gitMergeInput" class="settings-input git-branch-input" type="text" placeholder="Branch to merge" />
+          <button type="button" class="text-btn git-tool-btn" id="gitMergeBtn">Merge</button>
+        </div>
+        <div class="git-branch-op-row">
+          <input id="gitRebaseInput" class="settings-input git-branch-input" type="text" placeholder="Rebase onto" />
+          <button type="button" class="text-btn git-tool-btn" id="gitRebaseBtn">Rebase</button>
+        </div>
+        <div class="git-branch-op-row">
+          <input id="gitCherryPickInput" class="settings-input git-branch-input" type="text" placeholder="Commit hash" />
+          <button type="button" class="text-btn git-tool-btn" id="gitCherryPickBtn">Cherry-pick</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <div id="gitConfirmModal" class="settings-modal" hidden>
+    <div class="settings-modal-backdrop" data-git-confirm-dismiss="1"></div>
+    <div class="settings-modal-card git-confirm-card" role="dialog" aria-modal="true">
+      <div class="settings-modal-head">
+        <h3 class="settings-modal-title" id="gitConfirmTitle">Confirm</h3>
+      </div>
+      <div class="settings-modal-body">
+        <p class="settings-section-note" id="gitConfirmText"></p>
+      </div>
+      <div class="settings-modal-foot">
+        <button type="button" class="text-btn" id="gitConfirmCancelBtn">Cancel</button>
+        <button type="button" class="text-btn settings-modal-done" id="gitConfirmOkBtn">OK</button>
+      </div>
+    </div>
+  </div>
 
   <section id="settingsScreen" class="screen" hidden>
     <div id="settingsSaveStatus" class="settings-save-status" hidden>Saved</div>

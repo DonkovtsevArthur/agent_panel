@@ -50,6 +50,18 @@ code --install-extension .\vscode-agent-panel-2.9.142-corporate.vsix
    `ttft` — время до первого токена модели; по нему видно, как быстро агент
    начинает отвечать.
 
+## Harbor Desktop из плагина
+
+Если exe-установщики на ноуте заблокированы, Desktop разворачивается из самого
+плагина (портативный архив, без установщика):
+
+1. Установите VSIX своей платформы (например `vscode-agent-panel-2.9.142-desktop-win-x64.vsix`)
+   в VS Code или `harbor-agents-<ver>-win-x64.zip` в WebStorm.
+2. VS Code: статус-бар **Harbor Desktop** или `Ctrl+Shift+P` → **Harbor Agents: Open Harbor Desktop**.
+   WebStorm: **Tools → Open Harbor Desktop**.
+3. Плагин проверяет sha256, распаковывает архив в `%LOCALAPPDATA%\HarborDesktop\<версия>`
+   и открывает Desktop на текущей папке проекта.
+
 ## Возможные вопросы
 
 - **«Jira не подключён»** — нет VPN либо неверный/просроченный PAT.

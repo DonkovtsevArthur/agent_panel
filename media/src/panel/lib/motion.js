@@ -259,10 +259,15 @@
 
   /** Stagger a freshly rendered list (agents, archive, options). */
   export function animateStaggerIn(elements, staggerMs) {
-    const list = Array.from(elements || []).filter(
-      (el) => el && !enteredElements.has(el)
-    );
+    const all = Array.from(elements || []).filter(Boolean);
+    const list = all.filter((el) => !enteredElements.has(el));
     list.forEach((el) => enteredElements.add(el));
+    // Harbor Desktop swaps the shared chat list between projects inside one
+    // frame; the host marks the container to keep that remount silent, so the
+    // list does not fade/lift in on every project switch.
+    if (all.some((el) => el.closest?.("[data-no-enter-anim]"))) {
+      return;
+    }
     playMany(
       list,
       {
@@ -518,7 +523,6 @@
     ".copy-toast",
     ".settings-save-status",
     ".agent-status",
-    ".provider-conn-status",
     ".proposed-plan-body",
     ".chat-search-panel",
     ".chat-search-results",
@@ -537,7 +541,6 @@
     ".selection-preview",
     ".composer-drop-hint",
     ".feed-jump",
-    ".feed-sticky-question",
     ".feed-turn-tip",
     ".settings-model-tip",
   ].join(",");
@@ -605,7 +608,7 @@
     }
     if (
       el.matches(
-        ".copy-toast, .settings-save-status, .feed-sticky-question, .feed-jump, .feed-turn-tip"
+        ".copy-toast, .settings-save-status, .feed-jump, .feed-turn-tip"
       )
     ) {
       // These elements use CSS transforms for centering/positioning
@@ -616,6 +619,13 @@
         duration: 160,
         ease: MOTION.easeOut,
       });
+      return;
+    }
+    if (el.matches(".agents-rail")) {
+      // The agents rail has its own CSS slide/fade transition keyed off
+      // `.is-rail-open` on .workspace-shell; animating it here would fight the
+      // transition and could leave an inline opacity/transform on the parent of
+      // the `position: fixed` .agent-menu.
       return;
     }
     if (el.matches(".screen")) {
@@ -646,7 +656,7 @@
     }
     if (
       el.matches(
-        ".todo-dock, .composer-plan-actions, .composer-scm-actions, .message-queue, .attach-preview, .selection-preview, .agent-status, .provider-conn-status"
+        ".todo-dock, .composer-plan-actions, .composer-scm-actions, .message-queue, .attach-preview, .selection-preview, .agent-status"
       )
     ) {
       play(el, {
