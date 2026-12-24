@@ -208,16 +208,25 @@ export function renderFileDiff(
     container.append(note);
     return;
   }
+  if (totals.added === 0 && totals.removed === 0) {
+    const note = document.createElement("div");
+    note.className = "desktop-diff-note";
+    note.textContent =
+      "Файл не отличается от HEAD — изменений нет (возможно, они уже закоммичены или отменены).";
+    container.append(note);
+    return;
+  }
 
   const grid = document.createElement("div");
   grid.className = mode === "unified" ? "desktop-diff-grid is-unified" : "desktop-diff-grid";
 
   if (mode === "unified") {
-    grid.append(
-      cell("desktop-diff-head", "Старая"),
-      cell("desktop-diff-head", "Новая"),
-      cell("desktop-diff-head", "Содержимое")
+    const head = cell(
+      "desktop-diff-head",
+      "Содержимое — удалённые строки слева, добавленные справа"
     );
+    head.style.gridColumn = "1 / -1";
+    grid.append(head);
     for (const op of ops) {
       if (op.kind === "equal") {
         grid.append(
@@ -240,12 +249,11 @@ export function renderFileDiff(
       }
     }
   } else {
-    grid.append(
-      cell("desktop-diff-head", "Старая версия"),
-      cell("desktop-diff-head", ""),
-      cell("desktop-diff-head", "Новая версия"),
-      cell("desktop-diff-head", "")
-    );
+    const oldHead = cell("desktop-diff-head", "Было (HEAD)");
+    oldHead.style.gridColumn = "1 / 3";
+    const newHead = cell("desktop-diff-head", "Стало (рабочая копия)");
+    newHead.style.gridColumn = "3 / 5";
+    grid.append(oldHead, newHead);
     for (const row of toSideBySide(ops)) {
       if (row.old) {
         const cls = row.old.kind === "del" ? " is-del" : "";

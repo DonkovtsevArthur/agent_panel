@@ -667,17 +667,34 @@ type TreeEntry = {
     return Number.isFinite(value) ? value : 0;
   }
 
-  /** Файлы, затронутые в текущем чате: строки review-карточек из ленты. */
-  function collectChatChanges(): ProjectChangeFile[] {
+  /** Файлы, затронутые в текущем чате: review-карточки + правки инструментов агента. */
+  function collectChatChanges(
+    projectFiles: ProjectChangeFile[],
+    chatPaths: string[]
+  ): ProjectChangeFile[] {
+    const projectByPath = new Map(projectFiles.map((file) => [file.path, file]));
     const byPath = new Map<string, ProjectChangeFile>();
+    const add = (path: string, added: number, removed: number) => {
+      const known = projectByPath.get(path);
+      const previous = byPath.get(path);
+      byPath.set(path, {
+        path,
+        status: known?.status,
+        added: known ? known.added : Math.max(previous?.added || 0, added),
+        removed: known ? known.removed : Math.max(previous?.removed || 0, removed),
+      });
+    };
     for (const row of document.querySelectorAll("#messages .review-file")) {
       const path = row.querySelector(".review-file-path")?.textContent?.trim();
       if (!path) continue;
-      byPath.set(path, {
+      add(
         path,
-        added: numberFromStat(row.querySelector(".review-file-stats .add")?.textContent),
-        removed: numberFromStat(row.querySelector(".review-file-stats .del")?.textContent),
-      });
+        numberFromStat(row.querySelector(".review-file-stats .add")?.textContent),
+        numberFromStat(row.querySelector(".review-file-stats .del")?.textContent)
+      );
+    }
+    for (const path of chatPaths) {
+      add(path, 0, 0);
     }
     return [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path));
   }
@@ -688,11 +705,21 @@ type TreeEntry = {
     return Array.isArray(files) ? files : [];
   }
 
-  function setViewerMessage(text: string): void {
+  function setViewerMessage(text: string, action?: { label: string; run: () => void }): void {
     changesViewer.replaceChildren();
     const note = document.createElement("div");
     note.className = "desktop-changes-empty";
-    note.textContent = text;
+    const line = document.createElement("div");
+    line.textContent = text;
+    note.append(line);
+    if (action) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "desktop-changes-empty-action";
+      button.textContent = action.label;
+      button.addEventListener("click", action.run);
+      note.append(button);
+    }
     changesViewer.append(note);
   }
 
@@ -759,16 +786,44 @@ type TreeEntry = {
     setViewerMessage("Загрузка списка файлов…");
     if (!changesDialog.open) changesDialog.showModal();
     try {
-      const files = scope === "chat" ? collectChatChanges() : await collectProjectChanges();
+      let files: ProjectChangeFile[];
+      if (scope === "chat") {
+        let projectFiles: ProjectChangeFile[] = [];
+        try {
+          projectFiles = await collectProjectChanges();
+        } catch {
+          projectFiles = [];
+        }
+        let chatPaths: string[] = [];
+        try {
+          const fromSession = await core.invoke<string[]>("chat_changed_files", {
+            path: projectPath,
+          });
+          chatPaths = Array.isArray(fromSession) ? fromSession : [];
+        } catch {
+          chatPaths = [];
+        }
+        files = collectChatChanges(projectFiles, chatPaths);
+      } else {
+        files = await collectProjectChanges();
+      }
       if (activePath !== projectPath) return;
       changesFiles = files;
       renderChangesList();
       if (!files.length) {
-        setViewerMessage(
-          scope === "chat"
-            ? "В этом чате пока нет изменённых файлов."
-            : "В проекте нет незакоммиченных изменений."
-        );
+        if (scope === "chat") {
+          setViewerMessage(
+            "В этом чате нет изменённых файлов — агент ещё не правил файлы.",
+            {
+              label: "Показать все изменения проекта",
+              run: () => {
+                void openChanges("project");
+              },
+            }
+          );
+        } else {
+          setViewerMessage("В проекте нет незакоммиченных изменений.");
+        }
         return;
       }
       await selectChangeFile(files[0].path);

@@ -481,7 +481,8 @@ html:not([data-desktop-ready]) #archiveScreen,
 .desktop-changes-viewer {
   flex: 1;
   min-width: 0;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   background: var(--vscode-editor-background);
 }
 
@@ -489,6 +490,25 @@ html:not([data-desktop-ready]) #archiveScreen,
   padding: 18px;
   color: var(--vscode-descriptionForeground);
   font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.desktop-changes-empty-action {
+  padding: 5px 10px;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 7px;
+  background: var(--vscode-editorWidget-background);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.desktop-changes-empty-action:hover {
+  background: var(--vscode-toolbar-hoverBackground);
 }
 
 .desktop-diff-file {
@@ -515,8 +535,8 @@ html:not([data-desktop-ready]) #archiveScreen,
 .desktop-diff-grid {
   display: grid;
   grid-template-columns: 42px minmax(0, 1fr) 42px minmax(0, 1fr);
-  min-width: 100%;
-  width: max-content;
+  width: 100%;
+  max-width: 100%;
   font-family: "JetBrains Mono", ui-monospace, monospace;
   font-size: 12px;
   line-height: 1.55;
@@ -548,7 +568,9 @@ html:not([data-desktop-ready]) #archiveScreen,
 
 .desktop-diff-line {
   padding: 0 10px 0 6px;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   min-width: 0;
 }
 

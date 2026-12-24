@@ -391,11 +391,9 @@ fn collect_numstat(folder: &Path) -> HashMap<String, (i64, i64)> {
     stats
 }
 
-#[tauri::command]
-fn project_changes(window: WebviewWindow, path: String) -> Result<Vec<ProjectChangeFile>, String> {
-    let folder = require_project(&window, &path)?;
-    let status_stdout = run_git(&folder, &["status", "--porcelain", "-z", "-uall"])?;
-    let stats = collect_numstat(&folder);
+fn collect_changes(folder: &Path) -> Result<Vec<ProjectChangeFile>, String> {
+    let status_stdout = run_git(folder, &["status", "--porcelain", "-z", "-uall"])?;
+    let stats = collect_numstat(folder);
     let mut files = Vec::new();
     let mut entries = status_stdout
         .split(|byte| *byte == 0)
@@ -413,9 +411,7 @@ fn project_changes(window: WebviewWindow, path: String) -> Result<Vec<ProjectCha
         let untracked = code == "??";
         let (added, removed) = if untracked {
             let count = fs::read(folder.join(&file))
-                .map(|bytes| {
-                    String::from_utf8_lossy(&bytes).lines().count() as i64
-                })
+                .map(|bytes| String::from_utf8_lossy(&bytes).lines().count() as i64)
                 .unwrap_or(0);
             (count, 0)
         } else {
@@ -430,6 +426,149 @@ fn project_changes(window: WebviewWindow, path: String) -> Result<Vec<ProjectCha
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
+}
+
+#[tauri::command]
+fn project_changes(window: WebviewWindow, path: String) -> Result<Vec<ProjectChangeFile>, String> {
+    let folder = require_project(&window, &path)?;
+    collect_changes(&folder)
+}
+
+/// Инструменты, меняющие файлы (шаги чата в сессии хранят только имя и argsPreview).
+fn is_edit_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "edit"
+            | "write"
+            | "editor"
+            | "apply_patch"
+            | "create_file"
+            | "write_to_file"
+            | "replace_in_file"
+            | "str_replace_editor"
+            | "str_replace_based_edit_tool"
+            | "patch"
+    )
+}
+
+fn push_session_path(out: &mut Vec<String>, raw: &str, project: &str) {
+    let mut path = raw.trim().replace('\\', "/");
+    if path.is_empty() {
+        return;
+    }
+    let prefix = format!("{}/", project.trim_end_matches('/'));
+    if let Some(rest) = path.strip_prefix(&prefix) {
+        path = rest.to_string();
+    }
+    while let Some(rest) = path.strip_prefix("./") {
+        path = rest.to_string();
+    }
+    if path.is_empty() || path.starts_with('/') || path.split('/').any(|part| part == "..") {
+        return;
+    }
+    if !out.iter().any(|existing| existing == &path) {
+        out.push(path);
+    }
+}
+
+fn paths_from_tool_args(args: &Value, out: &mut Vec<String>, project: &str) {
+    for key in ["path", "file_path", "file", "target_file"] {
+        if let Some(value) = args.get(key).and_then(Value::as_str) {
+            push_session_path(out, value, project);
+        }
+    }
+    if let Some(items) = args.get("paths").and_then(Value::as_array) {
+        for item in items {
+            if let Some(value) = item.as_str() {
+                push_session_path(out, value, project);
+            }
+        }
+    }
+    if let Some(items) = args.get("files").and_then(Value::as_array) {
+        for item in items {
+            if let Some(value) = item.get("path").and_then(Value::as_str) {
+                push_session_path(out, value, project);
+            }
+        }
+    }
+    for key in ["patch", "input", "content"] {
+        let Some(text) = args.get(key).and_then(Value::as_str) else {
+            continue;
+        };
+        for line in text.lines() {
+            for marker in ["*** Add File: ", "*** Update File: ", "*** Delete File: "] {
+                if let Some(rest) = line.strip_prefix(marker) {
+                    push_session_path(out, rest, project);
+                }
+            }
+        }
+    }
+}
+
+/// Файлы, правки которых сделаны инструментами в сообщениях чата.
+fn edited_paths_from_messages(messages: &[Value], project: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for message in messages {
+        if message.get("role").and_then(Value::as_str) != Some("tool") {
+            continue;
+        }
+        let Some(step) = message.get("step") else {
+            continue;
+        };
+        let name = step
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !is_edit_tool(&name) {
+            continue;
+        }
+        if let Some(args) = step
+            .get("argsPreview")
+            .and_then(Value::as_str)
+            .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        {
+            paths_from_tool_args(&args, &mut out, project);
+            continue;
+        }
+        // argsPreview обрезан — достаём путь регуляркой по тексту шага.
+        let text = message.get("text").and_then(Value::as_str).unwrap_or("");
+        if let Some(start) = text.find("\"path\":\"") {
+            let rest = &text[start + 8..];
+            if let Some(end) = rest.find('"') {
+                push_session_path(&mut out, &rest[..end], project);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Файлы, правленные инструментами в активном чате проекта (из файла сессии).
+#[tauri::command]
+fn chat_changed_files(window: WebviewWindow, path: String) -> Result<Vec<String>, String> {
+    require_project(&window, &path)?;
+    let data = data_directory(&window)?;
+    let session_file = session_path(&data, &path);
+    let raw = match fs::read_to_string(&session_file) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("Не удалось открыть сессию проекта: {error}")),
+    };
+    let session: Value =
+        serde_json::from_str(&raw).map_err(|error| format!("Сессия проекта повреждена: {error}"))?;
+    let Some(chat_id) = session.get("activeChatId").and_then(Value::as_str) else {
+        return Ok(Vec::new());
+    };
+    let messages = session
+        .get("chats")
+        .and_then(|chats| chats.get(chat_id))
+        .and_then(|chat| chat.get("uiMessages"))
+        .and_then(Value::as_array);
+    let Some(messages) = messages else {
+        return Ok(Vec::new());
+    };
+    Ok(edited_paths_from_messages(messages, &path))
 }
 
 fn safe_relative_path(file: &str) -> Result<PathBuf, String> {
@@ -451,10 +590,8 @@ fn safe_relative_path(file: &str) -> Result<PathBuf, String> {
     Ok(relative)
 }
 
-#[tauri::command]
-fn file_diff(window: WebviewWindow, path: String, file: String) -> Result<FileDiff, String> {
-    let folder = require_project(&window, &path)?;
-    let relative = safe_relative_path(&file)?;
+fn read_file_diff(folder: &Path, file: &str) -> Result<FileDiff, String> {
+    let relative = safe_relative_path(file)?;
     let relative_text = relative.to_string_lossy().replace('\\', "/");
     let spec = format!("HEAD:{relative_text}");
 
@@ -487,6 +624,12 @@ fn file_diff(window: WebviewWindow, path: String, file: String) -> Result<FileDi
     })
 }
 
+#[tauri::command]
+fn file_diff(window: WebviewWindow, path: String, file: String) -> Result<FileDiff, String> {
+    let folder = require_project(&window, &path)?;
+    read_file_diff(&folder, &file)
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -501,6 +644,7 @@ fn main() {
             panel_message,
             open_external,
             project_changes,
+            chat_changed_files,
             file_diff
         ])
         .build(tauri::generate_context!())
@@ -512,4 +656,85 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod changes_tests {
+    use super::*;
+
+    fn temp_repo(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "harbor-desktop-test-{name}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {:?} failed", args);
+    }
+
+    #[test]
+    fn lists_modified_and_untracked_files() {
+        let dir = temp_repo("changes");
+        git(&dir, &["init", "-q"]);
+        git(&dir, &["config", "user.email", "t@example.com"]);
+        git(&dir, &["config", "user.name", "Test"]);
+        fs::write(dir.join("a.txt"), "1\n2\n").unwrap();
+        git(&dir, &["add", "a.txt"]);
+        git(&dir, &["commit", "-q", "-m", "init"]);
+        fs::write(dir.join("a.txt"), "1\n3\n4\n").unwrap();
+        fs::write(dir.join("b.txt"), "x\ny\nz\n").unwrap();
+
+        let files = collect_changes(&dir).unwrap();
+        let a = files.iter().find(|f| f.path == "a.txt").expect("a.txt");
+        assert_eq!((a.added, a.removed), (2, 1));
+        let b = files.iter().find(|f| f.path == "b.txt").expect("b.txt");
+        assert_eq!((b.added, b.removed), (3, 0));
+    }
+
+    #[test]
+    fn extracts_edited_paths_from_chat_messages() {
+        let messages: Vec<Value> = serde_json::from_str(
+            r#"[
+              {"role":"user","text":"измени версию"},
+              {"role":"tool","text":"⚙ editor(...)","step":{"name":"editor","argsPreview":"{\"path\":\"package.json\",\"edits\":[]}"}},
+              {"role":"tool","text":"⚙ bash(...)","step":{"name":"bash","argsPreview":"{\"command\":\"ls\"}"}},
+              {"role":"tool","text":"⚙ write(...)","step":{"name":"write","argsPreview":"{\"file_path\":\"/repo/AGENTS.md\"}"}},
+              {"role":"tool","text":"⚙ apply_patch(...)","step":{"name":"apply_patch","argsPreview":"{\"input\":\"*** Begin Patch\\n*** Update File: src/app.ts\\n*** End Patch\"}"}}
+            ]"#,
+        )
+        .unwrap();
+        let paths = edited_paths_from_messages(&messages, "/repo");
+        assert_eq!(paths, vec!["AGENTS.md", "package.json", "src/app.ts"]);
+    }
+
+    #[test]
+    fn diff_shows_head_and_worktree_text() {
+        let dir = temp_repo("diff");
+        git(&dir, &["init", "-q"]);
+        git(&dir, &["config", "user.email", "t@example.com"]);
+        git(&dir, &["config", "user.name", "Test"]);
+        fs::write(dir.join("a.txt"), "old\n").unwrap();
+        git(&dir, &["add", "a.txt"]);
+        git(&dir, &["commit", "-q", "-m", "init"]);
+        fs::write(dir.join("a.txt"), "new\n").unwrap();
+
+        let diff = read_file_diff(&dir, "a.txt").unwrap();
+        assert_eq!(diff.old, "old\n");
+        assert_eq!(diff.new_text, "new\n");
+        assert!(diff.old_exists && diff.new_exists && !diff.binary);
+
+        let untracked = read_file_diff(&dir, "fresh.txt");
+        assert!(untracked.is_ok());
+        assert!(safe_relative_path("../x").is_err());
+    }
 }
