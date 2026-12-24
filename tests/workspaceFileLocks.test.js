@@ -13,6 +13,11 @@ const {
 
 const CWD = "/tmp/harbor-workspace";
 
+// Таймауты блокировок намеренно unref'ed; в CI node:test успевает решить, что
+// event loop опустел, раньше срабатывания таймера — держим его живым на время файла.
+const keepAlive = setInterval(() => {}, 60_000);
+test.after(() => clearInterval(keepAlive));
+
 test("extractWritePaths resolves, normalizes, dedupes and sorts write-tool paths", () => {
   assert.deepEqual(extractWritePaths("read", { path: "src/a.ts" }, CWD), []);
   assert.deepEqual(extractWritePaths("grep", { path: "src/a.ts" }, CWD), []);

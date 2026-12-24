@@ -92,7 +92,7 @@ test("Build handoff bubble: «Show plan» toggles the plan under the chip", () =
 
 test("sticky question / turn map: Build handoff shows «Build plan · goal», not the marker", () => {
   assert.match(panel, /function feedUserSummary\(msg\)/);
-  assert.match(panel, /const raw = feedUserSummary\(msg\);/);
+  assert.match(panel, /const raw = feedUserSummary\(wrap\.querySelector\("\.msg\.user"\)\)/);
   assert.match(panel, /feedUserSummary\(wrap\.querySelector\("\.msg\.user"\)\)/);
   assert.match(panel, /\\\[\\\[harbor:\[a-z_\]\+\\\]\\\]/);
 });
