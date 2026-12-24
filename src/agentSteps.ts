@@ -9,7 +9,8 @@ export type AgentStepKind =
   | "compaction"
   | "checkpoint"
   | "retry"
-  | "todo";
+  | "todo"
+  | "reflection";
 
 export type AgentToolStepStatus = "queued" | "running" | "done" | "error";
 

@@ -1,0 +1,28 @@
+{
+  // Type-check оболочки Harbor Desktop (desktop/ui/*.ts).
+  //
+  // Артефакт для приложения собирает esbuild (desktop/prepare.mjs ->
+  // dist/desktop.js, format iife). Эта конфигурация ничего не пишет:
+  // `tsc --noEmit -p desktop/tsconfig.json` — только проверка типов,
+  // строго с самого начала (в отличие от webview-панели с её baseline).
+  //
+  //   npm run lint:desktop   -- gate
+  //   node desktop/prepare.mjs  -- типы + бандл для Tauri
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    // Код вебвью Tauri — без @types/node (он подменяет DOM-таймеры и тащит
+    // Node-глобали в окружение, где их нет).
+    "types": [],
+
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["ui/**/*.ts"]
+}

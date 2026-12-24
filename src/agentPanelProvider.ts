@@ -21,6 +21,7 @@ import {
   normalizeModelRequestOptions,
   clampUiFontSize,
   resolveModelEndpoint,
+  resolveProviderEndpoint,
   resolveModelReasoningEffort,
   resolveModelReasoningEffortLevels,
   resolveModelSupportsReasoningEffort,
@@ -2267,13 +2268,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     const config = getConfig();
     const provider = config.providers.find((p) => p.id === providerId);
     const endpoint = provider
-      ? {
-          baseUrl: provider.baseUrl,
-          apiKey: provider.apiKey || "",
-          providerId: provider.id,
-          providerName: provider.name || provider.id,
-          statusUrl: provider.statusUrl,
-        }
+      ? resolveProviderEndpoint(provider)
       : resolveModelEndpoint(this.selectedModel);
 
     const existing = this.providerConnStatuses.get(providerId);
@@ -7141,10 +7136,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
               </button>
               <div class="model-menu" id="modeMenu" role="listbox" hidden></div>
             </div>
-            <button type="button" class="tdd-toggle" id="tddToggle" title="TDD" aria-label="TDD" aria-pressed="false">
-              <span class="material-symbols-outlined" aria-hidden="true">fact_check</span>
-              <span class="tdd-toggle-label" id="tddToggleLabel">TDD</span>
-            </button>
           </div>
           <div class="composer-footer-right">
             <div class="model-picker" id="modelPicker">

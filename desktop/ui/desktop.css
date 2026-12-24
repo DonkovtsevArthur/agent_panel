@@ -35,31 +35,66 @@
   --vscode-list-hoverBackground: #00000014;
 }
 
-.desktop-bar {
+/* —— Хром оболочки: «Настройки» внизу левой панели —— */
+.desktop-rail-footer {
+  flex: 0 0 auto;
+  margin-top: auto;
+  padding: 6px;
+  border-top: 1px solid var(--vscode-panel-border);
+}
+
+.desktop-settings-row,
+.desktop-back-btn {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex: 0 0 42px;
-  padding: 0 12px;
+  gap: 7px;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desktop-settings-row {
+  width: 100%;
+}
+
+.desktop-settings-row:hover,
+.desktop-back-btn:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.desktop-settings-row:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.desktop-settings-row:disabled:hover {
+  background: transparent;
+}
+
+.desktop-settings-chrome {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--vscode-panel-border);
 }
 
-.desktop-project-controls {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 12px;
-}
-
-.desktop-project-menu {
-  position: relative;
-  flex: 0 0 auto;
-  z-index: 20;
-}
-
-.desktop-project-menu summary,
-.desktop-menu-row,
 .desktop-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  border-radius: 6px;
+}
+
+.desktop-row-chevron,
+.desktop-row-open {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -72,55 +107,38 @@
   cursor: pointer;
 }
 
-.desktop-project-menu summary {
-  list-style: none;
+.desktop-row-chevron {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  justify-content: center;
+  padding: 0;
 }
 
-.desktop-project-menu summary::-webkit-details-marker {
-  display: none;
-}
-
-.desktop-project-menu summary:hover,
-.desktop-project-menu[open] summary,
-.desktop-menu-row:hover,
-.desktop-folder-row:hover {
-  background: var(--vscode-toolbar-hoverBackground);
-}
-
-.desktop-project-popup {
-  position: absolute;
-  top: calc(100% + 4px);
-  min-width: 210px;
-  width: max-content;
-  max-width: min(440px, 85vw);
-  max-height: 65vh;
-  overflow: auto;
-  padding: 4px;
-  border: 1px solid var(--vscode-panel-border);
-  border-radius: 8px;
-  background: var(--vscode-editor-background);
-  box-shadow: 0 6px 18px #20242e24;
-}
-
-.desktop-menu-row {
-  width: 100%;
-  min-height: 29px;
+.desktop-row-open {
+  flex: 1;
+  min-width: 0;
   text-align: left;
 }
 
-.desktop-menu-row[aria-current="true"] {
-  background: var(--vscode-list-inactiveSelectionBackground);
+.desktop-row-chevron > .material-symbols-outlined {
+  transition: transform 0.12s ease;
 }
 
-.desktop-project-label,
+.desktop-row-chevron[aria-expanded="true"] > .material-symbols-outlined {
+  transform: rotate(90deg);
+}
+
+.desktop-folder-row:hover,
+.desktop-row-chevron:hover,
+.desktop-row-open:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
 .desktop-folder-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.desktop-project-label {
-  color: var(--vscode-descriptionForeground);
 }
 
 #agentsScreen > .agents-top {
@@ -136,6 +154,7 @@
 }
 
 .desktop-tree {
+  flex: 1 1 auto;
   min-height: 0;
   padding: 0 6px 8px;
   overflow: auto;
@@ -149,24 +168,20 @@
 
 .desktop-folder-row {
   flex: 1;
-  min-width: 0;
-  text-align: left;
 }
 
-.desktop-folder-row[aria-expanded="true"] > .material-symbols-outlined:first-child,
-.desktop-menu-row[aria-expanded="true"] > .material-symbols-outlined:first-child {
-  transform: rotate(90deg);
+.desktop-project-row .desktop-add-chat {
+  opacity: 0;
+  pointer-events: none;
 }
 
-.desktop-menu-project-contents {
-  padding: 1px 0 4px 17px;
+.desktop-project-row:hover .desktop-add-chat,
+.desktop-project-row:focus-within .desktop-add-chat {
+  opacity: 1;
+  pointer-events: auto;
 }
 
-.desktop-menu-chats.agents-list.is-v2 {
-  padding: 0;
-}
-
-.desktop-folder-row[aria-current="true"] {
+.desktop-folder-row[aria-current="true"] .desktop-row-open {
   font-weight: 600;
 }
 
@@ -220,4 +235,352 @@ html:not([data-desktop-ready]) #archiveScreen,
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* —— Верхний правый угол окна: «Изменения» —— */
+.desktop-top-actions {
+  position: fixed;
+  top: 6px;
+  right: 10px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.desktop-top-actions[hidden] {
+  display: none;
+}
+
+.desktop-top-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px 0 7px;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 7px;
+  background: var(--vscode-editorWidget-background);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.desktop-top-btn:hover,
+.desktop-top-btn[aria-expanded="true"] {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.desktop-top-btn > .material-symbols-outlined {
+  font-size: 17px;
+}
+
+.desktop-top-btn .desktop-top-chevron {
+  font-size: 16px;
+  opacity: 0.7;
+}
+
+.desktop-top-menu {
+  min-width: 230px;
+  padding: 4px;
+  border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
+  border-radius: 8px;
+  background: var(--vscode-editorWidget-background);
+  box-shadow: 0 8px 24px #0000002e;
+}
+
+.desktop-top-menu[hidden] {
+  display: none;
+}
+
+.desktop-top-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desktop-top-menu-item:hover,
+.desktop-top-menu-item:focus-visible {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.desktop-top-menu-item > .material-symbols-outlined {
+  font-size: 17px;
+  opacity: 0.8;
+}
+
+/* —— Диалог «Изменения» —— */
+.desktop-changes-dialog {
+  width: min(1040px, 92vw);
+  height: min(680px, 86vh);
+  padding: 0;
+  border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
+  border-radius: 10px;
+  background: var(--vscode-editor-background);
+  color: inherit;
+  overflow: hidden;
+}
+
+.desktop-changes-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.desktop-changes-dialog::backdrop {
+  background: #1e212852;
+}
+
+.desktop-changes-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 9px 10px 9px 14px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.desktop-changes-titles {
+  min-width: 0;
+  flex: 1;
+}
+
+.desktop-changes-title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-changes-summary {
+  font-size: 11.5px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.desktop-changes-summary .add {
+  color: #1a7f37;
+}
+
+.desktop-changes-summary .del {
+  color: #cf222e;
+}
+
+.desktop-changes-mode {
+  display: flex;
+  flex: 0 0 auto;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.desktop-changes-mode-btn {
+  border: 0;
+  padding: 4px 9px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.desktop-changes-mode-btn + .desktop-changes-mode-btn {
+  border-left: 1px solid var(--vscode-panel-border);
+}
+
+.desktop-changes-mode-btn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--vscode-button-background) 14%, transparent);
+  color: var(--vscode-button-background);
+  font-weight: 600;
+}
+
+.desktop-changes-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+}
+
+.desktop-changes-close:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.desktop-changes-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+}
+
+.desktop-changes-list {
+  flex: 0 0 280px;
+  min-width: 0;
+  overflow: auto;
+  border-right: 1px solid var(--vscode-panel-border);
+  padding: 4px;
+}
+
+.desktop-changes-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desktop-changes-file:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.desktop-changes-file[aria-selected="true"] {
+  background: color-mix(in srgb, var(--vscode-button-background) 14%, transparent);
+}
+
+.desktop-changes-file-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-changes-file-stats {
+  flex: 0 0 auto;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.desktop-changes-file .add { color: #1a7f37; }
+.desktop-changes-file .del { color: #cf222e; }
+
+.desktop-changes-viewer {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  background: var(--vscode-editor-background);
+}
+
+.desktop-changes-empty {
+  padding: 18px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 12.5px;
+}
+
+.desktop-diff-file {
+  position: sticky;
+  left: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+  background: var(--vscode-editor-background);
+}
+
+.desktop-diff-file-stats {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.desktop-diff-file .add { color: #1a7f37; }
+.desktop-diff-file .del { color: #cf222e; }
+
+.desktop-diff-grid {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 42px minmax(0, 1fr);
+  min-width: 100%;
+  width: max-content;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.desktop-diff-grid.is-unified {
+  grid-template-columns: 42px 42px minmax(0, 1fr);
+}
+
+.desktop-diff-head {
+  position: sticky;
+  top: 0;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  background: color-mix(in srgb, var(--vscode-foreground) 4%, var(--vscode-editor-background));
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+}
+
+.desktop-diff-num {
+  padding: 0 7px 0 0;
+  text-align: right;
+  color: var(--vscode-descriptionForeground);
+  background: color-mix(in srgb, var(--vscode-foreground) 3%, var(--vscode-editor-background));
+  user-select: none;
+}
+
+.desktop-diff-line {
+  padding: 0 10px 0 6px;
+  white-space: pre;
+  min-width: 0;
+}
+
+.desktop-diff-line.is-del,
+.desktop-diff-grid .is-del {
+  background: #ffeef0;
+}
+
+.desktop-diff-grid .is-del.desktop-diff-num {
+  background: #ffdce0;
+}
+
+.desktop-diff-line.is-add,
+.desktop-diff-grid .is-add {
+  background: #e6ffec;
+}
+
+.desktop-diff-grid .is-add.desktop-diff-num {
+  background: #ccffd8;
+}
+
+.desktop-diff-line.is-del::before,
+.desktop-diff-line.is-add::before {
+  content: "";
+}
+
+.desktop-diff-blank {
+  background: color-mix(in srgb, var(--vscode-foreground) 3%, var(--vscode-editor-background));
+}
+
+.desktop-diff-note {
+  padding: 14px;
+  font-size: 12.5px;
+  color: var(--vscode-descriptionForeground);
 }

@@ -1830,6 +1830,9 @@
     if (kind === "todo") {
       return "checklist";
     }
+    if (kind === "reflection") {
+      return "fact_check";
+    }
     if (kind === "tool" || !kind) {
       const nameHint = "";
       void nameHint;
@@ -2356,7 +2359,11 @@
             : step.kind === "retry"
             ? step.text ||
               `Retry ${step.attempt || "?"}/${step.maxAttempts || "?"}`
-            : step.text || step.kind || "";
+            : step.kind === "reflection"
+              ? [step.text || "Self-check", step.resultPreview || ""]
+                  .filter(Boolean)
+                  .join(" · ")
+              : step.text || step.kind || "";
       el.innerHTML =
         `<span class="material-symbols-outlined agent-step-icon" aria-hidden="true">${icon}</span>` +
         `<span class="agent-step-label"></span>`;

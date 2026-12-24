@@ -1,6 +1,6 @@
   import { panelState } from "./lib/panel-state.js";
   import { t, UI_LANG } from "./01-bootstrap-i18n.js";
-  import { addModelBtn, addProviderBtn, applyUiFontSize, backFromArchiveBtn, chatAgentNameEl, chatBranchesEl, chatNewAgentBtn, chatSearchInput, chatSearchResults, closeChatSearchBtn, composerDropHintEl, composerPlusBtn, composerPlusMenu, contextRingEl, deleteAllArchiveBtn, fetchModelsAddBtn, fetchModelsCancelBtn, fetchModelsNote, fetchModelsSearchLabel, fetchModelsSelectNewBtn, fetchModelsTitle, mcpAddBtn, mcpConfiguredTitle, mcpEditNote, mcpPresetChromeDevtools, mcpPresetConfluence, mcpPresetGithub, mcpPresetJira, mcpPresetPlaywright, mcpPresetsLabel, mcpSearchInput, messageQueueEl, modeLabel, modelEditApiFetchBtn, modelEditApiNote, modelEditApiSearchLabel, modelEditApiSelectNewBtn, modelEditTabs, modelLabel, modelTrigger, modeTrigger, newAgentBtn, openArchiveBtn, openChatSearchBtn, openSettingsBtn, reasonLabel, reasonTrigger, sendBtn, settingsCommitLanguage, settingsCommitLanguageLabel, settingsCommitModelsLabel, settingsCommitNote, settingsCommitPrompt, settingsCommitPromptLabel, settingsCommitScope, settingsCommitScopeLabel, settingsFigmaConnectBtn, settingsFigmaDisconnectBtn, settingsFigmaPatConnectBtn, settingsFigmaPatHelpBtn, settingsFigmaPatLabel, settingsFigmaPatNote, settingsFontSize, settingsLanguage, settingsMcpNote, settingsSaveStatus, settingsVisionModelsLabel, settingsVisionRoutingNote, settingsVisionRoutingTitle, tddToggle, tddToggleLabel, updateCommitPromptPreview, updateCommitScopeWorkspaceOption, updateSystemPromptPreview } from "./02-dom-refs.js";
+  import { addModelBtn, addProviderBtn, applyUiFontSize, backFromArchiveBtn, chatAgentNameEl, chatBranchesEl, chatNewAgentBtn, chatSearchInput, chatSearchResults, closeChatSearchBtn, composerDropHintEl, composerPlusBtn, composerPlusMenu, contextRingEl, deleteAllArchiveBtn, fetchModelsAddBtn, fetchModelsCancelBtn, fetchModelsNote, fetchModelsSearchLabel, fetchModelsSelectNewBtn, fetchModelsTitle, mcpAddBtn, mcpConfiguredTitle, mcpEditNote, mcpPresetChromeDevtools, mcpPresetConfluence, mcpPresetGithub, mcpPresetJira, mcpPresetPlaywright, mcpPresetsLabel, mcpSearchInput, messageQueueEl, modeLabel, modelEditApiFetchBtn, modelEditApiNote, modelEditApiSearchLabel, modelEditApiSelectNewBtn, modelEditTabs, modelLabel, modelTrigger, modeTrigger, newAgentBtn, openArchiveBtn, openChatSearchBtn, openSettingsBtn, reasonLabel, reasonTrigger, sendBtn, settingsCommitLanguage, settingsCommitLanguageLabel, settingsCommitModelsLabel, settingsCommitNote, settingsCommitPrompt, settingsCommitPromptLabel, settingsCommitScope, settingsCommitScopeLabel, settingsFigmaConnectBtn, settingsFigmaDisconnectBtn, settingsFigmaPatConnectBtn, settingsFigmaPatHelpBtn, settingsFigmaPatLabel, settingsFigmaPatNote, settingsFontSize, settingsLanguage, settingsMcpNote, settingsSaveStatus, settingsVisionModelsLabel, settingsVisionRoutingNote, settingsVisionRoutingTitle, updateCommitPromptPreview, updateCommitScopeWorkspaceOption, updateSystemPromptPreview } from "./02-dom-refs.js";
   import { setPromptBasePlaceholder } from "./05-composer-core.js";
   import { harborHostAvailable } from "./06-jetbrains-polyfills.js";
   import { syncAgentsRailToggleUi } from "./10-navigation-search.js";
@@ -113,14 +113,6 @@
     modelTrigger.title = t("model");
     modeLabel.textContent = t("agent");
     modelLabel.textContent = t("model");
-    if (tddToggle) {
-      tddToggle.title =
-        tddToggle.setAttribute("aria-label", t("tddToggleTitle")) ||
-        t("tddToggleTitle");
-    }
-    if (tddToggleLabel) {
-      tddToggleLabel.textContent = t("tddToggle");
-    }
     if (reasonTrigger) {
       reasonTrigger.title = t("intelligence");
     }

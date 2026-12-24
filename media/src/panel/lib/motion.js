@@ -37,6 +37,48 @@
     return g.__harborPanelAnime || null;
   }
 
+  /**
+   * Inline `transform` an element had before its animation started.
+   *
+   * anime.js writes its own transform and leaves it behind when the tween
+   * ends. A leftover `transform: translate(...)` is never `none`, so the
+   * element silently becomes the containing block for its `position: fixed`
+   * descendants — the `.agent-menu` (a child of `#agentsScreen`) is placed
+   * from viewport coordinates and jumped off-screen as soon as the screen
+   * open animation started leaving `translateY(0px)` on the screen. It also
+   * overrides CSS transforms used for centering. Put the previous value back
+   * when the tween ends or is cancelled.
+   *
+   * @type {WeakMap<Element, string>}
+   */
+  const transformRestore = new WeakMap();
+
+  /** True when the tween animates a `transform`-based property. */
+  function animatesTransform(params) {
+    const p = /** @type {Record<string, any>} */ (params || {});
+    return ["x", "y", "z", "scale", "rotate", "translate"].some((key) =>
+      Object.prototype.hasOwnProperty.call(p, key)
+    );
+  }
+
+  /** @param {any} el */
+  function rememberInlineTransform(el) {
+    if (!el) {
+      return;
+    }
+    transformRestore.set(el, el.style.transform);
+  }
+
+  /** @param {any} el */
+  function restoreInlineTransform(el) {
+    if (!el || !transformRestore.has(el)) {
+      return;
+    }
+    const prev = transformRestore.get(el);
+    transformRestore.delete(el);
+    el.style.transform = prev;
+  }
+
   /** True when the user asked the OS/IDE to reduce motion. */
   export function prefersReducedMotion() {
     try {
@@ -93,6 +135,7 @@
         /* ignore */
       }
     }
+    restoreInlineTransform(el);
   }
 
   /**
@@ -108,11 +151,24 @@
       return null;
     }
     cancelElementMotion(el);
+    if (animatesTransform(params)) {
+      rememberInlineTransform(el);
+    }
+    const userOnComplete = params ? params.onComplete : undefined;
     try {
-      const animation = anime.animate(el, params);
+      const animation = anime.animate(el, {
+        ...params,
+        onComplete: () => {
+          restoreInlineTransform(el);
+          if (typeof userOnComplete === "function") {
+            userOnComplete();
+          }
+        },
+      });
       activeAnimations.set(el, animation);
       return animation;
     } catch {
+      restoreInlineTransform(el);
       return null;
     }
   }
@@ -135,14 +191,25 @@
       return null;
     }
     list.forEach(cancelElementMotion);
+    if (animatesTransform(params)) {
+      list.forEach(rememberInlineTransform);
+    }
+    const userOnComplete = params ? params.onComplete : undefined;
     try {
       const animation = anime.animate(list, {
         ...params,
         delay: anime.stagger(staggerMs == null ? MOTION.stagger : staggerMs),
+        onComplete: () => {
+          list.forEach(restoreInlineTransform);
+          if (typeof userOnComplete === "function") {
+            userOnComplete();
+          }
+        },
       });
       list.forEach((el) => activeAnimations.set(el, animation));
       return animation;
     } catch {
+      list.forEach(restoreInlineTransform);
       return null;
     }
   }
@@ -552,9 +619,13 @@
       return;
     }
     if (el.matches(".screen")) {
+      // Opacity only: a screen hosts `position: fixed` UI (`.agent-menu` in
+      // #agentsScreen), and any transform on the screen makes it the
+      // containing block for those descendants — the menu is placed from
+      // viewport coordinates and flies off-screen. Same rule as the
+      // centered popovers above: never `y`/`scale` here.
       play(el, {
         opacity: [0, 1],
-        y: [4, 0],
         duration: MOTION.base,
         ease: MOTION.easeOut,
       });

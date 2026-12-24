@@ -10,8 +10,6 @@
   export const modeTrigger = document.getElementById("modeTrigger");
   export const modeLabel = document.getElementById("modeLabel");
   export const modeMenu = document.getElementById("modeMenu");
-  export const tddToggle = document.getElementById("tddToggle");
-  export const tddToggleLabel = document.getElementById("tddToggleLabel");
   export const reasonPicker = document.getElementById("reasonPicker");
   export const reasonTrigger = document.getElementById("reasonTrigger");
   export const reasonLabel = document.getElementById("reasonLabel");

@@ -314,7 +314,14 @@
       return;
     }
     ensureAgentsChrome();
-    const visible = agentsData.filter((a) => !a.empty || a.active);
+    // Harbor Desktop lists every chat of the project — its project tree and
+    // the «Проект» menu must show the same rows. VS Code / JetBrains keep
+    // hiding chats the user never wrote into.
+    const showAllChats =
+      document.documentElement.getAttribute("data-shell") === "desktop";
+    const visible = showAllChats
+      ? agentsData
+      : agentsData.filter((a) => !a.empty || a.active);
     if (!visible.length) {
       agentsListEl.innerHTML = `<div class="agents-empty">${t("noAgentsYet")}</div>`;
       return;
@@ -326,74 +333,51 @@
       return;
     }
 
-    const order = ["pinned", "today", "yesterday", "week", "earlier"];
-    const titles = {
-      pinned: t("agentsGroupPinned"),
-      today: t("agentsGroupToday"),
-      yesterday: t("agentsGroupYesterday"),
-      week: t("agentsGroupWeek"),
-      earlier: t("agentsGroupEarlier"),
-    };
-    const groups = new Map(order.map((key) => [key, []]));
+    const frag = document.createDocumentFragment();
     for (const a of shown) {
       const dateGroup = agentDateGroup(a.ts);
-      groups.get(a.pinned ? "pinned" : dateGroup).push({ a, dateGroup });
-    }
-
-    const frag = document.createDocumentFragment();
-    for (const key of order) {
-      const items = groups.get(key);
-      if (!items.length) {
-        continue;
+      const block = document.createElement("div");
+      block.className = "agent-block";
+      block.dataset.agent = a.id;
+      block.classList.toggle("is-active", Boolean(a.active));
+      block.classList.toggle("is-unread", a.runState === "success");
+      block.classList.toggle("is-running", a.runState === "running");
+      const showBadge = a.mode && a.mode !== "agent" && a.mode !== "auto";
+      block.innerHTML =
+        `<div class="agent-row-wrap">` +
+        `<div class="agent-row flat" role="button" tabindex="0" data-agent="${escapeHtml(a.id)}">` +
+        agentStatusHtml(a) +
+        `<div class="agent-text">` +
+        `<div class="agent-name-row">` +
+        `<div class="agent-name"></div>` +
+        (showBadge
+          ? `<span class="agent-mode-badge" data-mode="${escapeHtml(a.mode)}"></span>`
+          : "") +
+        `</div>` +
+        `<div class="agent-meta"></div>` +
+        `<div class="agent-preview"></div>` +
+        `</div>` +
+        `</div>` +
+        `<button type="button" class="agent-more" data-agent-menu="${escapeHtml(a.id)}" title="${escapeHtml(t("agentMenu"))}" aria-label="${escapeHtml(t("agentMenu"))}" aria-haspopup="menu" aria-expanded="false">` +
+        AGENT_MORE_ICON +
+        `</button>` +
+        `</div>`;
+      block.querySelector(".agent-name").textContent = a.name || t("agent");
+      const badge = block.querySelector(".agent-mode-badge");
+      if (badge) {
+        badge.textContent = modeDisplayName(a.mode);
       }
-      const head = document.createElement("div");
-      head.className = "agents-group-title";
-      head.textContent = titles[key];
-      frag.appendChild(head);
-      for (const { a, dateGroup } of items) {
-        const block = document.createElement("div");
-        block.className = "agent-block";
-        block.dataset.agent = a.id;
-        block.classList.toggle("is-active", Boolean(a.active));
-        block.classList.toggle("is-unread", a.runState === "success");
-        block.classList.toggle("is-running", a.runState === "running");
-        const showBadge = a.mode && a.mode !== "agent" && a.mode !== "auto";
-        block.innerHTML =
-          `<div class="agent-row-wrap">` +
-          `<div class="agent-row flat" role="button" tabindex="0" data-agent="${escapeHtml(a.id)}">` +
-          agentStatusHtml(a) +
-          `<div class="agent-text">` +
-          `<div class="agent-name-row">` +
-          `<div class="agent-name"></div>` +
-          (showBadge
-            ? `<span class="agent-mode-badge" data-mode="${escapeHtml(a.mode)}"></span>`
-            : "") +
-          `</div>` +
-          `<div class="agent-meta"></div>` +
-          `<div class="agent-preview"></div>` +
-          `</div>` +
-          `</div>` +
-          `<button type="button" class="agent-more" data-agent-menu="${escapeHtml(a.id)}" title="${escapeHtml(t("agentMenu"))}" aria-label="${escapeHtml(t("agentMenu"))}" aria-haspopup="menu" aria-expanded="false">` +
-          AGENT_MORE_ICON +
-          `</button>` +
-          `</div>`;
-        block.querySelector(".agent-name").textContent = a.name || t("agent");
-        const badge = block.querySelector(".agent-mode-badge");
-        if (badge) {
-          badge.textContent = modeDisplayName(a.mode);
-        }
-        fillAgentMeta(block.querySelector(".agent-meta"), a, dateGroup);
-        const preview = block.querySelector(".agent-preview");
-        if (a.active && a.preview && !a.empty) {
-          preview.innerHTML = renderPreviewMarkdown(a.preview);
-        } else {
-          preview.remove();
-        }
-        if (a.active) {
-          block.querySelector(".agent-row").setAttribute("aria-current", "true");
-        }
-        frag.appendChild(block);
+      fillAgentMeta(block.querySelector(".agent-meta"), a, dateGroup);
+      const preview = block.querySelector(".agent-preview");
+      if (a.active && a.preview && !a.empty) {
+        preview.innerHTML = renderPreviewMarkdown(a.preview);
+      } else {
+        preview.remove();
       }
+      if (a.active) {
+        block.querySelector(".agent-row").setAttribute("aria-current", "true");
+      }
+      frag.appendChild(block);
     }
     const hadBlocks = Boolean(agentsListEl.querySelector(".agent-block"));
     agentsListEl.replaceChildren(frag);

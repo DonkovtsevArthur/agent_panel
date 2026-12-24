@@ -662,8 +662,6 @@
   var modeTrigger = document.getElementById("modeTrigger");
   var modeLabel = document.getElementById("modeLabel");
   var modeMenu = document.getElementById("modeMenu");
-  var tddToggle = document.getElementById("tddToggle");
-  var tddToggleLabel = document.getElementById("tddToggleLabel");
   var reasonPicker = document.getElementById("reasonPicker");
   var reasonTrigger = document.getElementById("reasonTrigger");
   var reasonLabel = document.getElementById("reasonLabel");
@@ -1105,6 +1103,33 @@
     return g.__harborPanelAnime || null;
   }
   __name(getAnime, "getAnime");
+  var transformRestore = /* @__PURE__ */ new WeakMap();
+  function animatesTransform(params) {
+    const p = (
+      /** @type {Record<string, any>} */
+      params || {}
+    );
+    return ["x", "y", "z", "scale", "rotate", "translate"].some(
+      (key) => Object.prototype.hasOwnProperty.call(p, key)
+    );
+  }
+  __name(animatesTransform, "animatesTransform");
+  function rememberInlineTransform(el) {
+    if (!el) {
+      return;
+    }
+    transformRestore.set(el, el.style.transform);
+  }
+  __name(rememberInlineTransform, "rememberInlineTransform");
+  function restoreInlineTransform(el) {
+    if (!el || !transformRestore.has(el)) {
+      return;
+    }
+    const prev = transformRestore.get(el);
+    transformRestore.delete(el);
+    el.style.transform = prev;
+  }
+  __name(restoreInlineTransform, "restoreInlineTransform");
   function prefersReducedMotion() {
     try {
       return Boolean(
@@ -1146,6 +1171,7 @@
       } catch {
       }
     }
+    restoreInlineTransform(el);
   }
   __name(cancelElementMotion, "cancelElementMotion");
   function play(el, params) {
@@ -1157,11 +1183,24 @@
       return null;
     }
     cancelElementMotion(el);
+    if (animatesTransform(params)) {
+      rememberInlineTransform(el);
+    }
+    const userOnComplete = params ? params.onComplete : void 0;
     try {
-      const animation = anime.animate(el, params);
+      const animation = anime.animate(el, {
+        ...params,
+        onComplete: /* @__PURE__ */ __name(() => {
+          restoreInlineTransform(el);
+          if (typeof userOnComplete === "function") {
+            userOnComplete();
+          }
+        }, "onComplete")
+      });
       activeAnimations.set(el, animation);
       return animation;
     } catch {
+      restoreInlineTransform(el);
       return null;
     }
   }
@@ -1179,14 +1218,25 @@
       return null;
     }
     list.forEach(cancelElementMotion);
+    if (animatesTransform(params)) {
+      list.forEach(rememberInlineTransform);
+    }
+    const userOnComplete = params ? params.onComplete : void 0;
     try {
       const animation = anime.animate(list, {
         ...params,
-        delay: anime.stagger(staggerMs == null ? MOTION.stagger : staggerMs)
+        delay: anime.stagger(staggerMs == null ? MOTION.stagger : staggerMs),
+        onComplete: /* @__PURE__ */ __name(() => {
+          list.forEach(restoreInlineTransform);
+          if (typeof userOnComplete === "function") {
+            userOnComplete();
+          }
+        }, "onComplete")
       });
       list.forEach((el) => activeAnimations.set(el, animation));
       return animation;
     } catch {
+      list.forEach(restoreInlineTransform);
       return null;
     }
   }
@@ -1568,7 +1618,6 @@
     if (el.matches(".screen")) {
       play(el, {
         opacity: [0, 1],
-        y: [4, 0],
         duration: MOTION.base,
         ease: MOTION.easeOut
       });
@@ -6265,7 +6314,8 @@ ${a.preview || ""}`.toLowerCase();
       return;
     }
     ensureAgentsChrome();
-    const visible = agentsData.filter((a) => !a.empty || a.active);
+    const showAllChats = document.documentElement.getAttribute("data-shell") === "desktop";
+    const visible = showAllChats ? agentsData : agentsData.filter((a) => !a.empty || a.active);
     if (!visible.length) {
       agentsListEl.innerHTML = `<div class="agents-empty">${t("noAgentsYet")}</div>`;
       return;
@@ -6276,55 +6326,33 @@ ${a.preview || ""}`.toLowerCase();
       agentsListEl.innerHTML = `<div class="agents-empty">${(0, import_markdown_prep4.escapeHtml)(t("agentsFilterEmpty"))}</div>`;
       return;
     }
-    const order = ["pinned", "today", "yesterday", "week", "earlier"];
-    const titles = {
-      pinned: t("agentsGroupPinned"),
-      today: t("agentsGroupToday"),
-      yesterday: t("agentsGroupYesterday"),
-      week: t("agentsGroupWeek"),
-      earlier: t("agentsGroupEarlier")
-    };
-    const groups = new Map(order.map((key) => [key, []]));
+    const frag = document.createDocumentFragment();
     for (const a of shown) {
       const dateGroup = agentDateGroup(a.ts);
-      groups.get(a.pinned ? "pinned" : dateGroup).push({ a, dateGroup });
-    }
-    const frag = document.createDocumentFragment();
-    for (const key of order) {
-      const items = groups.get(key);
-      if (!items.length) {
-        continue;
+      const block = document.createElement("div");
+      block.className = "agent-block";
+      block.dataset.agent = a.id;
+      block.classList.toggle("is-active", Boolean(a.active));
+      block.classList.toggle("is-unread", a.runState === "success");
+      block.classList.toggle("is-running", a.runState === "running");
+      const showBadge = a.mode && a.mode !== "agent" && a.mode !== "auto";
+      block.innerHTML = `<div class="agent-row-wrap"><div class="agent-row flat" role="button" tabindex="0" data-agent="${(0, import_markdown_prep4.escapeHtml)(a.id)}">` + agentStatusHtml(a) + `<div class="agent-text"><div class="agent-name-row"><div class="agent-name"></div>` + (showBadge ? `<span class="agent-mode-badge" data-mode="${(0, import_markdown_prep4.escapeHtml)(a.mode)}"></span>` : "") + `</div><div class="agent-meta"></div><div class="agent-preview"></div></div></div><button type="button" class="agent-more" data-agent-menu="${(0, import_markdown_prep4.escapeHtml)(a.id)}" title="${(0, import_markdown_prep4.escapeHtml)(t("agentMenu"))}" aria-label="${(0, import_markdown_prep4.escapeHtml)(t("agentMenu"))}" aria-haspopup="menu" aria-expanded="false">` + AGENT_MORE_ICON + `</button></div>`;
+      block.querySelector(".agent-name").textContent = a.name || t("agent");
+      const badge = block.querySelector(".agent-mode-badge");
+      if (badge) {
+        badge.textContent = modeDisplayName(a.mode);
       }
-      const head = document.createElement("div");
-      head.className = "agents-group-title";
-      head.textContent = titles[key];
-      frag.appendChild(head);
-      for (const { a, dateGroup } of items) {
-        const block = document.createElement("div");
-        block.className = "agent-block";
-        block.dataset.agent = a.id;
-        block.classList.toggle("is-active", Boolean(a.active));
-        block.classList.toggle("is-unread", a.runState === "success");
-        block.classList.toggle("is-running", a.runState === "running");
-        const showBadge = a.mode && a.mode !== "agent" && a.mode !== "auto";
-        block.innerHTML = `<div class="agent-row-wrap"><div class="agent-row flat" role="button" tabindex="0" data-agent="${(0, import_markdown_prep4.escapeHtml)(a.id)}">` + agentStatusHtml(a) + `<div class="agent-text"><div class="agent-name-row"><div class="agent-name"></div>` + (showBadge ? `<span class="agent-mode-badge" data-mode="${(0, import_markdown_prep4.escapeHtml)(a.mode)}"></span>` : "") + `</div><div class="agent-meta"></div><div class="agent-preview"></div></div></div><button type="button" class="agent-more" data-agent-menu="${(0, import_markdown_prep4.escapeHtml)(a.id)}" title="${(0, import_markdown_prep4.escapeHtml)(t("agentMenu"))}" aria-label="${(0, import_markdown_prep4.escapeHtml)(t("agentMenu"))}" aria-haspopup="menu" aria-expanded="false">` + AGENT_MORE_ICON + `</button></div>`;
-        block.querySelector(".agent-name").textContent = a.name || t("agent");
-        const badge = block.querySelector(".agent-mode-badge");
-        if (badge) {
-          badge.textContent = modeDisplayName(a.mode);
-        }
-        fillAgentMeta(block.querySelector(".agent-meta"), a, dateGroup);
-        const preview = block.querySelector(".agent-preview");
-        if (a.active && a.preview && !a.empty) {
-          preview.innerHTML = renderPreviewMarkdown(a.preview);
-        } else {
-          preview.remove();
-        }
-        if (a.active) {
-          block.querySelector(".agent-row").setAttribute("aria-current", "true");
-        }
-        frag.appendChild(block);
+      fillAgentMeta(block.querySelector(".agent-meta"), a, dateGroup);
+      const preview = block.querySelector(".agent-preview");
+      if (a.active && a.preview && !a.empty) {
+        preview.innerHTML = renderPreviewMarkdown(a.preview);
+      } else {
+        preview.remove();
       }
+      if (a.active) {
+        block.querySelector(".agent-row").setAttribute("aria-current", "true");
+      }
+      frag.appendChild(block);
     }
     const hadBlocks = Boolean(agentsListEl.querySelector(".agent-block"));
     agentsListEl.replaceChildren(frag);
@@ -7209,10 +7237,6 @@ ${a.preview || ""}`.toLowerCase();
       state.tddByChat[import_panel_state5.panelState.activeChatId] = selectedTddMode;
       host.setState(state);
     }
-    if (tddToggle) {
-      tddToggle.classList.toggle("is-active", selectedTddMode);
-      tddToggle.setAttribute("aria-pressed", selectedTddMode ? "true" : "false");
-    }
     if (notify) {
       host.postMessage({
         type: "tddChanged",
@@ -7230,6 +7254,12 @@ ${a.preview || ""}`.toLowerCase();
     setTddMode(next === true, { notify });
   }
   __name(applySelectedTddMode, "applySelectedTddMode");
+  function toggleTddModeFromCommand() {
+    setTddMode(!selectedTddMode, { notify: true });
+    showCopyToast(t("slashTddSwitched", selectedTddMode));
+    return selectedTddMode;
+  }
+  __name(toggleTddModeFromCommand, "toggleTddModeFromCommand");
   function startRunStopwatch(chatId, restart, hostStartedAt) {
     const key = String(chatId || "");
     let startedAt = restart ? 0 : runStartedAtByChat.get(key);
@@ -7693,6 +7723,18 @@ ${a.preview || ""}`.toLowerCase();
     let typed = rawInput.trim();
     let modeForSend = import_panel_state5.panelState.agentMode;
     if (command) {
+      if (command.kind === "tdd") {
+        toggleTddModeFromCommand();
+        if (!command.sendText) {
+          promptEl.value = "";
+          autoResizePrompt();
+          clearDraftPrompt();
+          closeMentionMenu();
+          focusPrompt();
+          updateSendButton();
+          return false;
+        }
+      }
       if (command.mode !== "inherit") {
         setAgentMode(command.mode, { close: true });
         modeForSend = normalizeAgentModeUi(command.mode);
@@ -8187,33 +8229,6 @@ ${a.preview || ""}`.toLowerCase();
         toggleModeMenu();
       });
       modeTrigger.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      });
-    }
-    if (tddToggle) {
-      let tddPointerHandled = false;
-      tddToggle.addEventListener("pointerdown", (event) => {
-        if (event.button !== 0) {
-          return;
-        }
-        tddPointerHandled = true;
-        event.preventDefault();
-        event.stopPropagation();
-        setTddMode(!selectedTddMode, { notify: true });
-        setTimeout(() => {
-          tddPointerHandled = false;
-        }, 0);
-      });
-      tddToggle.addEventListener("mousedown", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (tddPointerHandled || event.button !== 0) {
-          return;
-        }
-        setTddMode(!selectedTddMode, { notify: true });
-      });
-      tddToggle.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
       });
@@ -15948,6 +15963,9 @@ ${text}`;
     if (kind === "todo") {
       return "checklist";
     }
+    if (kind === "reflection") {
+      return "fact_check";
+    }
     if (kind === "tool" || !kind) {
       const nameHint = "";
       void nameHint;
@@ -16364,7 +16382,7 @@ ${text}`;
     } else {
       el.classList.remove("agent-step-thinking");
       const icon = agentStepStatusIcon(step.status, step.kind);
-      const label = step.kind === "compaction" ? step.text || "Context compacted" : step.kind === "checkpoint" ? step.text || "Workspace checkpoint" : step.kind === "retry" ? step.text || `Retry ${step.attempt || "?"}/${step.maxAttempts || "?"}` : step.text || step.kind || "";
+      const label = step.kind === "compaction" ? step.text || "Context compacted" : step.kind === "checkpoint" ? step.text || "Workspace checkpoint" : step.kind === "retry" ? step.text || `Retry ${step.attempt || "?"}/${step.maxAttempts || "?"}` : step.kind === "reflection" ? [step.text || "Self-check", step.resultPreview || ""].filter(Boolean).join(" \xB7 ") : step.text || step.kind || "";
       el.innerHTML = `<span class="material-symbols-outlined agent-step-icon" aria-hidden="true">${icon}</span><span class="agent-step-label"></span>`;
       const labelEl = el.querySelector(".agent-step-label");
       if (labelEl) {
@@ -17975,6 +17993,13 @@ ${text}`;
       showCopyToast(
         t("slashModeSwitched", modeLabel ? modeLabel.textContent : item.label)
       );
+      return;
+    }
+    if (item.kind === "tdd") {
+      toggleTddModeFromCommand();
+      promptEl.value = "";
+      promptEl.dispatchEvent(new Event("input", { bubbles: true }));
+      closeSlashMenu();
       return;
     }
     const value = promptEl.value;
@@ -20880,6 +20905,8 @@ ${text}`;
         return { kind: "mode", mode: "plan", sendText: args };
       case "ask":
         return { kind: "mode", mode: "ask", sendText: args };
+      case "tdd":
+        return { kind: "tdd", mode: "inherit", sendText: args };
       case "init":
         return {
           kind: "prompt",
@@ -20919,6 +20946,12 @@ ${text}`;
         label: "/ask",
         description: UI_LANG === "ru" ? "\u041F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0432 \u0440\u0435\u0436\u0438\u043C Ask" : "Switch to Ask mode",
         kind: "mode"
+      },
+      {
+        id: "tdd",
+        label: "/tdd",
+        description: UI_LANG === "ru" ? "\u041F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0440\u0435\u0436\u0438\u043C TDD (red-green-refactor)" : "Toggle TDD mode (red-green-refactor)",
+        kind: "tdd"
       },
       {
         id: "init",
@@ -21699,12 +21732,6 @@ ${text}`;
     modelTrigger.title = t("model");
     modeLabel.textContent = t("agent");
     modelLabel.textContent = t("model");
-    if (tddToggle) {
-      tddToggle.title = tddToggle.setAttribute("aria-label", t("tddToggleTitle")) || t("tddToggleTitle");
-    }
-    if (tddToggleLabel) {
-      tddToggleLabel.textContent = t("tddToggle");
-    }
     if (reasonTrigger) {
       reasonTrigger.title = t("intelligence");
     }
@@ -22912,6 +22939,7 @@ ${text}`;
       modePlaceholder: /* @__PURE__ */ __name((label) => `${label}... (@ for file)`, "modePlaceholder"),
       failedReadFile: "Failed to read file",
       slashModeSwitched: /* @__PURE__ */ __name((label) => `Mode: ${label}`, "slashModeSwitched"),
+      slashTddSwitched: /* @__PURE__ */ __name((on) => on ? "TDD mode: on" : "TDD mode: off", "slashTddSwitched"),
       inputRiskTitle: "Check before sending",
       inputRiskSecrets: /* @__PURE__ */ __name((kinds) => `Looks like a secret: ${kinds}. It would be sent to the model provider.`, "inputRiskSecrets"),
       inputRiskInjection: "The text contains instruction-override markers (prompt injection) \u2014 typical for pasted content.",
@@ -23587,6 +23615,7 @@ ${text}`;
       modePlaceholder: /* @__PURE__ */ __name((label) => `${label}\u2026 (@ \u2014 \u0444\u0430\u0439\u043B)`, "modePlaceholder"),
       failedReadFile: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u0440\u043E\u0447\u0438\u0442\u0430\u0442\u044C \u0444\u0430\u0439\u043B",
       slashModeSwitched: /* @__PURE__ */ __name((label) => `\u0420\u0435\u0436\u0438\u043C: ${label}`, "slashModeSwitched"),
+      slashTddSwitched: /* @__PURE__ */ __name((on) => on ? "\u0420\u0435\u0436\u0438\u043C TDD: \u0432\u043A\u043B\u044E\u0447\u0451\u043D" : "\u0420\u0435\u0436\u0438\u043C TDD: \u0432\u044B\u043A\u043B\u044E\u0447\u0435\u043D", "slashTddSwitched"),
       inputRiskTitle: "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0435\u0440\u0435\u0434 \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u043E\u0439",
       inputRiskSecrets: /* @__PURE__ */ __name((kinds) => `\u041F\u043E\u0445\u043E\u0436\u0435 \u043D\u0430 \u0441\u0435\u043A\u0440\u0435\u0442: ${kinds}. \u041E\u043D \u0443\u0439\u0434\u0451\u0442 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u0443 \u043C\u043E\u0434\u0435\u043B\u0438.`, "inputRiskSecrets"),
       inputRiskInjection: "\u0412 \u0442\u0435\u043A\u0441\u0442\u0435 \u0435\u0441\u0442\u044C \u043F\u043E\u043F\u044B\u0442\u043A\u0430 \u043F\u0435\u0440\u0435\u043E\u043F\u0440\u0435\u0434\u0435\u043B\u0438\u0442\u044C \u0438\u043D\u0441\u0442\u0440\u0443\u043A\u0446\u0438\u0438 (prompt injection) \u2014 \u0442\u0438\u043F\u0438\u0447\u043D\u043E \u0434\u043B\u044F \u0432\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u043D\u043E\u0433\u043E \u0442\u0435\u043A\u0441\u0442\u0430.",

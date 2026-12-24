@@ -38,6 +38,8 @@
         return { kind: "mode", mode: "plan", sendText: args };
       case "ask":
         return { kind: "mode", mode: "ask", sendText: args };
+      case "tdd":
+        return { kind: "tdd", mode: "inherit", sendText: args };
       case "init":
         return {
           kind: "prompt",
@@ -91,6 +93,15 @@
             ? "Переключить в режим Ask"
             : "Switch to Ask mode",
         kind: "mode",
+      },
+      {
+        id: "tdd",
+        label: "/tdd",
+        description:
+          UI_LANG === "ru"
+            ? "Переключить режим TDD (red-green-refactor)"
+            : "Toggle TDD mode (red-green-refactor)",
+        kind: "tdd",
       },
       {
         id: "init",

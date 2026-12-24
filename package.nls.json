@@ -57,6 +57,7 @@
   "config.subagents.timeoutMs.description": "Per sub-agent timeout in milliseconds (0 = no timeout). A timed-out child is aborted and returns an error to the parent.",
   "config.subagents.maxResultChars.description": "Max characters of a sub-agent final answer passed back to the parent (default 16000; longer answers are truncated with a marker).",
   "config.subagents.maxDepth.description": "Max sub-agent nesting depth. 1 = children cannot spawn further agents (default); 2 = children may spawn one more level.",
+  "config.reflection.enabled.description": "Explicit self-check: after a turn that changed files or did real work in Agent mode, the agent reviews its own result against the request and fixes what it finds before answering. Costs one extra model call per such turn. Off = one round trip per turn as before.",
   "config.parallelToolCalls.enabled.description": "Execute multiple tool calls from one model response at the same time (reads, searches, and other independent tools).",
   "config.autoCompact.enabled.description": "Automatically compress conversation context when it approaches the model input limit.",
   "config.autoCompact.thresholdTokens.description": "Optional cap: compress the conversation once a request reaches this many tokens, even before 75% of the model window. Smaller context = faster first token on long chats. 0 = compress at 75% of the model window only.",

@@ -2,7 +2,7 @@
   "name": "vscode-agent-panel",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "2.9.204",
+  "version": "2.9.211",
   "publisher": "DonkovtsevArthur",
   "license": "MIT",
   "repository": {
@@ -573,6 +573,11 @@
           "maximum": 2,
           "description": "%config.subagents.maxDepth.description%"
         },
+        "agentPanel.reflection.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.reflection.enabled.description%"
+        },
         "agentPanel.parallelToolCalls.enabled": {
           "type": "boolean",
           "default": true,
@@ -890,12 +895,13 @@
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "clean": "node scripts/clean-out.js",
-    "compile": "npm run build:protocol && node scripts/clean-out.js && tsc -p ./ && node scripts/sync-bundled-skills.js && node scripts/sync-bundled-plugins.js && node scripts/bundle-mcp.js && node scripts/bundle-sidecar.js && node scripts/build-panel-esbuild.js && node scripts/bundle-pi.js",
+    "compile": "npm run build:core && node scripts/clean-out.js && tsc -p ./ && node scripts/sync-bundled-skills.js && node scripts/sync-bundled-plugins.js && node scripts/bundle-mcp.js && node scripts/bundle-sidecar.js && node scripts/build-panel-esbuild.js && node scripts/bundle-pi.js",
     "build:protocol": "tsc -p packages/harbor-host-protocol/tsconfig.json",
     "build:core": "npm run build:protocol && tsc -p packages/harbor-core/tsconfig.json",
     "build:sidecar": "npm run compile",
     "watch": "tsc -watch -p ./",
-    "lint": "npm run build:protocol && tsc --noEmit && npm run lint:media",
+    "lint": "npm run build:core && tsc --noEmit && npm run lint:media && npm run lint:desktop",
+    "lint:desktop": "tsc --noEmit -p desktop/tsconfig.json",
     "lint:media": "node scripts/typecheck-panel.js",
     "lint:media:update": "node scripts/typecheck-panel.js --update",
     "package": "node scripts/build-panel-esbuild.js && vsce package",

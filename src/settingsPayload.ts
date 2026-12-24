@@ -32,6 +32,7 @@ export type HarborSettingsPayloadCore = {
   subagentsTimeoutMs: number;
   subagentsMaxResultChars: number;
   subagentsMaxDepth: number;
+  reflectionEnabled: boolean;
   parallelToolCallsEnabled: boolean;
   autoCompactEnabled: boolean;
   promptSuggestionsEnabled: boolean;
@@ -127,6 +128,7 @@ export function buildHarborSettingsPayloadCore(
     subagentsTimeoutMs: config.subagents.timeoutMs,
     subagentsMaxResultChars: config.subagents.maxResultChars,
     subagentsMaxDepth: config.subagents.maxDepth,
+    reflectionEnabled: config.reflection.enabled,
     parallelToolCallsEnabled: config.parallelToolCalls.enabled,
     autoCompactEnabled: config.autoCompact.enabled,
     promptSuggestionsEnabled: config.promptSuggestions.enabled,

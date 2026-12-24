@@ -296,6 +296,14 @@ export interface AgentPanelConfig {
     maxDepth: number;
   };
   /**
+   * Explicit reflection: one self-check round after a turn that changed files
+   * or did real work (Agent mode, root turn only). `false` keeps every turn at
+   * exactly one round trip.
+   */
+  reflection: {
+    enabled: boolean;
+  };
+  /**
    * Run multiple tool calls from one model response concurrently
    * (`maxParallelToolCalls` → parallel tool execution).
    */
@@ -975,6 +983,9 @@ export function getConfig(): AgentPanelConfig {
         SUBAGENT_SETTING_DEFAULTS.maxDepth
       ),
     },
+    reflection: {
+      enabled: cfg.get<boolean>("reflection.enabled") !== false,
+    },
     parallelToolCalls: {
       enabled: cfg.get<boolean>("parallelToolCalls.enabled") !== false,
     },
@@ -1384,6 +1395,31 @@ export function findProviderByBaseUrl(
   );
 }
 
+/**
+ * Endpoint провайдера: нормализованный адрес + **живой** API-ключ.
+ *
+ * Ключ резолвится здесь же, что и для чата (`resolveModelEndpoint`), — иначе
+ * проверка доступности уходила бы с сырым `provider.apiKey`, который для
+ * Keycloak-провайдеров пуст (токен живёт в `~/.harbor/auth`), получала 401 и
+ * никогда не показывала «Подключено», пока чат через `resolveGennadiyApiKey`
+ * работал. Проба и чат обязаны использовать один и тот же резолвер.
+ */
+export function resolveProviderEndpoint(provider: AgentProvider): ModelEndpoint {
+  const baseUrl = normalizeBaseUrl(provider.baseUrl);
+  const statusUrl = normalizeBaseUrl(provider.statusUrl || "");
+  return {
+    baseUrl,
+    apiKey: isGennadiyProvider(provider)
+      ? resolveGennadiyApiKey(provider.apiKey)
+      : provider.apiKey || "",
+    providerId: provider.id,
+    providerName: provider.name || provider.id,
+    statusUrl: statusUrl && statusUrl !== baseUrl ? statusUrl : undefined,
+    protocol: provider.protocol,
+    ...(provider.auth ? { auth: provider.auth } : {}),
+  };
+}
+
 /** Endpoint для модели через её провайдера (или primary). */
 export function resolveModelEndpoint(modelId: string): ModelEndpoint {
   const config = getConfig();
@@ -1403,19 +1439,7 @@ export function resolveModelEndpoint(modelId: string): ModelEndpoint {
     };
   }
 
-  const baseUrl = normalizeBaseUrl(provider.baseUrl);
-  const statusUrl = normalizeBaseUrl(provider.statusUrl || "");
-  return {
-    baseUrl,
-    apiKey: isGennadiyProvider(provider)
-      ? resolveGennadiyApiKey(provider.apiKey)
-      : provider.apiKey || "",
-    providerId: provider.id,
-    providerName: provider.name || provider.id,
-    statusUrl: statusUrl && statusUrl !== baseUrl ? statusUrl : undefined,
-    protocol: provider.protocol,
-    ...(provider.auth ? { auth: provider.auth } : {}),
-  };
+  return resolveProviderEndpoint(provider);
 }
 
 /**

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru" data-surface="panel">
+<html lang="ru" data-surface="panel" data-shell="desktop">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,26 +11,21 @@
   <script defer src="panel.js"></script>
 </head>
 <body>
-  <header class="desktop-bar">
-    <div class="desktop-project-controls">
-      <details class="desktop-project-menu" id="desktopProjectMenu">
-        <summary>Проект <span class="material-symbols-outlined" aria-hidden="true">expand_more</span></summary>
-        <div class="desktop-project-popup">
-          <button class="desktop-menu-row" id="desktopAddProject" type="button">
-            <span class="material-symbols-outlined" aria-hidden="true">create_new_folder</span>
-            Добавить папку…
-          </button>
-          <div id="desktopProjectChoices"></div>
-        </div>
-      </details>
-      <span class="desktop-project-label" id="desktopFolderLabel" hidden></span>
-    </div>
-    <button class="icon-btn" id="desktopSettings" type="button" aria-label="Настройки" title="Настройки" disabled>
-      <span class="material-symbols-outlined" aria-hidden="true">settings</span>
-    </button>
-  </header>
   <p id="desktopStatus" class="desktop-status" role="status">Откройте папку, чтобы начать чат.</p>
   <!-- PANEL -->
+  <!-- Хром оболочки: при старте строки уходят в левую панель (desktop.ts). -->
+  <div id="desktopRailFooter" class="desktop-rail-footer">
+    <button class="desktop-settings-row" id="desktopSettings" type="button" aria-label="Настройки" title="Настройки" disabled>
+      <span class="material-symbols-outlined" aria-hidden="true">settings</span>
+      <span class="desktop-settings-label">Настройки</span>
+    </button>
+  </div>
+  <div id="desktopSettingsChrome" class="desktop-settings-chrome">
+    <button class="desktop-back-btn" id="desktopBackToChat" type="button" aria-label="Вернуться к чату" title="Вернуться к чату">
+      <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+      <span class="desktop-back-label">Вернуться к чату</span>
+    </button>
+  </div>
   <template id="desktopProjectTreeTemplate">
     <div class="desktop-tree-heading">
       <span class="agents-title">Проекты</span>
@@ -40,6 +35,45 @@
     </div>
     <div class="desktop-tree" id="desktopProjectTree" aria-label="Папки проектов"></div>
   </template>
+  <div id="desktopTopActions" class="desktop-top-actions" hidden>
+    <button class="desktop-top-btn" id="desktopChangesBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="Изменения" aria-label="Изменения">
+      <span class="material-symbols-outlined" aria-hidden="true">difference</span>
+      <span class="desktop-top-label">Изменения</span>
+      <span class="material-symbols-outlined desktop-top-chevron" aria-hidden="true">expand_more</span>
+    </button>
+    <div class="desktop-top-menu" id="desktopChangesMenu" role="menu" hidden>
+      <button type="button" class="desktop-top-menu-item" data-scope="chat" role="menuitem">
+        <span class="material-symbols-outlined" aria-hidden="true">history</span>
+        <span>Изменения этого чата</span>
+      </button>
+      <button type="button" class="desktop-top-menu-item" data-scope="project" role="menuitem">
+        <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
+        <span>Все изменения проекта</span>
+      </button>
+    </div>
+  </div>
+  <dialog id="desktopChangesDialog" class="desktop-changes-dialog" aria-label="Изменения файлов">
+    <div class="desktop-changes-head">
+      <span class="material-symbols-outlined" aria-hidden="true">difference</span>
+      <div class="desktop-changes-titles">
+        <div class="desktop-changes-title" id="desktopChangesTitle">Изменения</div>
+        <div class="desktop-changes-summary" id="desktopChangesSummary"></div>
+      </div>
+      <div class="desktop-changes-mode" id="desktopChangesMode" role="group" aria-label="Режим отображения">
+        <button type="button" class="desktop-changes-mode-btn" data-mode="split" aria-pressed="true" title="Рядом">Рядом</button>
+        <button type="button" class="desktop-changes-mode-btn" data-mode="unified" aria-pressed="false" title="Единый">Единый</button>
+      </div>
+      <button type="button" class="desktop-changes-close" id="desktopChangesClose" aria-label="Закрыть" title="Закрыть">
+        <span class="material-symbols-outlined" aria-hidden="true">close</span>
+      </button>
+    </div>
+    <div class="desktop-changes-body">
+      <div class="desktop-changes-list" id="desktopChangesList" role="listbox" aria-label="Изменённые файлы"></div>
+      <div class="desktop-changes-viewer" id="desktopChangesViewer">
+        <div class="desktop-changes-empty">Выберите файл, чтобы посмотреть изменения.</div>
+      </div>
+    </div>
+  </dialog>
   <dialog id="desktopApproval">
     <form method="dialog">
       <h2>Разрешить вызов инструмента?</h2>

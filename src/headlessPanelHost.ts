@@ -24,6 +24,7 @@ import {
   getResolvedModes,
   modelDisplayLabel,
   resolveModelEndpoint,
+  resolveProviderEndpoint,
   resolveProviderProbeUrl,
 } from "./config";
 import { buildHarborSettingsPayloadCore } from "./settingsPayload";
@@ -1254,13 +1255,7 @@ export class HeadlessPanelHost {
     applyHarborTlsPolicy(config.rejectUnauthorized);
     const provider = config.providers.find((p) => p.id === providerId);
     const endpoint = provider
-      ? {
-          baseUrl: provider.baseUrl,
-          apiKey: provider.apiKey || "",
-          providerId: provider.id,
-          providerName: provider.name || provider.id,
-          statusUrl: provider.statusUrl,
-        }
+      ? resolveProviderEndpoint(provider)
       : resolveModelEndpoint(this.selectedModel);
 
     const existing = this.providerConnStatuses.get(providerId);

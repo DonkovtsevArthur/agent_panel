@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { copyFile, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
 
 const desktop = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(desktop);
@@ -24,10 +25,27 @@ execFileSync(process.execPath, [
   path.join(dist, "panel.js"),
 ], { stdio: "inherit" });
 
+// Оболочка desktop — TypeScript: типы (esbuild их не проверяет) и бандл
+// одним IIFE-скриптом вместо копирования desktop.js.
+execFileSync(process.execPath, [
+  path.join(root, "node_modules", "typescript", "lib", "tsc.js"),
+  "--noEmit",
+  "-p",
+  path.join(desktop, "tsconfig.json"),
+], { stdio: "inherit" });
+buildSync({
+  entryPoints: [path.join(desktop, "ui", "desktop.ts")],
+  outfile: path.join(dist, "desktop.js"),
+  bundle: true,
+  format: "iife",
+  target: "es2022",
+  minify: false,
+  keepNames: true,
+});
+
 try {
   await Promise.all([
     writeFile(path.join(dist, "index.html"), index.replace("<!-- PANEL -->", () => shell)),
-    copyFile(path.join(desktop, "ui", "desktop.js"), path.join(dist, "desktop.js")),
     copyFile(path.join(desktop, "ui", "desktop.css"), path.join(dist, "desktop.css")),
     ...["panel.css", "marked.js"].map((file) => copyFile(path.join(media, file), path.join(dist, file))),
     cp(path.join(media, "fonts"), path.join(dist, "fonts"), { recursive: true }),

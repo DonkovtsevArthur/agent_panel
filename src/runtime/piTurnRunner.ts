@@ -69,6 +69,18 @@ import {
   toolContinueNudgePrompt,
   type UnfinishedTurnKind,
 } from "../toolContinue";
+// Explicit reflection — the pure policy/prompt/verdict module of the shared
+// core (`packages/harbor-core`), built by `npm run build:core` into `dist/`.
+// The relative path is emitted as-is and resolves from `out/runtime/` back to
+// `<root>/packages/harbor-core/dist/` — same self-contained trick as the
+// sidecar bundle, so VS Code and JetBrains run one implementation.
+import {
+  buildReflectionPrompt,
+  parseReflectionVerdict,
+  reflectionNudge,
+  shouldReflect,
+} from "../../packages/harbor-core/dist/reflection";
+import { addProjectMemoryFact } from "../projectMemory";
 import { previewText, toolStepId } from "../agentSteps";
 import type { AgentStepEvent } from "../agentSteps";
 import type { AgentTurnOptions } from "./agentRuntime";
@@ -2621,6 +2633,9 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
   // Tool-continue bookkeeping: a round that closes with zero tool calls or a
   // `length` truncation gets nudged — see the loop right after the send.
   let roundToolCalls = 0;
+  // Turn-wide tool counter for the reflection policy (round-scoped
+  // `roundToolCalls` resets on every tool-continue nudge round).
+  let totalToolCalls = 0;
   let truncatedRound = false;
   let truncatedToolRetryScheduled = false;
   let downgradedThinkingLevel = false;
@@ -2744,6 +2759,7 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
         const rawName = String(event.toolName || "tool");
         const name = PI_TO_CARD_NAME[rawName] || rawName;
         roundToolCalls += 1;
+        totalToolCalls += 1;
         toolStartedAt.set(event.toolCallId, Date.now());
         callbacks.onPhase?.(phaseForTool(rawName));
         const rawArgs = (event.args ?? {}) as Record<string, unknown>;
@@ -3030,6 +3046,97 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
       );
     }
     roundTexts.push(String(finalText || lastAssistantText || "").trim());
+    // Explicit reflection (packages/harbor-core/src/reflection.ts): one
+    // self-check round on the SAME live session before the answer is called
+    // finished. Root Agent turns only — never sub-agents, never read-only
+    // modes, never a turn that changed nothing (see `shouldReflect`). The
+    // critique reply is parsed into a verdict and never shown to the user; only
+    // a corrective round's text becomes part of the answer.
+    const reflectionInput = {
+      userText: options.userText,
+      assistantText: String(finalText || lastAssistantText || "").trim(),
+      editedPaths: [...turnEditedPaths],
+      toolCallCount: totalToolCalls,
+      mode: options.agentMode,
+      readonly: piTurnReadonlyMode(options),
+      aborted: Boolean(options.signal?.aborted || errorText),
+    };
+    const errorBeforeReflection = errorText;
+    if (
+      !options.subagentId &&
+      getConfig().reflection?.enabled !== false &&
+      shouldReflect(reflectionInput)
+    ) {
+      const reflectStepId = `reflection-${Date.now()}`;
+      // One extra model round on the live session — the same plumbing the
+      // tool-continue nudge uses, so stream, steps and usage stay consistent.
+      const reflectionRound = async (prompt: string): Promise<void> => {
+        finalText = "";
+        lastAssistantText = "";
+        truncatedRound = false;
+        roundToolCalls = 0;
+        await withTurnEditedPaths(turnEditedPaths, () =>
+          withTodoStepEmitter(
+            (step) => callbacks.onStep?.(step),
+            () =>
+              withContextBreakdownSink(
+                (request) => {
+                  pendingBreakdownRequest = request;
+                },
+                () => live.session.prompt(prompt)
+              )
+          )
+        );
+      };
+      callbacks.onStep?.({
+        stepId: reflectStepId,
+        kind: "reflection",
+        status: "running",
+        text:
+          uiLang === "ru"
+            ? "Самопроверка результата…"
+            : "Self-checking the result…",
+      });
+      await reflectionRound(buildReflectionPrompt(reflectionInput, uiLang));
+      const verdict = parseReflectionVerdict(finalText || lastAssistantText);
+      // Durable project facts the check surfaced (pitfalls / commands /
+      // conventions) → the same project memory `remember` writes, so later
+      // chats start with them. Best-effort: memory must never fail a turn.
+      for (const learning of verdict.learnings) {
+        try {
+          addProjectMemoryFact(workspaceCwd(options), learning, "fact");
+        } catch {
+          /* ignore — memory is a side effect, not part of the answer */
+        }
+      }
+      callbacks.onStep?.({
+        stepId: reflectStepId,
+        kind: "reflection",
+        status: verdict.ok ? "done" : "error",
+        text: verdict.ok
+          ? uiLang === "ru"
+            ? "Самопроверка: ответ закрывает запрос"
+            : "Self-check: the answer covers the request"
+          : uiLang === "ru"
+            ? `Самопроверка: нашла проблем — ${verdict.issues.length || 1}, исправляю`
+            : `Self-check: ${verdict.issues.length || 1} problem(s) found, fixing`,
+        resultPreview: verdict.issues.join(" · "),
+      });
+      if (!verdict.ok) {
+        await reflectionRound(reflectionNudge(verdict, uiLang));
+        const fixed = String(finalText || lastAssistantText || "").trim();
+        // The nudge asks for the full corrected answer, so it replaces the
+        // pre-reflection text instead of being appended next to the defect.
+        if (fixed && roundTexts.length) {
+          roundTexts[roundTexts.length - 1] = fixed;
+        }
+      }
+      // A failure inside the reflection rounds must not turn an already
+      // finished answer into a failed turn.
+      if (!errorBeforeReflection && errorText) {
+        errorText = "";
+      }
+    }
   } finally {
     // The snapshot finished during the turn in the normal case; this catch-up
     // await only matters for fast read-only turns (and never rejects).

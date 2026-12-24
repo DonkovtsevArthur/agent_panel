@@ -174,11 +174,18 @@ mod tests {
 
     impl TestData {
         fn new() -> Self {
+            // Имя каталога должно быть уникальным и при параллельных тестах:
+            // одних nanos на macOS не хватает, create_dir коллизию не переживает.
+            static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let timestamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos();
-            let directory = std::env::temp_dir().join(format!("harbor-projects-{timestamp}"));
+            let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let directory = std::env::temp_dir().join(format!(
+                "harbor-projects-{}-{timestamp}-{serial}",
+                std::process::id()
+            ));
             fs::create_dir(&directory).unwrap();
             Self(directory)
         }

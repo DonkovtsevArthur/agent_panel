@@ -29,6 +29,13 @@ tests/**
 AGENTS.md
 docs/**
 packages/**
+# BUILD OUTPUT of the shared core ships: `out/` requires it at runtime
+# (`out/runtime/piTurnRunner.js` → `packages/harbor-core/dist/reflection.js`).
+# Sources and type declarations stay out — only the compiled `.js` goes in.
+!packages/harbor-core/dist/
+!packages/harbor-core/dist/**
+packages/harbor-core/dist/**/*.ts
+packages/harbor-core/dist/**/*.map
 jetbrains/**
 jetbrains-opencode/**
 .tmp-harbor-qa/**

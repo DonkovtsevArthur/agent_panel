@@ -1,6 +1,6 @@
   import { panelState } from "./lib/panel-state.js";
   import { host, state, t } from "./01-bootstrap-i18n.js";
-  import { attachPreviewEl, chatScreen, composerDropHintEl, composerEl, composerPlanActionsEl, composerPlusBtn, composerPlusEl, composerPlusMenu, composerScmActionsEl, composerWrapEl, mentionMenuEl, messageQueueEl, messagesEl, modeLabel, modelLabel, modelMenu, modelPicker, modelTrigger, modeMenu, modePicker, modeTrigger, promptEl, promptSuggestionRequested, reasonLabel, reasonMenu, reasonPicker, reasonTrigger, selectionPreviewEl, sendBtn, tddToggle } from "./02-dom-refs.js";
+  import { attachPreviewEl, chatScreen, composerDropHintEl, composerEl, composerPlanActionsEl, composerPlusBtn, composerPlusEl, composerPlusMenu, composerScmActionsEl, composerWrapEl, mentionMenuEl, messageQueueEl, messagesEl, modeLabel, modelLabel, modelMenu, modelPicker, modelTrigger, modeMenu, modePicker, modeTrigger, promptEl, promptSuggestionRequested, reasonLabel, reasonMenu, reasonPicker, reasonTrigger, selectionPreviewEl, sendBtn } from "./02-dom-refs.js";
   import { CHECK_ICON, DEFAULT_MODELS, HEART_ICON, localizeModeMeta, runStartedAtByChat } from "./04-i18n-apply.js";
   import { attachmentPayload, buildMessageWithMentions, buildMessageWithSelections, clearPendingAttachments, clearPendingMentions, clearPendingSelections, clearPromptSuggestion, composerHasContent, enqueueComposerMessage, parseSlashCommand, removePendingAttachment, removePendingMention, removePendingSelection, removeQueuedMessage, restoreQueuedMessage, setPromptBasePlaceholder, tryDrainQueue, updateSendButton } from "./05-composer-core.js";
   import { closeImgLightbox, closeMentionMenu, closeSlashMenu, extractDropUris, imgLightboxEl, ingestDroppedFiles, isFileDrag, mentionOpen, mentionTarget } from "./07-composer-dom.js";
@@ -654,10 +654,6 @@
       state.tddByChat[panelState.activeChatId] = selectedTddMode;
       host.setState(state);
     }
-    if (tddToggle) {
-      tddToggle.classList.toggle("is-active", selectedTddMode);
-      tddToggle.setAttribute("aria-pressed", selectedTddMode ? "true" : "false");
-    }
     if (notify) {
       host.postMessage({
         type: "tddChanged",
@@ -673,6 +669,13 @@
       next = state.tddByChat[panelState.activeChatId] === true;
     }
     setTddMode(next === true, { notify });
+  }
+
+  /** `/tdd` slash command: toggle TDD mode and announce the new state. */
+  export function toggleTddModeFromCommand() {
+    setTddMode(!selectedTddMode, { notify: true });
+    showCopyToast(t("slashTddSwitched", selectedTddMode));
+    return selectedTddMode;
   }
 
   /**
@@ -1224,6 +1227,18 @@
     let typed = rawInput.trim();
     let modeForSend = panelState.agentMode;
     if (command) {
+      if (command.kind === "tdd") {
+        toggleTddModeFromCommand();
+        if (!command.sendText) {
+          promptEl.value = "";
+          autoResizePrompt();
+          clearDraftPrompt();
+          closeMentionMenu();
+          focusPrompt();
+          updateSendButton();
+          return false;
+        }
+      }
       if (command.mode !== "inherit") {
         setAgentMode(command.mode, { close: true });
         modeForSend = normalizeAgentModeUi(command.mode);
@@ -1847,34 +1862,6 @@
       toggleModeMenu();
     });
     modeTrigger.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-    });
-  }
-
-  if (tddToggle) {
-    let tddPointerHandled = false;
-    tddToggle.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0) {
-        return;
-      }
-      tddPointerHandled = true;
-      event.preventDefault();
-      event.stopPropagation();
-      setTddMode(!selectedTddMode, { notify: true });
-      setTimeout(() => {
-        tddPointerHandled = false;
-      }, 0);
-    });
-    tddToggle.addEventListener("mousedown", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (tddPointerHandled || event.button !== 0) {
-        return;
-      }
-      setTddMode(!selectedTddMode, { notify: true });
-    });
-    tddToggle.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
     });

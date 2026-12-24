@@ -7,7 +7,7 @@
   import { autoResizePrompt, closeEditModelMenu, closeEditModeMenu, persistDraftPrompt } from "./08-scroll-and-turns.js";
   import { escapeHtml } from "./lib/markdown-prep.js";
   import { showCopyToast } from "./17-message-render.js";
-  import { closeMenu, closePlusMenu, setAgentMode } from "./18-pickers-and-send.js";
+  import { closeMenu, closePlusMenu, setAgentMode, toggleTddModeFromCommand } from "./18-pickers-and-send.js";
   export let mentionOpen = false;
   let mentionItems = [];
   let mentionActiveIndex = 0;
@@ -330,6 +330,13 @@
       showCopyToast(
         t("slashModeSwitched", modeLabel ? modeLabel.textContent : item.label)
       );
+      return;
+    }
+    if (item.kind === "tdd") {
+      toggleTddModeFromCommand();
+      promptEl.value = "";
+      promptEl.dispatchEvent(new Event("input", { bubbles: true }));
+      closeSlashMenu();
       return;
     }
     const value = promptEl.value;

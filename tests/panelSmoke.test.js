@@ -152,6 +152,64 @@ test("a host message drives the DOM: agentsList renders the rail", (t) => {
   );
 });
 
+test("agent rows keep the colored status badges (running / error / unread)", (t) => {
+  const { window } = bootPanel(t);
+  hostSays(window, {
+    type: "agentsList",
+    agents: [
+      {
+        id: "a1",
+        name: "Running",
+        runState: "running",
+        runMode: "plan",
+        empty: false,
+      },
+      { id: "a2", name: "Failed", runState: "error", empty: false },
+      { id: "a3", name: "Fresh", runState: "success", mode: "ask", empty: false },
+    ],
+    archivedCount: 0,
+    screen: "chat",
+  });
+
+  const rail = window.document.getElementById("agentsList");
+  const row = (id) => rail.querySelector(`.agent-block[data-agent="${id}"]`);
+
+  // «Работает» — the spinner accent follows the chat mode (plan → --mode-plan).
+  const running = row("a1").querySelector(".agent-list-status");
+  assert.ok(running.classList.contains("is-running"), "running badge missing");
+  assert.equal(
+    running.dataset.mode,
+    "plan",
+    "running badge lost the mode accent"
+  );
+  assert.ok(
+    row("a1").querySelector(".agent-meta-running"),
+    "blue «Работает» meta line missing"
+  );
+
+  // «Ошибка» — red icon plus the red meta line.
+  const failed = row("a2").querySelector(".agent-list-status");
+  assert.ok(failed.classList.contains("is-error"), "error badge missing");
+  assert.ok(
+    row("a2").querySelector(".agent-meta-error"),
+    "red «Ошибка» meta line missing"
+  );
+
+  // Blue dot — the agent finished in the background (turn-finished notice).
+  const fresh = row("a3").querySelector(".agent-list-status");
+  assert.ok(fresh.classList.contains("is-unread"), "unread badge missing");
+  assert.ok(row("a3").querySelector(".agent-unread-dot"), "unread dot missing");
+  assert.ok(
+    row("a3").classList.contains("is-unread"),
+    "unread row state missing"
+  );
+
+  // Colored mode chip next to the chat name (Plan / Ask).
+  const badge = row("a3").querySelector(".agent-mode-badge");
+  assert.ok(badge, "mode badge missing");
+  assert.equal(badge.dataset.mode, "ask", "mode badge lost its mode");
+});
+
 test("a host message drives the DOM: messagesReplaced renders the whole feed", (t) => {
   const { window } = bootPanel(t);
   hostSays(window, {
@@ -758,4 +816,52 @@ test("settings: sub-agent limit inputs hydrate and save", (t) => {
   assert.equal(save.settings.subagentsTimeoutMs, 500);
   assert.equal(save.settings.subagentsMaxResultChars, 20000);
   assert.equal(save.settings.subagentsMaxDepth, 2);
+});
+
+// Регрессия: меню «⋯» у агента — `position: fixed`, но лежит внутри
+// #agentsScreen. Если анимация открытия экрана оставляет на экране inline
+// `transform`, экран становится containing block для этого fixed-меню, и его
+// top/right (в координатах вьюпорта) уносят меню за край — визуально «меню не
+// работает».
+test("the agents ⋯ menu opens and no screen keeps a leftover transform", async (t) => {
+  const { window, posted } = bootPanel(t);
+  hostSays(window, {
+    type: "agentsList",
+    agents: [
+      { id: "a1", name: "Agent One", active: true, empty: false, ts: Date.now() },
+      { id: "a2", name: "Agent Two", empty: false, ts: Date.now() - 1000 },
+    ],
+    archivedCount: 0,
+    screen: "agents",
+  });
+  // Анимация открытия экрана ~200 мс — ждём, пока все твины закончатся.
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  const screen = window.document.getElementById("agentsScreen");
+  assert.equal(
+    screen.style.transform,
+    "",
+    "the screen must not become a containing block for position: fixed"
+  );
+
+  const more = window.document.querySelector("#agentsList .agent-more");
+  assert.ok(more, "the row exposes its ⋯ button");
+  more.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+
+  const menu = window.document.querySelector(".agent-menu");
+  assert.ok(menu, "the menu renders");
+  assert.equal(menu.hidden, false, "the menu opens");
+  assert.equal(menu.parentElement, screen, "the menu stays tied to the agents screen");
+  const actions = [...menu.querySelectorAll("[data-agent-action]")].map((item) =>
+    item.getAttribute("data-agent-action")
+  );
+  assert.ok(actions.includes("archive"), `expected an archive action, got ${actions}`);
+
+  menu.querySelector('[data-agent-action="archive"]').dispatchEvent(
+    new window.MouseEvent("click", { bubbles: true, cancelable: true })
+  );
+  assert.ok(
+    posted.some((m) => m && m.type === "archiveAgent" && m.agentId === "a1"),
+    "archiving the row reaches the host"
+  );
 });

@@ -300,6 +300,193 @@ fn open_external(url: String) -> Result<(), String> {
     }
 }
 
+#[derive(serde::Serialize)]
+struct ProjectChangeFile {
+    path: String,
+    status: String,
+    added: i64,
+    removed: i64,
+}
+
+#[derive(serde::Serialize)]
+struct FileDiff {
+    old: String,
+    #[serde(rename = "new")]
+    new_text: String,
+    #[serde(rename = "oldExists")]
+    old_exists: bool,
+    #[serde(rename = "newExists")]
+    new_exists: bool,
+    binary: bool,
+}
+
+const MAX_DIFF_FILE_BYTES: usize = 1_500_000;
+
+fn require_project(window: &WebviewWindow, path: &str) -> Result<PathBuf, String> {
+    let data = data_directory(window)?;
+    let projects = Projects::load(&data)?;
+    if !projects.contains(path) {
+        return Err("Этот проект не добавлен.".into());
+    }
+    Ok(PathBuf::from(path))
+}
+
+fn run_git(folder: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .args(args)
+        .output()
+        .map_err(|error| format!("Не удалось запустить git: {error}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            "Команда git завершилась с ошибкой.".into()
+        } else {
+            stderr
+        });
+    }
+    Ok(output.stdout)
+}
+
+/// Разбор `git diff --numstat -z`: `added\tremoved\tpath\0`.
+fn parse_numstat(stdout: &[u8], stats: &mut HashMap<String, (i64, i64)>) {
+    for entry in stdout.split(|byte| *byte == 0) {
+        if entry.is_empty() {
+            continue;
+        }
+        let text = String::from_utf8_lossy(entry);
+        let mut parts = text.splitn(3, '\t');
+        let added = parts.next().unwrap_or("");
+        let removed = parts.next().unwrap_or("");
+        let path = parts.next().unwrap_or("");
+        if path.is_empty() {
+            continue;
+        }
+        let added = added.parse::<i64>().unwrap_or(0);
+        let removed = removed.parse::<i64>().unwrap_or(0);
+        stats.insert(path.to_string(), (added, removed));
+    }
+}
+
+fn collect_numstat(folder: &Path) -> HashMap<String, (i64, i64)> {
+    let mut stats = HashMap::new();
+    if let Ok(stdout) = run_git(folder, &["diff", "--numstat", "-z", "HEAD"]) {
+        parse_numstat(&stdout, &mut stats);
+        return stats;
+    }
+    // Нет HEAD (пустой репозиторий) — собираем индекс и рабочую копию отдельно.
+    if let Ok(stdout) = run_git(folder, &["diff", "--cached", "--numstat", "-z"]) {
+        parse_numstat(&stdout, &mut stats);
+    }
+    if let Ok(stdout) = run_git(folder, &["diff", "--numstat", "-z"]) {
+        let mut work = HashMap::new();
+        parse_numstat(&stdout, &mut work);
+        for (path, (added, removed)) in work {
+            let entry = stats.entry(path).or_insert((0, 0));
+            entry.0 += added;
+            entry.1 += removed;
+        }
+    }
+    stats
+}
+
+#[tauri::command]
+fn project_changes(window: WebviewWindow, path: String) -> Result<Vec<ProjectChangeFile>, String> {
+    let folder = require_project(&window, &path)?;
+    let status_stdout = run_git(&folder, &["status", "--porcelain", "-z", "-uall"])?;
+    let stats = collect_numstat(&folder);
+    let mut files = Vec::new();
+    let mut entries = status_stdout
+        .split(|byte| *byte == 0)
+        .filter(|entry| !entry.is_empty());
+    while let Some(entry) = entries.next() {
+        if entry.len() < 4 {
+            continue;
+        }
+        let code = String::from_utf8_lossy(&entry[..2]).to_string();
+        let file = String::from_utf8_lossy(&entry[3..]).to_string();
+        // В -z-формате переименование/копирование: `XY new\0old\0`.
+        if code.contains('R') || code.contains('C') {
+            let _ = entries.next();
+        }
+        let untracked = code == "??";
+        let (added, removed) = if untracked {
+            let count = fs::read(folder.join(&file))
+                .map(|bytes| {
+                    String::from_utf8_lossy(&bytes).lines().count() as i64
+                })
+                .unwrap_or(0);
+            (count, 0)
+        } else {
+            stats.get(&file).copied().unwrap_or((0, 0))
+        };
+        files.push(ProjectChangeFile {
+            path: file,
+            status: code.trim().to_string(),
+            added,
+            removed,
+        });
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
+}
+
+fn safe_relative_path(file: &str) -> Result<PathBuf, String> {
+    let path = Path::new(file);
+    if file.is_empty() || path.is_absolute() {
+        return Err("Некорректный путь к файлу.".into());
+    }
+    let mut relative = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::Normal(part) => relative.push(part),
+            std::path::Component::CurDir => {}
+            _ => return Err("Некорректный путь к файлу.".into()),
+        }
+    }
+    if relative.as_os_str().is_empty() {
+        return Err("Некорректный путь к файлу.".into());
+    }
+    Ok(relative)
+}
+
+#[tauri::command]
+fn file_diff(window: WebviewWindow, path: String, file: String) -> Result<FileDiff, String> {
+    let folder = require_project(&window, &path)?;
+    let relative = safe_relative_path(&file)?;
+    let relative_text = relative.to_string_lossy().replace('\\', "/");
+    let spec = format!("HEAD:{relative_text}");
+
+    let old_bytes = run_git(&folder, &["show", &spec]).ok();
+    let old_exists = old_bytes.is_some();
+    let old_bytes = old_bytes.unwrap_or_default();
+
+    let new_bytes = fs::read(folder.join(&relative)).ok();
+    let new_exists = new_bytes.is_some();
+    let new_bytes = new_bytes.unwrap_or_default();
+
+    if old_bytes.len() > MAX_DIFF_FILE_BYTES || new_bytes.len() > MAX_DIFF_FILE_BYTES {
+        return Err("Файл слишком большой для просмотра изменений.".into());
+    }
+    if old_bytes.contains(&0) || new_bytes.contains(&0) {
+        return Ok(FileDiff {
+            old: String::new(),
+            new_text: String::new(),
+            old_exists,
+            new_exists,
+            binary: true,
+        });
+    }
+    Ok(FileDiff {
+        old: String::from_utf8_lossy(&old_bytes).to_string(),
+        new_text: String::from_utf8_lossy(&new_bytes).to_string(),
+        old_exists,
+        new_exists,
+        binary: false,
+    })
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -312,7 +499,9 @@ fn main() {
             set_project_expanded,
             project_chats,
             panel_message,
-            open_external
+            open_external,
+            project_changes,
+            file_diff
         ])
         .build(tauri::generate_context!())
         .expect("failed to initialize Harbor Desktop")

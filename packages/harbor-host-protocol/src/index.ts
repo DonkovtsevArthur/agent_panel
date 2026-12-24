@@ -706,7 +706,15 @@ export type UiMessageRole =
 /** Persisted structured step for tool / compaction / retry replay in the webview. */
 export interface UiMessageStep {
   stepId: string;
-  kind: "tool" | "compaction" | "checkpoint" | "retry" | "thinking" | "text" | "todo";
+  kind:
+    | "tool"
+    | "compaction"
+    | "checkpoint"
+    | "retry"
+    | "thinking"
+    | "text"
+    | "todo"
+    | "reflection";
   toolCallId?: string;
   name?: string;
   argsPreview?: string;
