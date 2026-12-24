@@ -118,6 +118,42 @@ export function projectKey(folder: string): string {
   return createHash("sha256").update(folder, "utf8").digest("hex");
 }
 
+const DOCK_STATE_FILE = "dock-state.json";
+
+export type DockStates = Record<string, unknown>;
+
+/** Вкладки правой панели по сессиям (проект + чат) — общие с Desktop-приложением. */
+export function loadDockState(data: string): DockStates {
+  const file = path.join(data, DOCK_STATE_FILE);
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return parsed as DockStates;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw new Error(`Не удалось прочитать состояние вкладок: ${(error as Error).message}`);
+  }
+}
+
+export function saveDockState(data: string, sessions: unknown): void {
+  const temp = path.join(data, `dock-state.${process.pid}.tmp`);
+  const target = path.join(data, DOCK_STATE_FILE);
+  try {
+    fs.mkdirSync(data, { recursive: true });
+    const value =
+      sessions && typeof sessions === "object" && !Array.isArray(sessions) ? sessions : {};
+    fs.writeFileSync(temp, JSON.stringify(value), { mode: 0o600 });
+    fs.renameSync(temp, target);
+  } catch (error) {
+    try {
+      fs.rmSync(temp, { force: true });
+    } catch {
+      /* ignore */
+    }
+    throw new Error(`Не удалось сохранить состояние вкладок: ${(error as Error).message}`);
+  }
+}
+
 export function sessionPath(data: string, folder: string): string {
   return path.join(data, "sessions", `${projectKey(folder)}.json`);
 }

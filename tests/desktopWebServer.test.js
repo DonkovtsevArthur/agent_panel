@@ -111,6 +111,49 @@ test("web desktop server: перестановка и удаление прое�
   }
 });
 
+test("web desktop server: вкладки правой панели по сессиям сохраняются на диск", async () => {
+  const dataDir = tempDir("data");
+  const server = await startDesktopWebServer({
+    staticDir: fakeStatic(),
+    runtimeDir: fakeRuntime(),
+    dataDir,
+  });
+  try {
+    const url = new URL(server.url);
+    const cookie = `harbor_desktop_token=${url.searchParams.get("token")}`;
+    const rpc = async (cmd, body = {}) => {
+      const response = await fetch(`${url.origin}/rpc/${cmd}`, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return response.json();
+    };
+
+    const empty = await rpc("load_dock_state");
+    assert.equal(empty.ok, true);
+    assert.deepEqual(empty.result, {});
+
+    const state = {
+      "/tmp/project\u0000chat-1": {
+        tabs: [{ kind: "terminal", title: "Терминал 1" }],
+        active: 0,
+        lastKind: "terminal",
+        open: true,
+      },
+    };
+    const saved = await rpc("save_dock_state", { sessions: state });
+    assert.equal(saved.ok, true);
+    const loaded = await rpc("load_dock_state");
+    assert.equal(loaded.ok, true);
+    assert.deepEqual(loaded.result, state);
+    const raw = fs.readFileSync(path.join(dataDir, "dock-state.json"), "utf8");
+    assert.match(raw, /Терминал 1/);
+  } finally {
+    await server.close();
+  }
+});
+
 test("web desktop server: auth, static shim, rpc projects and sidecar events", async () => {
   const dataDir = tempDir("data");
   const projectDir = tempDir("project");

@@ -17,10 +17,12 @@ import * as path from "path";
 import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "child_process";
 import {
   activateProject,
+  loadDockState,
   loadProjects,
   moveProject,
   projectsContains,
   removeProject,
+  saveDockState,
   saveProjects,
   savedChats,
   sessionPath,
@@ -47,6 +49,8 @@ export interface DesktopWebServerOptions {
   nodeBinary?: string;
   /** Проект, который открыть при старте (`--project`). */
   initialProject?: string | null;
+  /** Фиксированный порт на 127.0.0.1 (`--port`); 0 или не задан — случайный свободный. */
+  port?: number;
   /** Нативный выбор папки (VS Code); без него — запрос через stdio (JetBrains). */
   pickFolder?: () => Promise<string | null>;
   /** Открыть внешнюю ссылку; по умолчанию системный обработчик. */
@@ -369,6 +373,12 @@ export async function startDesktopWebServer(
     switch (cmd) {
       case "get_projects":
         return loadProjects(dataDir);
+      case "load_dock_state":
+        return loadDockState(dataDir);
+      case "save_dock_state": {
+        saveDockState(dataDir, args.sessions);
+        return null;
+      }
       case "initial_workspace":
         return initialWorkspace();
       case "choose_workspace":
@@ -631,7 +641,7 @@ export async function startDesktopWebServer(
 
   const port = await new Promise<number>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(options.port && options.port > 0 ? options.port : 0, "127.0.0.1", () => {
       const address = server.address();
       if (address && typeof address === "object") resolve(address.port);
       else reject(new Error("Не удалось определить порт сервера."));

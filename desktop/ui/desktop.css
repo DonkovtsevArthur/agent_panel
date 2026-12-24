@@ -856,6 +856,11 @@ html.desktop-dock-open #workspaceShell {
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
+/* Вкладки других сессий остаются в DOM, но не видны. */
+.desktop-dock-tab-item[hidden] {
+  display: none;
+}
+
 /* Вкладки выезжают при открытии панели. */
 .desktop-side-panel.is-open .desktop-dock-tab-item {
   animation: desktop-tab-in 0.26s cubic-bezier(0.2, 0.7, 0.3, 1) backwards;

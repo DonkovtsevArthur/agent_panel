@@ -173,6 +173,31 @@ type TabKind = "overview" | "browser" | "terminal" | "changes" | "git" | "file";
 
 type BrowserHistory = { entries: string[]; index: number };
 
+/** Состояние вкладки правой панели для сохранения на диск. */
+type SavedDockTab =
+  | { kind: "overview" }
+  | { kind: "file"; title: string; filePath?: string; fileMode?: "text" | "diff" }
+  | { kind: "changes"; scope: ChangesScope; selectedPath?: string }
+  | { kind: "git" }
+  | { kind: "terminal"; title: string }
+  | { kind: "browser"; title: string; history: BrowserHistory; url?: string };
+
+/** Состояние правой панели одной сессии (проект + чат). */
+type SavedDockSession = {
+  tabs: SavedDockTab[];
+  active: number | null;
+  lastKind: TabKind | null;
+  open: boolean;
+};
+
+/** Живые вкладки правой панели одной сессии; терминалы и iframe остаются в DOM. */
+type SessionDock = {
+  tabs: DockTab[];
+  activeTabId: number | null;
+  lastDockKind: TabKind | null;
+  launcherOpen: boolean;
+};
+
 /** Текст файла проекта (ответ Rust-команды read_project_file). */
 type ProjectFileText = {
   text: string;
@@ -186,6 +211,13 @@ type DockTab = {
   id: number;
   kind: TabKind;
   title: string;
+  /** Ключ сессии (проект + чат), которой принадлежит вкладка. */
+  sessionKey: string;
+  /** Область и выбранный файл вкладки «Изменения» (свои у каждой сессии). */
+  changesScope?: ChangesScope;
+  changesSelectedPath?: string | null;
+  /** Содержимое общей панели «Изменения» перетёрто другой сессией — перечитать. */
+  changesStale?: boolean;
   item: HTMLElement;
   button: HTMLButtonElement;
   label: HTMLElement;
@@ -371,7 +403,8 @@ type TreeEntry = {
   let currentDiff: { path: string; payload: FileDiffPayload } | null = null;
   let acceptedHunkIds = new Set<string>();
   let hunkActionPending = false;
-  const tabs: DockTab[] = [];
+  /** Вкладки активной сессии (ссылка на SessionDock.tabs текущей сессии). */
+  let tabs: DockTab[] = [];
   let activeTabId: number | null = null;
   let tabSeq = 0;
   let terminalSessionSeq = 0;
@@ -380,6 +413,13 @@ type TreeEntry = {
   /** В панели показан стартовый экран со списком вкладок. */
   let launcherOpen = false;
   let changesScope: ChangesScope = "chat";
+  /** Правая панель привязана к сессии (проект + чат). */
+  let currentSessionKey: string | null = null;
+  const sessionDocks = new Map<string, SessionDock>();
+  /** Ещё не восстановленные состояния вкладок с диска (ключ — как в sessionDocks). */
+  const savedDocks = new Map<string, SavedDockSession>();
+  let dockStateLoaded = false;
+  let dockPersistTimer: number | null = null;
 
   function showStatus(text = "", isError = false): void {
     status.textContent = text;
@@ -687,6 +727,8 @@ type TreeEntry = {
       chatsByProject.delete(path);
       loadingChats.delete(path);
       chatLoadsFailed.delete(path);
+      // Живые вкладки правой панели этого проекта больше не нужны (терминалы закрываются).
+      releaseDockSessions((key) => key.startsWith(`${path}\u0000`));
       if (!wasActive) {
         renderTree();
       } else {
@@ -711,7 +753,7 @@ type TreeEntry = {
 
   /** Окно без открытых проектов: как при первом запуске до добавления папки. */
   function resetWorkspace(): void {
-    closeDock();
+    releaseDockSessions();
     queuedNavigation = undefined;
     generation = null;
     activePath = undefined;
@@ -1602,6 +1644,8 @@ type TreeEntry = {
     const open = activeTabId !== null || launcherOpen;
     dockToggle.classList.toggle("is-active", open);
     dockToggle.setAttribute("aria-expanded", String(open));
+    rememberActiveDock();
+    scheduleDockPersist();
   }
 
   function numberFromStat(text: string | null | undefined): number {
@@ -1763,6 +1807,9 @@ type TreeEntry = {
     if (!projectPath) return;
     if (selectedChangePath !== path) acceptedHunkIds = new Set<string>();
     selectedChangePath = path;
+    const changesTab = tabs.find((tab) => tab.id === activeTabId && tab.kind === "changes");
+    if (changesTab) changesTab.changesSelectedPath = path;
+    scheduleDockPersist();
     renderChangesList();
     setViewerMessage("Загрузка изменений…");
     const token = ++changesLoadToken;
@@ -1782,21 +1829,26 @@ type TreeEntry = {
     }
   }
 
-  async function openChanges(scope: ChangesScope, preferredPath?: string): Promise<void> {
+  async function showChangesTab(
+    tab: DockTab,
+    scope: ChangesScope,
+    preferredPath?: string
+  ): Promise<void> {
     if (!activePath) return;
     const projectPath = activePath;
     changesScope = scope;
+    tab.changesScope = scope;
+    tab.changesStale = false;
     changesTitle.textContent = scope === "chat" ? "Изменения этого чата" : "Все изменения проекта";
     changesFiles = [];
-    selectedChangePath = preferredPath || null;
+    const keepPath = preferredPath !== undefined ? preferredPath : tab.changesSelectedPath ?? null;
+    selectedChangePath = keepPath;
+    tab.changesSelectedPath = keepPath;
     currentDiff = null;
     acceptedHunkIds = new Set<string>();
-    changesLoadToken++;
+    const token = ++changesLoadToken;
     renderChangesList();
     setViewerMessage("Загрузка списка файлов…");
-    let changesTab = tabs.find((item) => item.kind === "changes");
-    if (!changesTab) changesTab = createTab("changes", "Изменения", changesPanel);
-    activateTab(changesTab.id);
     try {
       let files: ProjectChangeFile[];
       if (scope === "chat") {
@@ -1819,7 +1871,7 @@ type TreeEntry = {
       } else {
         files = await collectProjectChanges();
       }
-      if (activePath !== projectPath) return;
+      if (token !== changesLoadToken || activePath !== projectPath || !tabs.includes(tab)) return;
       changesFiles = files;
       renderChangesList();
       if (!files.length) {
@@ -1839,15 +1891,33 @@ type TreeEntry = {
         return;
       }
       const targetPath =
-        preferredPath && files.some((file) => file.path === preferredPath)
-          ? preferredPath
+        keepPath && files.some((file) => file.path === keepPath)
+          ? keepPath
           : files[0].path;
       await selectChangeFile(targetPath);
     } catch (error) {
+      if (token !== changesLoadToken || activePath !== projectPath || !tabs.includes(tab)) return;
       changesFiles = [];
       renderChangesList();
       const message = error instanceof Error ? error.message : String(error);
       setViewerMessage(message);
+    }
+  }
+
+  function openChanges(scope: ChangesScope, preferredPath?: string): void {
+    if (!activePath) return;
+    let tab = tabs.find((item) => item.kind === "changes");
+    if (!tab) tab = createTab("changes", "Изменения", changesPanel);
+    if (tab.changesScope && tab.changesScope !== scope && preferredPath === undefined) {
+      tab.changesSelectedPath = null;
+    }
+    tab.changesScope = scope;
+    tab.changesStale = true;
+    if (preferredPath !== undefined) tab.changesSelectedPath = preferredPath;
+    if (activeTabId === tab.id) {
+      void showChangesTab(tab, scope, preferredPath);
+    } else {
+      activateTab(tab.id);
     }
   }
 
@@ -1925,7 +1995,7 @@ type TreeEntry = {
     item.append(buttonEl, closeBtn);
     dockTabsEl.append(item);
     if (!reusePane) dockPanes.append(pane);
-    const tab: DockTab = { id, kind, title, item, button: buttonEl, label, pane };
+    const tab: DockTab = { id, kind, title, sessionKey: currentSessionKey ?? "", item, button: buttonEl, label, pane };
     tabs.push(tab);
     buttonEl.addEventListener("click", () => activateTab(id));
     closeBtn.addEventListener("click", () => closeTab(id));
@@ -1946,6 +2016,7 @@ type TreeEntry = {
     lastDockKind = tab.kind;
     launcherOpen = false;
     dockLauncher.hidden = true;
+    tab.item.hidden = false;
     html.classList.add("desktop-dock-open");
     const wide =
       tab.kind === "changes" || tab.kind === "git" || tab.kind === "overview" ||
@@ -1953,8 +2024,11 @@ type TreeEntry = {
     html.classList.toggle("desktop-dock-changes", wide);
     sidePanel.classList.add("is-open");
     sidePanel.setAttribute("aria-hidden", "false");
+    changesPanel.hidden = true;
+    gitPanel.hidden = true;
     for (const other of tabs) {
       const active = other.id === id;
+      other.item.hidden = false;
       other.pane.hidden = !active;
       if (other.kind === "git") gitScreen.hidden = !active;
     }
@@ -1969,13 +2043,43 @@ type TreeEntry = {
       void refreshOverview(tab);
     } else if (tab.kind === "browser") {
       tab.browserInput?.focus();
+    } else if (tab.kind === "changes") {
+      if (tab.changesStale !== false) {
+        void showChangesTab(tab, tab.changesScope ?? "chat");
+      } else {
+        changesScope = tab.changesScope ?? "chat";
+        selectedChangePath = tab.changesSelectedPath ?? null;
+        changesTitle.textContent =
+          changesScope === "chat" ? "Изменения этого чата" : "Все изменения проекта";
+        renderChangesList();
+        renderCurrentDiff();
+      }
     }
   }
 
-  function closeTab(id: number): void {
-    const index = tabs.findIndex((item) => item.id === id);
-    if (index === -1) return;
-    const [tab] = tabs.splice(index, 1);
+  /** Док, которому принадлежит вкладка. */
+  function dockOfTab(tab: DockTab): SessionDock | undefined {
+    if (currentSessionKey) {
+      const current = sessionDocks.get(currentSessionKey);
+      if (current && current.tabs.includes(tab)) return current;
+    }
+    for (const dock of sessionDocks.values()) {
+      if (dock.tabs.includes(tab)) return dock;
+    }
+    return undefined;
+  }
+
+  /** Вкладка во всех сессиях (живых и скрытых). */
+  function findDockTab(predicate: (tab: DockTab) => boolean): DockTab | undefined {
+    for (const tab of tabs) if (predicate(tab)) return tab;
+    for (const dock of sessionDocks.values()) {
+      for (const tab of dock.tabs) if (predicate(tab)) return tab;
+    }
+    return undefined;
+  }
+
+  /** Снять DOM и завершить процесс вкладки (терминал). */
+  function disposeTab(tab: DockTab): void {
     if (tab.kind === "terminal") {
       if (tab.terminalId != null) {
         const sessionId = tab.terminalId;
@@ -1989,41 +2093,64 @@ type TreeEntry = {
     if (tab.kind === "changes" || tab.kind === "git") tab.pane.hidden = true;
     else tab.pane.remove();
     if (tab.kind === "git") gitScreen.hidden = true;
+  }
+
+  function closeTabInDock(dock: SessionDock, id: number): void {
+    const index = dock.tabs.findIndex((item) => item.id === id);
+    if (index === -1) return;
+    const [tab] = dock.tabs.splice(index, 1);
+    disposeTab(tab);
+    if (tab.sessionKey !== currentSessionKey) {
+      // Скрытая сессия: убираем вкладку только из её состояния.
+      if (dock.activeTabId === id) {
+        dock.activeTabId = null;
+        const next = dock.tabs[Math.min(index, dock.tabs.length - 1)];
+        if (next) dock.activeTabId = next.id;
+        else {
+          dock.lastDockKind = null;
+          dock.launcherOpen = false;
+        }
+      }
+      scheduleDockPersist();
+      return;
+    }
     if (activeTabId !== id) {
       syncDockButtons();
       return;
     }
     activeTabId = null;
     const next = tabs[Math.min(index, tabs.length - 1)];
-    if (next) activateTab(next.id);
-    else {
-      // Последнюю вкладку закрыли крестиком — панель закроется, а следующее
-      // открытие покажет стартовый экран, а не воскресит закрытую вкладку.
-      lastDockKind = null;
-      closeDock();
+    if (next) {
+      activateTab(next.id);
+      return;
+    }
+    // Последнюю вкладку закрыли крестиком — панель закроется, а следующее
+    // открытие покажет стартовый экран, а не воскресит закрытую вкладку.
+    lastDockKind = null;
+    launcherOpen = false;
+    hideDockUi();
+    syncDockButtons();
+  }
+
+  function closeTab(id: number): void {
+    const tab = tabs.find((item) => item.id === id);
+    if (tab) {
+      const dock = dockOfTab(tab);
+      if (dock) closeTabInDock(dock, id);
+      return;
+    }
+    for (const dock of sessionDocks.values()) {
+      if (dock.tabs.some((item) => item.id === id)) {
+        closeTabInDock(dock, id);
+        return;
+      }
     }
   }
 
-  function closeDock(): void {
-    if (!tabs.length && !launcherOpen && !sidePanel.classList.contains("is-open")) return;
+  /** Скрыть правую панель, не трогая вкладки (они остаются в состоянии сессии). */
+  function hideDockUi(): void {
     launcherOpen = false;
     dockLauncher.hidden = true;
-    for (const tab of tabs) {
-      if (tab.kind === "terminal") {
-        if (tab.terminalId != null) {
-          const sessionId = tab.terminalId;
-          tab.terminalId = null;
-          void core.invoke("terminal_close", { id: sessionId }).catch(() => {});
-        }
-        tab.terminalRunning = false;
-        tab.terminal?.blur();
-      }
-      tab.item.remove();
-      if (tab.kind === "changes" || tab.kind === "git") tab.pane.hidden = true;
-      else tab.pane.remove();
-    }
-    tabs.length = 0;
-    activeTabId = null;
     changesPanel.hidden = true;
     gitPanel.hidden = true;
     gitScreen.hidden = true;
@@ -2031,45 +2158,308 @@ type TreeEntry = {
     sidePanel.classList.remove("is-open");
     sidePanel.setAttribute("aria-hidden", "true");
     closeDockMenu();
+  }
+
+  function closeDock(): void {
+    if (!tabs.length && !launcherOpen && !sidePanel.classList.contains("is-open")) return;
+    for (const tab of [...tabs]) disposeTab(tab);
+    tabs.length = 0;
+    activeTabId = null;
+    hideDockUi();
     syncDockButtons();
   }
 
-  /** Смена проекта: проектные вкладки закрываются, терминалы стартуют в новой папке. */
-  function onProjectChanged(): void {
-    if (!activePath) return;
-    const activeTab = tabs.find((tab) => tab.id === activeTabId);
-    const keepActiveId =
-      activeTab && (activeTab.kind === "terminal" || activeTab.kind === "browser")
-        ? activeTab.id
-        : null;
-    for (const tab of [...tabs]) {
-      if (tab.kind === "terminal" || tab.kind === "browser") continue;
-      closeTab(tab.id);
-    }
-    if (!tabs.length) {
-      if (launcherOpen) syncLauncherItems();
-      return;
-    }
-    const terminals = tabs.filter((tab) => tab.kind === "terminal");
-    for (const tab of terminals) {
-      if (tab.terminalId != null) {
-        const oldId = tab.terminalId;
-        tab.terminalId = null;
-        tab.terminalRunning = false;
-        void core.invoke("terminal_close", { id: oldId }).catch(() => {});
+  // ---- Правая панель по сессиям (проект + чат) ------------------------------
+
+  function dockSessionKey(path: string, agentId: string): string {
+    return `${path}\u0000${agentId}`;
+  }
+
+  function activeSessionKey(): string | null {
+    if (!activePath || !activeAgentId) return null;
+    return dockSessionKey(activePath, activeAgentId);
+  }
+
+  /** Записать текущие поля панели в состояние активной сессии. */
+  function rememberActiveDock(): void {
+    if (!currentSessionKey) return;
+    const dock = sessionDocks.get(currentSessionKey);
+    if (!dock) return;
+    dock.tabs = tabs;
+    dock.activeTabId = activeTabId;
+    dock.lastDockKind = lastDockKind;
+    dock.launcherOpen = launcherOpen;
+  }
+
+  function captureSavedDock(dock: SessionDock): SavedDockSession {
+    const savedTabs: SavedDockTab[] = [];
+    for (const tab of dock.tabs) {
+      if (tab.kind === "overview") savedTabs.push({ kind: "overview" });
+      else if (tab.kind === "file") {
+        savedTabs.push({
+          kind: "file",
+          title: tab.title,
+          ...(tab.filePath ? { filePath: tab.filePath } : {}),
+          fileMode: tab.fileMode,
+        });
+      } else if (tab.kind === "changes") {
+        savedTabs.push({
+          kind: "changes",
+          scope: tab.changesScope ?? "chat",
+          ...(tab.changesSelectedPath ? { selectedPath: tab.changesSelectedPath } : {}),
+        });
+      } else if (tab.kind === "git") savedTabs.push({ kind: "git" });
+      else if (tab.kind === "terminal") savedTabs.push({ kind: "terminal", title: tab.title });
+      else if (tab.kind === "browser") {
+        const history: BrowserHistory = tab.browserHistory
+          ? { entries: [...tab.browserHistory.entries], index: tab.browserHistory.index }
+          : { entries: [], index: -1 };
+        const url =
+          (tab.browserInput?.value || "").trim() ||
+          (history.index >= 0 ? history.entries[history.index] : "");
+        savedTabs.push({
+          kind: "browser",
+          title: tab.title,
+          history,
+          ...(url ? { url } : {}),
+        });
       }
     }
-    for (const tab of terminals) {
+    const activeIndex =
+      dock.activeTabId != null ? dock.tabs.findIndex((tab) => tab.id === dock.activeTabId) : -1;
+    return {
+      tabs: savedTabs,
+      active: activeIndex >= 0 ? activeIndex : null,
+      lastKind: dock.lastDockKind,
+      open: dock.activeTabId !== null || dock.launcherOpen,
+    };
+  }
+
+  function scheduleDockPersist(): void {
+    if (!dockStateLoaded) return;
+    if (dockPersistTimer != null) window.clearTimeout(dockPersistTimer);
+    dockPersistTimer = window.setTimeout(() => {
+      dockPersistTimer = null;
+      void persistDockState();
+    }, 200);
+  }
+
+  async function persistDockState(): Promise<void> {
+    if (!dockStateLoaded) return;
+    rememberActiveDock();
+    const out: Record<string, SavedDockSession> = {};
+    for (const [key, saved] of savedDocks) out[key] = saved;
+    for (const [key, dock] of sessionDocks) out[key] = captureSavedDock(dock);
+    try {
+      await core.invoke("save_dock_state", { sessions: out });
+    } catch {
+      // Состояние вкладок не сохранилось — панель продолжает работать.
+    }
+  }
+
+  async function loadDockState(): Promise<void> {
+    try {
+      const raw = await core.invoke<Record<string, SavedDockSession>>("load_dock_state");
+      if (raw && typeof raw === "object") {
+        for (const [key, value] of Object.entries(raw)) {
+          if (value && Array.isArray((value as SavedDockSession).tabs)) {
+            savedDocks.set(key, value as SavedDockSession);
+          }
+        }
+      }
+    } catch {
+      // Без сохранённого состояния панель откроется пустой.
+    }
+    dockStateLoaded = true;
+  }
+
+  function restoreDockTab(desc: SavedDockTab): DockTab | null {
+    if (desc.kind === "overview") return buildOverviewTab();
+    if (desc.kind === "git") return createTab("git", "Git", gitPanel);
+    if (desc.kind === "changes") {
+      const tab = createTab("changes", "Изменения", changesPanel);
+      tab.changesScope = desc.scope === "project" ? "project" : "chat";
+      tab.changesSelectedPath = desc.selectedPath ?? null;
+      return tab;
+    }
+    if (desc.kind === "terminal") {
+      const tab = buildTerminalTab(desc.title || `Терминал ${nextTerminalLabel()}`);
       void startTerminal(tab).catch((error: unknown) => {
         closeTab(tab.id);
         showError(error);
       });
+      return tab;
     }
-    if (keepActiveId != null && tabs.some((tab) => tab.id === keepActiveId)) {
-      activateTab(keepActiveId);
-    } else if (activeTabId === null && tabs.length) {
-      activateTab(tabs[0].id);
+    if (desc.kind === "file") {
+      const tab = buildFileTab();
+      if (desc.fileMode) tab.fileMode = desc.fileMode;
+      if (desc.filePath) {
+        tab.filePath = desc.filePath;
+        setTabTitle(tab, nameOf(desc.filePath));
+        if (tab.fileHeadTitle) tab.fileHeadTitle.textContent = desc.filePath;
+      }
+      return tab;
     }
+    if (desc.kind === "browser") {
+      return buildBrowserTab({ history: desc.history, url: desc.url });
+    }
+    return null;
+  }
+
+  function restoreSavedDock(saved: SavedDockSession): void {
+    lastDockKind = saved.lastKind ?? null;
+    if (!saved.open) {
+      hideDockUi();
+      syncDockButtons();
+      return;
+    }
+    const created: DockTab[] = [];
+    for (const desc of saved.tabs) {
+      const tab = restoreDockTab(desc);
+      if (tab) created.push(tab);
+    }
+    const live = created.filter((tab) => tabs.includes(tab));
+    if (!live.length) {
+      if (!tabs.length) showDockLauncher();
+      return;
+    }
+    const requested =
+      saved.active != null && saved.active >= 0 && saved.active < created.length
+        ? created[saved.active]
+        : undefined;
+    const active = requested && live.includes(requested) ? requested : live[0];
+    activateTab(active.id);
+    for (const tab of live) {
+      if (tab.kind === "file") {
+        void loadFilesForTab(tab);
+        if (tab.filePath) void selectFileInTab(tab, tab.filePath);
+      }
+    }
+  }
+
+  /** Спрятать вкладки уходящей сессии, не закрывая терминалы и iframe. */
+  function stashActiveSession(): void {
+    if (!currentSessionKey) return;
+    const dock = sessionDocks.get(currentSessionKey);
+    if (dock) {
+      dock.tabs = tabs;
+      dock.activeTabId = activeTabId;
+      dock.lastDockKind = lastDockKind;
+      dock.launcherOpen = launcherOpen;
+    }
+    for (const tab of tabs) {
+      tab.item.hidden = true;
+      tab.pane.hidden = true;
+      // Общие панели «Изменения» и Git понадобятся другой сессии — содержимое
+      // «Изменений» перечитаем при возврате к этой вкладке.
+      if (tab.kind === "changes") tab.changesStale = true;
+      if (tab.kind === "terminal") tab.terminal?.blur();
+    }
+    changesLoadToken += 1;
+    changesPanel.hidden = true;
+    gitPanel.hidden = true;
+    gitScreen.hidden = true;
+    dockLauncher.hidden = true;
+    html.classList.remove("desktop-dock-open", "desktop-dock-changes");
+    sidePanel.classList.remove("is-open");
+    sidePanel.setAttribute("aria-hidden", "true");
+    closeDockMenu();
+  }
+
+  /** Показать правую панель текущей сессии в её последнем состоянии. */
+  function showSessionDock(): void {
+    if (!currentSessionKey) return;
+    const dock = sessionDocks.get(currentSessionKey);
+    if (!dock) return;
+    for (const tab of tabs) tab.item.hidden = false;
+    if (activeTabId !== null && tabs.some((tab) => tab.id === activeTabId)) {
+      activateTab(activeTabId);
+      return;
+    }
+    if (launcherOpen) {
+      showDockLauncher();
+      return;
+    }
+    hideDockUi();
+    syncDockButtons();
+  }
+
+  /** Смена чата или проекта: у каждой сессии свои вкладки правой панели. */
+  function syncDockToActiveSession(): void {
+    const nextKey = activeSessionKey();
+    if (nextKey === currentSessionKey) return;
+    if (currentSessionKey !== null) stashActiveSession();
+    currentSessionKey = nextKey;
+    if (nextKey === null) {
+      tabs = [];
+      activeTabId = null;
+      lastDockKind = null;
+      launcherOpen = false;
+      hideDockUi();
+      syncDockButtons();
+      return;
+    }
+    const existing = sessionDocks.get(nextKey);
+    if (existing) {
+      tabs = existing.tabs;
+      activeTabId = existing.activeTabId;
+      lastDockKind = existing.lastDockKind;
+      launcherOpen = existing.launcherOpen;
+      showSessionDock();
+      return;
+    }
+    const dock: SessionDock = {
+      tabs: [],
+      activeTabId: null,
+      lastDockKind: null,
+      launcherOpen: false,
+    };
+    sessionDocks.set(nextKey, dock);
+    tabs = dock.tabs;
+    activeTabId = null;
+    lastDockKind = null;
+    launcherOpen = false;
+    const saved = savedDocks.get(nextKey);
+    if (saved) {
+      savedDocks.delete(nextKey);
+      restoreSavedDock(saved);
+    } else {
+      hideDockUi();
+      syncDockButtons();
+    }
+    scheduleDockPersist();
+  }
+
+  /** Освободить живые сессии (проект убран/сброшен), сохранив их вкладки на диске. */
+  function releaseDockSessions(filter?: (key: string) => boolean): void {
+    rememberActiveDock();
+    let currentAffected = false;
+    for (const [key, dock] of [...sessionDocks.entries()]) {
+      if (filter && !filter(key)) continue;
+      savedDocks.set(key, captureSavedDock(dock));
+      for (const tab of [...dock.tabs]) disposeTab(tab);
+      dock.tabs.length = 0;
+      dock.activeTabId = null;
+      dock.launcherOpen = false;
+      sessionDocks.delete(key);
+      if (key === currentSessionKey) currentAffected = true;
+    }
+    if (currentAffected) {
+      currentSessionKey = null;
+      tabs = [];
+      activeTabId = null;
+      lastDockKind = null;
+      launcherOpen = false;
+      changesLoadToken += 1;
+      hideDockUi();
+      syncDockButtons();
+    }
+    scheduleDockPersist();
+  }
+
+  /** Смена проекта/чата: показываем вкладки сессии, сохранённые для этой пары. */
+  function onProjectChanged(): void {
+    syncDockToActiveSession();
   }
 
   function ensureTerminal(tab: DockTab, body: HTMLElement): Terminal {
@@ -2153,28 +2543,31 @@ type TreeEntry = {
     return label;
   }
 
-  async function openTerminalTab(): Promise<void> {
-    if (!activePath) return;
-    const tab = createTab("terminal", `Терминал ${nextTerminalLabel()}`);
+  function buildTerminalTab(title: string): DockTab {
+    const tab = createTab("terminal", title);
     const head = document.createElement("div");
     head.className = "desktop-terminal-head";
     head.append(icon("terminal"));
     const project = document.createElement("span");
     project.className = "desktop-terminal-project";
-    project.textContent = activePath;
+    project.textContent = activePath || "";
     head.append(project);
     const body = document.createElement("div");
     body.className = "desktop-terminal-body";
     tab.pane.append(head, body);
     tab.terminalProject = project;
     tab.terminalBody = body;
+    return tab;
+  }
+
+  function openTerminalTab(): void {
+    if (!activePath) return;
+    const tab = buildTerminalTab(`Терминал ${nextTerminalLabel()}`);
     activateTab(tab.id);
-    try {
-      await startTerminal(tab);
-    } catch (error) {
+    void startTerminal(tab).catch((error: unknown) => {
       closeTab(tab.id);
       showError(error);
-    }
+    });
   }
 
   function openGitTab(): void {
@@ -2230,8 +2623,9 @@ type TreeEntry = {
     }
   }
 
-  function openBrowserTab(): void {
-    if (!activePath) return;
+  function buildBrowserTab(
+    restore?: { history?: BrowserHistory; url?: string }
+  ): DockTab {
     const tab = createTab("browser", "Браузер");
     const bar = document.createElement("div");
     bar.className = "desktop-browser-bar";
@@ -2294,7 +2688,9 @@ type TreeEntry = {
     tab.pane.append(bar, body);
     tab.browserFrame = frame;
     tab.browserInput = input;
-    const history: BrowserHistory = { entries: [], index: -1 };
+    const history: BrowserHistory = restore?.history
+      ? { entries: [...restore.history.entries], index: restore.history.index }
+      : { entries: [], index: -1 };
     tab.browserHistory = history;
     const syncButtons = () => {
       back.disabled = history.index <= 0;
@@ -2357,6 +2753,16 @@ type TreeEntry = {
       void core.invoke("open_external", { url }).catch(showError);
     });
     syncButtons();
+    if (restore?.url) {
+      const url = normalizeBrowserUrl(restore.url);
+      if (url) load(url, false);
+    }
+    return tab;
+  }
+
+  function openBrowserTab(): void {
+    if (!activePath) return;
+    const tab = buildBrowserTab();
     activateTab(tab.id);
   }
 
@@ -2382,13 +2788,7 @@ type TreeEntry = {
     return card;
   }
 
-  function openOverviewTab(): void {
-    if (!activePath) return;
-    const existing = tabs.find((tab) => tab.kind === "overview");
-    if (existing) {
-      activateTab(existing.id);
-      return;
-    }
+  function buildOverviewTab(): DockTab {
     const tab = createTab("overview", "Обзор");
     const head = document.createElement("div");
     head.className = "desktop-overview-head";
@@ -2410,6 +2810,17 @@ type TreeEntry = {
     body.className = "desktop-overview-body";
     tab.pane.append(head, body);
     tab.overviewBody = body;
+    return tab;
+  }
+
+  function openOverviewTab(): void {
+    if (!activePath) return;
+    const existing = tabs.find((tab) => tab.kind === "overview");
+    if (existing) {
+      activateTab(existing.id);
+      return;
+    }
+    const tab = buildOverviewTab();
     activateTab(tab.id);
   }
 
@@ -2676,8 +3087,7 @@ type TreeEntry = {
     }
   }
 
-  function openFileTab(): void {
-    if (!activePath) return;
+  function buildFileTab(): DockTab {
     const tab = createTab("file", "Открыть файл");
     const head = document.createElement("div");
     head.className = "desktop-pane-head";
@@ -2738,6 +3148,12 @@ type TreeEntry = {
     tab.fileModeSwitch = modeSwitch;
     tab.fileMode = "diff";
     search.addEventListener("input", () => renderFileTabList(tab));
+    return tab;
+  }
+
+  function openFileTab(): void {
+    if (!activePath) return;
+    const tab = buildFileTab();
     activateTab(tab.id);
     void loadFilesForTab(tab);
   }
@@ -3013,16 +3429,17 @@ type TreeEntry = {
       if (activePath !== undefined) updateProjectTreeFolder(activePath);
     }
     window.dispatchEvent(new MessageEvent("message", { data: message }));
-    // Общая панель скрывает #gitScreen при showChat — возвращаем его в активную вкладку Git.
-    const activeTab = tabs.find((tab) => tab.id === activeTabId);
-    if (activeTab?.kind === "git" && gitScreen.hidden) gitScreen.hidden = false;
-
     if (message.type === "agentsList") mountChatFilter();
     if (message.type === "showChat") {
+      // Чат сменился — показываем вкладки правой панели этой сессии.
+      syncDockToActiveSession();
       html.dataset.desktopReady = "";
       settings.disabled = false;
       syncTopActions();
     }
+    // Общая панель скрывает #gitScreen при showChat — возвращаем его в активную вкладку Git.
+    const activeTab = tabs.find((tab) => tab.id === activeTabId);
+    if (activeTab?.kind === "git" && gitScreen.hidden) gitScreen.hidden = false;
   }
 
   async function start(): Promise<void> {
@@ -3085,11 +3502,11 @@ type TreeEntry = {
     });
 
     await event.listen<TerminalOutputEvent>("desktop-terminal-output", ({ payload }) => {
-      const tab = tabs.find((item) => item.terminalId === payload.id);
+      const tab = findDockTab((item) => item.terminalId === payload.id);
       tab?.terminal?.write(payload.data);
     });
     await event.listen<TerminalExitEvent>("desktop-terminal-exit", ({ payload }) => {
-      const tab = tabs.find((item) => item.terminalId === payload.id);
+      const tab = findDockTab((item) => item.terminalId === payload.id);
       if (!tab) return;
       tab.terminalId = null;
       tab.terminalRunning = false;
@@ -3107,8 +3524,16 @@ type TreeEntry = {
       else postMessage({ type: "showAgents" });
     });
 
+    await loadDockState();
     applyProjects(await core.invoke<ProjectsSnapshot>("get_projects"));
     useWorkspace(await core.invoke<WorkspaceInfo | null>("initial_workspace"));
+    window.addEventListener("beforeunload", () => {
+      if (dockPersistTimer != null) {
+        window.clearTimeout(dockPersistTimer);
+        dockPersistTimer = null;
+      }
+      void persistDockState();
+    });
   }
 
   window.addEventListener("DOMContentLoaded", () => {

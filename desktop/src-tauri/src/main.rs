@@ -29,6 +29,7 @@ const TERMINAL_EXIT_EVENT: &str = "desktop-terminal-exit";
 const NODE_BINARY: &str = if cfg!(windows) { "node.exe" } else { "node" };
 
 const WINDOW_STATE_FILE: &str = "window-state.json";
+const DOCK_STATE_FILE: &str = "dock-state.json";
 const WINDOW_MIN_LOGICAL_WIDTH: f64 = 480.0;
 const WINDOW_MIN_LOGICAL_HEIGHT: f64 = 420.0;
 const WINDOW_STATE_SAVE_DELAY: Duration = Duration::from_millis(350);
@@ -115,6 +116,38 @@ fn data_directory(window: &WebviewWindow) -> Result<PathBuf, String> {
         fs::create_dir_all(&data).map_err(|error| error.to_string())?;
     }
     Ok(data)
+}
+
+/// Вкладки правой панели по сессиям (проект + чат), общие с браузерным режимом.
+fn read_dock_state(path: &Path) -> Result<Value, String> {
+    match fs::File::open(path) {
+        Ok(file) => serde_json::from_reader(BufReader::new(file))
+            .map_err(|error| format!("Не удалось прочитать состояние вкладок: {error}")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
+        Err(error) => Err(format!("Не удалось открыть состояние вкладок: {error}")),
+    }
+}
+
+fn write_dock_state(path: &Path, sessions: &Value) -> Result<(), String> {
+    let temp = path.with_file_name(format!("dock-state.{}.tmp", std::process::id()));
+    let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+        let mut options = fs::OpenOptions::new();
+        options.create(true).truncate(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = options.open(&temp)?;
+        serde_json::to_writer(&file, sessions)?;
+        file.sync_all()?;
+        fs::rename(&temp, path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result.map_err(|error| format!("Не удалось сохранить состояние вкладок: {error}"))
 }
 
 /// Логические размер и положение окна, запоминаемые между запусками.
@@ -414,6 +447,18 @@ fn initial_workspace(
 #[tauri::command]
 fn get_projects(window: WebviewWindow) -> Result<Projects, String> {
     Projects::load(&data_directory(&window)?)
+}
+
+#[tauri::command]
+fn load_dock_state(window: WebviewWindow) -> Result<Value, String> {
+    let data = data_directory(&window)?;
+    read_dock_state(&data.join(DOCK_STATE_FILE))
+}
+
+#[tauri::command]
+fn save_dock_state(window: WebviewWindow, sessions: Value) -> Result<(), String> {
+    let data = data_directory(&window)?;
+    write_dock_state(&data.join(DOCK_STATE_FILE), &sessions)
 }
 
 #[tauri::command]
@@ -1228,6 +1273,8 @@ fn main() {
             choose_workspace,
             initial_workspace,
             get_projects,
+            load_dock_state,
+            save_dock_state,
             select_project,
             set_project_expanded,
             set_project_color,
@@ -1317,6 +1364,25 @@ mod changes_tests {
         assert!(read_window_state(&file).is_none());
         fs::write(&file, "not json").unwrap();
         assert!(read_window_state(&file).is_none());
+    }
+
+    #[test]
+    fn dock_state_roundtrips_through_file() {
+        let dir = temp_repo("dock-state");
+        let file = dir.join(DOCK_STATE_FILE);
+        assert_eq!(read_dock_state(&file).unwrap(), json!({}));
+        let state = json!({
+            "/tmp/project\u{0}chat-1": {
+                "tabs": [{ "kind": "overview" }],
+                "active": 0,
+                "lastKind": "overview",
+                "open": true
+            }
+        });
+        write_dock_state(&file, &state).unwrap();
+        assert_eq!(read_dock_state(&file).unwrap(), state);
+        fs::write(&file, "not json").unwrap();
+        assert!(read_dock_state(&file).is_err());
     }
 
     #[test]
