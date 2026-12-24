@@ -103,14 +103,22 @@ test("refreshGennadiyAccessToken times out a hung token endpoint", async () => {
   const rejected = [];
   setGennadiyRefreshHooks({ onRejected: (err) => rejected.push(err) });
   const started = Date.now();
-  const token = await refreshGennadiyAccessToken({
-    timeoutMs: 50,
-    keycloak: { url: "https://sso.test", realm: "common", clientId: "gennadiy-df" },
-    fetchFn: (_url, init) =>
-      new Promise((_resolve, reject) => {
-        init.signal.addEventListener("abort", () => reject(init.signal.reason));
-      }),
-  });
+  // AbortSignal.timeout держит unref-таймер: без активного хэндла node:test
+  // решает, что event loop опустел раньше, чем сработает таймаут (CI Node 22).
+  const keepAlive = setTimeout(() => {}, 2000);
+  let token;
+  try {
+    token = await refreshGennadiyAccessToken({
+      timeoutMs: 50,
+      keycloak: { url: "https://sso.test", realm: "common", clientId: "gennadiy-df" },
+      fetchFn: (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init.signal.addEventListener("abort", () => reject(init.signal.reason));
+        }),
+    });
+  } finally {
+    clearTimeout(keepAlive);
+  }
   assert.equal(token, "");
   assert.ok(Date.now() - started < 2000);
   // A timeout is not a revoked session — no re-login prompt.
