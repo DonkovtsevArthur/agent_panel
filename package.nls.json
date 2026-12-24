@@ -109,5 +109,6 @@
   "config.mcp.agentRules.enabled.description": "When a custom MCP server connects, write a block to the workspace AGENTS.md describing what the server is for and how to call its tools (removed when the server is deleted or disabled).",
   "config.mcp.servers.description": "Custom MCP servers (stdio or HTTP). Manage them in Harbor Agents Settings → MCP Servers.",
   "command.gennadiyLogin.title": "Sign in to Gennadiy (auth login)",
-  "command.openDesktop.title": "Open Harbor Desktop"
+  "command.openDesktop.title": "Open Harbor Desktop",
+  "command.openDesktopWeb.title": "Open Harbor Desktop in Browser"
 }

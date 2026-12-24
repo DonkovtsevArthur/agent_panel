@@ -191,8 +191,13 @@ export async function deployDesktop(
   fs.mkdirSync(temp, { recursive: true });
   try {
     await extractDesktopArchive(archive, temp);
-    if (findDesktopLaunchTarget(temp) == null) {
+    const target = findDesktopLaunchTarget(temp);
+    if (target == null) {
       throw new DesktopDeployError("В архиве Harbor Desktop нет запускаемого приложения.");
+    }
+    if (process.platform !== "win32" && !target.endsWith(".app")) {
+      // zip на Linux может потерять +x — возвращаем бинарю право на запуск.
+      fs.chmodSync(target, 0o755);
     }
     fs.rmSync(root, { recursive: true, force: true });
     fs.renameSync(temp, root);
@@ -221,7 +226,10 @@ export function findDesktopLaunchTarget(
       findEntry(root, 2, (name) => name.toLowerCase().endsWith(".exe"))
     );
   }
-  return findEntry(root, 2, (name, full) => name === "harbor-desktop" && isExecutable(full));
+  return (
+    findEntry(root, 2, (name, full) => name === "harbor-desktop" && isExecutable(full)) ??
+    findEntry(root, 2, (name, full) => name === "harbor-desktop" && fs.statSync(full).isFile())
+  );
 }
 
 function findEntry(

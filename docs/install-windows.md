@@ -52,8 +52,18 @@ code --install-extension .\vscode-agent-panel-2.9.142-corporate.vsix
 
 ## Harbor Desktop из плагина
 
-Если exe-установщики на ноуте заблокированы, Desktop разворачивается из самого
-плагина (портативный архив, без установщика):
+Если exe-установщики на ноуте заблокированы, Desktop работает в двух режимах:
+
+**В браузере — без запуска exe (работает даже при полном запрете неподписанных бинарников).**
+Плагин сам поднимает локальный сервер (только `127.0.0.1` + токен) и открывает
+полноценный Desktop (дерево проектов, чаты, diff, Git, терминал) в системном браузере:
+- VS Code: `Ctrl+Shift+P` → **Harbor Agents: Open Harbor Desktop in Browser**;
+- WebStorm: **Tools → Open Harbor Desktop in Browser**.
+
+Никаких exe не запускается — сервер работает внутри подписанного `Code.exe` / IDE,
+а данные лежат в `%APPDATA%\com.harbor.agents.desktop` (как у Desktop-приложения).
+
+**Портативный exe из плагина** (если политика разрешает запуск приложения из пользовательской папки):
 
 1. Установите VSIX своей платформы (например `vscode-agent-panel-2.9.142-desktop-win-x64.vsix`)
    в VS Code или `harbor-agents-<ver>-win-x64.zip` в WebStorm.

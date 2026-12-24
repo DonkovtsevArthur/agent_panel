@@ -1,0 +1,177 @@
+/**
+ * Порт desktop/src-tauri/src/projects.rs: projects.json, ключ проекта по
+ * sha256 пути, файл сессии и список открытых чатов для дерева проектов.
+ */
+import { createHash } from "crypto";
+import * as fs from "fs";
+import * as path from "path";
+
+export interface ProjectFolder {
+  path: string;
+  expanded: boolean;
+  color: string;
+}
+
+export interface Projects {
+  active: string | null;
+  folders: ProjectFolder[];
+}
+
+export interface SavedChat {
+  id: string;
+  name: string;
+  pinned: boolean;
+  ts: number;
+}
+
+const PROJECTS_FILE = "projects.json";
+
+function isHexColor(color: string): boolean {
+  return /^#[0-9a-fA-F]{6}$/.test(color);
+}
+
+export function loadProjects(data: string): Projects {
+  const file = path.join(data, PROJECTS_FILE);
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<Projects>;
+    const folders = Array.isArray(parsed.folders)
+      ? parsed.folders
+          .filter((f): f is ProjectFolder => !!f && typeof f.path === "string")
+          .map((f) => ({
+            path: f.path,
+            expanded: f.expanded !== false,
+            color: typeof f.color === "string" ? f.color : "",
+          }))
+      : [];
+    return {
+      active: typeof parsed.active === "string" ? parsed.active : null,
+      folders,
+    };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { active: null, folders: [] };
+    }
+    throw new Error(`Не удалось прочитать список проектов: ${(error as Error).message}`);
+  }
+}
+
+export function saveProjects(data: string, projects: Projects): void {
+  const temp = path.join(data, `projects.${process.pid}.tmp`);
+  const target = path.join(data, PROJECTS_FILE);
+  try {
+    fs.mkdirSync(data, { recursive: true });
+    fs.writeFileSync(temp, JSON.stringify(projects), { mode: 0o600 });
+    fs.renameSync(temp, target);
+  } catch (error) {
+    try {
+      fs.rmSync(temp, { force: true });
+    } catch {
+      /* ignore */
+    }
+    throw new Error(`Не удалось сохранить список проектов: ${(error as Error).message}`);
+  }
+}
+
+export function projectsContains(projects: Projects, folder: string): boolean {
+  return projects.folders.some((f) => f.path === folder);
+}
+
+export function addProject(projects: Projects, folder: string, reveal: boolean): void {
+  const existing = projects.folders.find((f) => f.path === folder);
+  if (existing) {
+    if (reveal) existing.expanded = true;
+    return;
+  }
+  projects.folders.push({ path: folder, expanded: true, color: "" });
+}
+
+export function activateProject(projects: Projects, folder: string, reveal: boolean): void {
+  addProject(projects, folder, reveal);
+  projects.active = folder;
+}
+
+export function setProjectColor(projects: Projects, folder: string, color: string): void {
+  if (color && !isHexColor(color)) {
+    throw new Error("Недопустимый цвет папки.");
+  }
+  const entry = projects.folders.find((f) => f.path === folder);
+  if (!entry) throw new Error("Этот проект не добавлен.");
+  entry.color = color.toLowerCase();
+}
+
+export function projectKey(folder: string): string {
+  return createHash("sha256").update(folder, "utf8").digest("hex");
+}
+
+export function sessionPath(data: string, folder: string): string {
+  return path.join(data, "sessions", `${projectKey(folder)}.json`);
+}
+
+interface SavedSession {
+  agents?: SavedAgent[];
+  chats?: Record<string, SavedThread>;
+}
+
+interface SavedAgent {
+  id: string;
+  name?: string;
+  chatId?: string;
+  archivedAt?: number | null;
+  pinnedAt?: number | null;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+interface SavedThread {
+  archivedAt?: number | null;
+  title?: string | null;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+/** Открытые (неархивные) чаты проекта для дерева — как saved_chats в projects.rs. */
+export function savedChats(data: string, folder: string): SavedChat[] {
+  let raw: string;
+  try {
+    raw = fs.readFileSync(sessionPath(data, folder), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw new Error(`Не удалось открыть чаты проекта: ${(error as Error).message}`);
+  }
+  let session: SavedSession;
+  try {
+    session = JSON.parse(raw) as SavedSession;
+  } catch (error) {
+    throw new Error(`Не удалось прочитать чаты проекта: ${(error as Error).message}`);
+  }
+  const agents = Array.isArray(session.agents) ? session.agents : [];
+  const chats = session.chats ?? {};
+  const out: Array<{ ts: number; chat: SavedChat }> = [];
+  for (const agent of agents) {
+    const thread = agent.chatId ? chats[agent.chatId] : undefined;
+    if (!thread) continue;
+    if ((agent.archivedAt ?? 0) !== 0 || (thread.archivedAt ?? 0) !== 0) continue;
+    const ts =
+      [thread.createdAt, agent.createdAt, thread.updatedAt, agent.updatedAt].find(
+        (t) => typeof t === "number" && t !== 0,
+      ) ?? 0;
+    const agentName = agent.name ?? "";
+    const name = agentName.includes("```")
+      ? thread.title ?? agentName
+      : agentName;
+    out.push({
+      ts,
+      chat: {
+        id: agent.id,
+        name,
+        pinned: (agent.pinnedAt ?? 0) !== 0,
+        ts,
+      },
+    });
+  }
+  out.sort((a, b) => {
+    if (a.chat.pinned !== b.chat.pinned) return a.chat.pinned ? -1 : 1;
+    return b.ts - a.ts;
+  });
+  return out.map((item) => item.chat);
+}

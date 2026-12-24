@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.harbor.agents"
-version = "2.1.127"
+version = "2.1.128"
 
 repositories {
     mavenCentral()
@@ -227,6 +227,20 @@ java {
 // `sidecar/bundled-plugins`, which the extension no longer ships at all
 // (provider plugins come from the plugin system, docs/plugins.md) and which
 // would otherwise ride into the jar with its corporate hosts.
+tasks.register<Zip>("packDesktopWebAssets") {
+    description = "Zip Harbor Desktop UI (desktop/dist) for browser mode"
+    archiveFileName.set("web-assets.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("tmp/desktop-web"))
+    val dist = rootProject.projectDir.resolve("../desktop/dist")
+    from(dist)
+    doFirst {
+        check(dist.resolve("index.html").isFile) {
+            "harbor: desktop/dist отсутствует — выполните `npm run compile` " +
+                "(шаг desktop/prepare.mjs --web-only) перед сборкой плагина"
+        }
+    }
+}
+
 tasks.register<Sync>("prepareHarborResources") {
     description = "Copy shared webview media (+ sidecar + pi chunk) into build resources"
     into(layout.buildDirectory.dir("resources/main/harbor"))
@@ -242,12 +256,24 @@ tasks.register<Sync>("prepareHarborResources") {
             from(map) { into("sidecar") }
         }
     }
+    // Браузерный Harbor Desktop: локальный сервер + sidecar + UI Desktop.
+    val desktopServer = outDir.resolve("desktopServer.js")
+    if (desktopServer.exists()) {
+        from(desktopServer) { into("desktop/server") }
+    }
+    if (sidecar.exists()) {
+        from(sidecar) { into("desktop/server") }
+    }
+    from(tasks.named("packDesktopWebAssets").map { (it as Zip).archiveFile }) {
+        into("desktop/server")
+    }
     // Pi is the default agent core (see AGENTS.md): without this chunk the
     // sidecar silently falls back to Cline, so a packaged plugin must never
     // ship without it.
     val piChunk = outDir.resolve("pi/pi.mjs")
     if (piChunk.exists()) {
         from(piChunk) { into("sidecar/pi") }
+        from(piChunk) { into("desktop/server/pi") }
     }
     doFirst {
         check(piChunk.isFile) {

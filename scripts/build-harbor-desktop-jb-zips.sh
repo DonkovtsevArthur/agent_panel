@@ -34,8 +34,9 @@ done
 [[ -n "$ONLY" ]] || { echo "Укажите платформу: --win-x64 <zip> (см. --help)" >&2; exit 1; }
 [[ -n "$ZIP" ]] || { echo "Нужен портативный архив: --$ONLY <zip>" >&2; exit 1; }
 
-if [[ -z "${JAVA_HOME:-}" && -d /opt/homebrew/opt/openjdk@21 ]]; then
+if [[ -d /opt/homebrew/opt/openjdk@21 ]]; then
   export JAVA_HOME=/opt/homebrew/opt/openjdk@21
+  export PATH="$JAVA_HOME/bin:$PATH"
 fi
 
 echo "==> Сборка плагина (buildPlugin)"

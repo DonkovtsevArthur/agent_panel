@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 
+
 const desktop = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(desktop);
 const out = path.join(root, "out");
@@ -12,13 +13,19 @@ const dist = path.join(desktop, "dist");
 const runtime = path.join(desktop, "src-tauri", "runtime");
 // На Windows Node.js запускается как node.exe (main.rs ищет то же имя).
 const nodeBinary = process.platform === "win32" ? "node.exe" : "node";
+// --web-only: собрать только статику desktop/dist (для плагина/браузерного режима),
+// без копирования runtime и Node-бинарника.
+const webOnly = process.argv.includes("--web-only");
 const [major, minor] = process.versions.node.split(".").map(Number);
 
-if (major < 22 || (major === 22 && minor < 19)) {
+if (!webOnly && (major < 22 || (major === 22 && minor < 19))) {
   throw new Error("Harbor Desktop requires Node.js 22.19 or later.");
 }
 
-await Promise.all([mkdir(dist, { recursive: true }), mkdir(runtime, { recursive: true })]);
+await Promise.all([
+  mkdir(dist, { recursive: true }),
+  ...(webOnly ? [] : [mkdir(runtime, { recursive: true })]),
+]);
 const shell = await readFile(path.join(media, "panel.shell.html"), "utf8");
 const index = await readFile(path.join(desktop, "ui", "index.html"), "utf8");
 execFileSync(process.execPath, [
@@ -56,9 +63,13 @@ try {
     copyFile(path.join(desktop, "ui", "desktop.css"), path.join(dist, "desktop.css")),
     ...["panel.css", "marked.js"].map((file) => copyFile(path.join(media, file), path.join(dist, file))),
     cp(path.join(media, "fonts"), path.join(dist, "fonts"), { recursive: true }),
-    copyFile(path.join(out, "harborSidecar.js"), path.join(runtime, "harborSidecar.js")),
-    cp(path.join(out, "pi"), path.join(runtime, "pi"), { recursive: true, filter: (file) => !file.endsWith(".map") }),
-    copyFile(process.execPath, path.join(runtime, nodeBinary)),
+    ...(webOnly
+      ? []
+      : [
+          copyFile(path.join(out, "harborSidecar.js"), path.join(runtime, "harborSidecar.js")),
+          cp(path.join(out, "pi"), path.join(runtime, "pi"), { recursive: true, filter: (file) => !file.endsWith(".map") }),
+          copyFile(process.execPath, path.join(runtime, nodeBinary)),
+        ]),
   ]);
 } catch (error) {
   if (error.code === "ENOENT") {

@@ -13,8 +13,8 @@ tsconfig.json
 **/*.ts
 **/*.map
 node_modules/**
-# JetBrains-only sidecar — not used by VS Code (in-process via harborCoreInProcess.ts)
-out/harborSidecar.js
+# JetBrains-only sidecar JS — не используется VS Code в обычном режиме,
+# но нужен браузерному Harbor Desktop (openDesktopWeb запускает его как процесс).
 out/harborSidecar.js.map
 out/sidecarMain.js
 out/sidecarMain.js.map
@@ -58,3 +58,6 @@ landing/**
 # Type-check build of the panel (scripts/typecheck-panel.js) — never ships
 media/.typecheck/**
 desktop/**
+# Предсобранный UI Desktop нужен браузерному режиму (agentPanel.openDesktopWeb)
+!desktop/dist/
+!desktop/dist/**

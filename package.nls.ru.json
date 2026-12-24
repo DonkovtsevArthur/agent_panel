@@ -109,5 +109,6 @@
   "config.mcp.agentRules.enabled.description": "При подключении своего MCP-сервера записывать в AGENTS.md воркспейса блок о том, для чего он нужен и как вызывать его инструменты (блок удаляется при удалении или отключении сервера).",
   "config.mcp.servers.description": "Свои MCP-серверы (stdio или HTTP). Управление в Harbor Agents → Settings → MCP Servers.",
   "command.gennadiyLogin.title": "Войти в Gennadiy (auth login)",
-  "command.openDesktop.title": "Открыть Harbor Desktop"
+  "command.openDesktop.title": "Открыть Harbor Desktop",
+  "command.openDesktopWeb.title": "Открыть Harbor Desktop в браузере"
 }

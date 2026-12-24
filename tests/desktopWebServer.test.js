@@ -1,0 +1,139 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const { startDesktopWebServer } = require("../out/desktopHost/server");
+
+function tempDir(name) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `harbor-webdesk-${name}-`));
+  test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function fakeRuntime() {
+  const dir = tempDir("runtime");
+  // Фейковый sidecar: на каждый JSON-RPC-запрос отвечает hostToWebview.
+  fs.writeFileSync(
+    path.join(dir, "harborSidecar.js"),
+    `let buf = "";
+process.stdin.on("data", (chunk) => {
+  buf += chunk.toString("utf8");
+  let idx;
+  while ((idx = buf.indexOf("\\n")) >= 0) {
+    const line = buf.slice(0, idx).trim();
+    buf = buf.slice(idx + 1);
+    if (!line) continue;
+    const req = JSON.parse(line);
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "hostToWebview", params: { type: "echo", id: req.id } }) + "\\n");
+  }
+});
+process.stderr.write("fake sidecar ready\\n");
+`,
+  );
+  return dir;
+}
+
+function fakeStatic() {
+  const dir = tempDir("static");
+  fs.writeFileSync(
+    path.join(dir, "index.html"),
+    '<!doctype html><html><head><script defer src="desktop.js"></script></head><body>desktop</body></html>',
+  );
+  fs.writeFileSync(path.join(dir, "desktop.js"), "console.log('desktop');");
+  return dir;
+}
+
+test("web desktop server: auth, static shim, rpc projects and sidecar events", async () => {
+  const dataDir = tempDir("data");
+  const projectDir = tempDir("project");
+  const server = await startDesktopWebServer({
+    staticDir: fakeStatic(),
+    runtimeDir: fakeRuntime(),
+    dataDir,
+    initialProject: projectDir,
+  });
+  try {
+    const base = `http://127.0.0.1:${server.port}`;
+    const url = new URL(server.url);
+    const token = url.searchParams.get("token");
+    assert.ok(token && token.length >= 32);
+
+    const denied = await fetch(`${base}/`);
+    assert.equal(denied.status, 403);
+
+    const indexRes = await fetch(server.url);
+    assert.equal(indexRes.status, 200);
+    const index = await indexRes.text();
+    assert.match(index, /window\.__TAURI__/);
+    assert.match(index, /\/rpc\//);
+    const cookie = (indexRes.headers.get("set-cookie") || "").split(";")[0];
+    assert.match(cookie, /^harbor_desktop_token=/);
+
+    const asset = await fetch(`${base}/desktop.js`, { headers: { cookie } });
+    assert.equal(asset.status, 200);
+    assert.match(await asset.text(), /console\.log/);
+
+    const projects = await (
+      await fetch(`${base}/rpc/get_projects`, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: "{}",
+      })
+    ).json();
+    assert.deepEqual(projects, { ok: true, result: { active: null, folders: [] } });
+
+    const initial = await (
+      await fetch(`${base}/rpc/initial_workspace`, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: "{}",
+      })
+    ).json();
+    assert.equal(initial.ok, true);
+    assert.equal(initial.result.generation, 1);
+    assert.equal(initial.result.projects.active, fs.realpathSync(projectDir));
+
+    // SSE-события: panel_message → фейковый sidecar → harbor-sidecar event.
+    const controller = new AbortController();
+    const eventsRes = await fetch(`${base}/events`, {
+      headers: { cookie },
+      signal: controller.signal,
+    });
+    assert.equal(eventsRes.status, 200);
+    const reader = eventsRes.body.getReader();
+    const decoder = new TextDecoder();
+    await fetch(`${base}/rpc/panel_message`, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({
+        generation: 1,
+        message: { type: "ready", surface: "panel" },
+      }),
+    });
+    let buffer = "";
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline && !buffer.includes("hostToWebview")) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+    }
+    controller.abort();
+    assert.match(buffer, /"harbor-sidecar"|harbor-sidecar/);
+    assert.match(buffer, /hostToWebview/);
+
+    const badColor = await (
+      await fetch(`${base}/rpc/set_project_color`, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify({ path: initial.result.path, color: "red" }),
+      })
+    ).json();
+    assert.equal(badColor.ok, false);
+  } finally {
+    await server.close();
+  }
+});

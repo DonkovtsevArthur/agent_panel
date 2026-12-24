@@ -116,6 +116,14 @@
       icon="/icons/harbor.svg">
       <add-to-group group-id="ToolsMenu" anchor="last"/>
     </action>
+    <action
+      id="HarborAgents.OpenDesktopWeb"
+      class="com.harbor.agents.actions.OpenDesktopWebAction"
+      text="Open Harbor Desktop in Browser"
+      description="Open Harbor Desktop in the system browser (no exe)"
+      icon="/icons/harbor.svg">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+    </action>
 
     <group id="HarborAgents.EditorPopupGroup" text="Harbor Agents" popup="true">
       <add-to-group group-id="EditorPopupMenu" anchor="last"/>
