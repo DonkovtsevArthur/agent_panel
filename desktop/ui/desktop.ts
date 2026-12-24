@@ -235,6 +235,7 @@ type ProjectTransition = {
 
 type TreeEntry = {
   section: HTMLElement;
+  heading: HTMLElement;
   row: HTMLElement;
   toggle: HTMLButtonElement;
   colorBtn: HTMLButtonElement;
@@ -541,6 +542,18 @@ type TreeEntry = {
     folderPopoverAnchor = null;
   }
 
+  function folderMenuItem(iconName: string, label: string, action: string): HTMLButtonElement {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "desktop-folder-menu-item";
+    item.dataset.action = action;
+    item.setAttribute("role", "menuitem");
+    const text = document.createElement("span");
+    text.textContent = label;
+    item.append(icon(iconName), text);
+    return item;
+  }
+
   function ensureFolderPopover(): HTMLElement {
     if (folderPopover) return folderPopover;
     const popover = document.createElement("div");
@@ -549,8 +562,10 @@ type TreeEntry = {
     popover.addEventListener("click", (event) => {
       event.stopPropagation();
       if (!folderPopoverPath || !(event.target instanceof Element)) return;
-      if (event.target.closest(".desktop-folder-menu-item")) {
-        showFolderPalette();
+      const menuItem = event.target.closest<HTMLElement>(".desktop-folder-menu-item");
+      if (menuItem) {
+        if (menuItem.dataset.action === "remove") void removeFolder(folderPopoverPath);
+        else showFolderPalette();
         return;
       }
       const swatch = event.target.closest<HTMLButtonElement>(".desktop-color-swatch");
@@ -587,18 +602,14 @@ type TreeEntry = {
     popover.className = "desktop-folder-popover";
     popover.setAttribute("role", "menu");
     popover.setAttribute("aria-label", "Настройки папки");
-    const item = document.createElement("button");
-    item.type = "button";
-    item.className = "desktop-folder-menu-item";
-    item.setAttribute("role", "menuitem");
-    const text = document.createElement("span");
-    text.textContent = "Цвет папки";
-    item.append(icon("palette"), text);
-    popover.replaceChildren(item);
+    const colorItem = folderMenuItem("palette", "Цвет папки", "color");
+    const removeItem = folderMenuItem("delete", "Убрать из списка", "remove");
+    removeItem.classList.add("is-danger");
+    popover.replaceChildren(colorItem, removeItem);
     popover.hidden = false;
     anchor.setAttribute("aria-expanded", "true");
     positionFolderPopover();
-    item.focus();
+    colorItem.focus();
   }
 
   function showFolderPalette(): void {
@@ -652,6 +663,192 @@ type TreeEntry = {
       showError(error);
     }
   }
+
+  /** Убирает проект из дерева. Активный переключается на соседа. */
+  async function removeFolder(path: string): Promise<void> {
+    closeFolderPopover();
+    if (switching || projectTransition) return;
+    const index = folders.findIndex((item) => item.path === path);
+    if (index === -1) return;
+    const wasActive = path === activePath;
+    const previousGeneration = generation;
+    switching = true;
+    if (wasActive) {
+      // Убираемый активный проект гасит свой sidecar внутри remove_project —
+      // не даём событию exited перевести окно в ошибку посреди переключения.
+      generation = null;
+      workspaceShell.inert = true;
+    }
+    try {
+      const projects = await core.invoke<ProjectsSnapshot>("remove_project", { path });
+      folders = projects.folders;
+      treeFolders.get(path)?.section.remove();
+      treeFolders.delete(path);
+      chatsByProject.delete(path);
+      loadingChats.delete(path);
+      chatLoadsFailed.delete(path);
+      if (!wasActive) {
+        renderTree();
+      } else {
+        const neighbor = folders[Math.min(index, folders.length - 1)];
+        if (neighbor) {
+          await changeProject(neighbor.path);
+          if (activePath === path) resetWorkspace();
+        } else {
+          resetWorkspace();
+        }
+      }
+    } catch (error) {
+      if (wasActive) generation = previousGeneration;
+      showError(error);
+    } finally {
+      switching = false;
+      if (!projectTransition) workspaceShell.inert = false;
+      flushNavigation();
+      showNextApproval();
+    }
+  }
+
+  /** Окно без открытых проектов: как при первом запуске до добавления папки. */
+  function resetWorkspace(): void {
+    closeDock();
+    queuedNavigation = undefined;
+    generation = null;
+    activePath = undefined;
+    activeAgentId = undefined;
+    sharedChatPane.remove();
+    sharedChatList.replaceChildren();
+    delete html.dataset.desktopReady;
+    settings.disabled = true;
+    showStatus("Откройте папку, чтобы начать чат.");
+    syncTopActions();
+  }
+
+  // ---- Перетаскивание проектов в дереве -------------------------------------
+
+  type FolderDrag = {
+    path: string;
+    pointerId: number;
+    startY: number;
+    dragging: boolean;
+    targetIndex: number | null;
+  };
+  let folderDrag: FolderDrag | null = null;
+  let suppressTreeClick = false;
+
+  function clearDropMarkers(): void {
+    delete html.dataset.desktopFolderDrop;
+    for (const { section } of treeFolders.values()) {
+      section.classList.remove("is-dragging", "is-drop-before", "is-drop-after");
+    }
+  }
+
+  /** Итоговый индекс проекта после переноса под курсор: число чужих секций выше середины курсора. */
+  function dropIndexAt(clientY: number, draggedPath: string): number {
+    let index = 0;
+    for (const { path } of folders) {
+      if (path === draggedPath) continue;
+      const section = treeFolders.get(path)?.section;
+      if (!section) continue;
+      const rect = section.getBoundingClientRect();
+      if (clientY > rect.top + rect.height / 2) index += 1;
+    }
+    return index;
+  }
+
+  function paintDropTarget(draggedPath: string, targetIndex: number): void {
+    clearDropMarkers();
+    html.dataset.desktopFolderDrop = "";
+    treeFolders.get(draggedPath)?.section.classList.add("is-dragging");
+    const others = folders.filter((folder) => folder.path !== draggedPath);
+    const target = others[targetIndex];
+    if (target) {
+      treeFolders.get(target.path)?.section.classList.add("is-drop-before");
+    } else {
+      const last = others[others.length - 1];
+      if (last) treeFolders.get(last.path)?.section.classList.add("is-drop-after");
+    }
+  }
+
+  function scrollTreeNearEdge(clientY: number): void {
+    const rect = projectTree.getBoundingClientRect();
+    const edge = 28;
+    if (clientY < rect.top + edge) projectTree.scrollTop -= 12;
+    else if (clientY > rect.bottom - edge) projectTree.scrollTop += 12;
+  }
+
+  async function commitFolderMove(path: string, index: number): Promise<void> {
+    const from = folders.findIndex((item) => item.path === path);
+    if (from === -1 || from === index) return;
+    const previous = folders.slice();
+    const [entry] = folders.splice(from, 1);
+    folders.splice(Math.max(0, Math.min(index, folders.length)), 0, entry);
+    renderTree();
+    try {
+      await core.invoke("move_project", { path, index });
+    } catch (error) {
+      folders = previous;
+      renderTree();
+      showError(error);
+    }
+  }
+
+  function setupFolderDrag(heading: HTMLElement, path: string): void {
+    heading.addEventListener("pointerdown", (event) => {
+      suppressTreeClick = false;
+      if (event.button !== 0 || !event.isPrimary || switching || projectTransition) return;
+      if (folders.length < 2) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target || !target.closest(".desktop-folder-row")) return;
+      if (target.closest(".desktop-row-chevron")) return;
+      closeFolderPopover();
+      folderDrag = {
+        path,
+        pointerId: event.pointerId,
+        startY: event.clientY,
+        dragging: false,
+        targetIndex: null,
+      };
+      heading.setPointerCapture(event.pointerId);
+    });
+    heading.addEventListener("pointermove", (event) => {
+      const drag = folderDrag;
+      if (!drag || drag.path !== path || drag.pointerId !== event.pointerId) return;
+      if (!drag.dragging) {
+        if (Math.abs(event.clientY - drag.startY) < 5) return;
+        drag.dragging = true;
+        suppressTreeClick = true;
+        paintDropTarget(path, dropIndexAt(event.clientY, path));
+      }
+      event.preventDefault();
+      scrollTreeNearEdge(event.clientY);
+      const index = dropIndexAt(event.clientY, path);
+      if (drag.targetIndex !== index) {
+        drag.targetIndex = index;
+        paintDropTarget(path, index);
+      }
+    });
+    const finish = (event: PointerEvent, commit: boolean): void => {
+      const drag = folderDrag;
+      if (!drag || drag.path !== path || drag.pointerId !== event.pointerId) return;
+      folderDrag = null;
+      clearDropMarkers();
+      if (heading.hasPointerCapture(event.pointerId)) heading.releasePointerCapture(event.pointerId);
+      if (!drag.dragging || !commit || drag.targetIndex === null) return;
+      event.preventDefault();
+      void commitFolderMove(path, drag.targetIndex);
+    };
+    heading.addEventListener("pointerup", (event) => finish(event, true));
+    heading.addEventListener("pointercancel", (event) => finish(event, false));
+    heading.addEventListener("lostpointercapture", (event) => finish(event, false));
+  }
+
+  projectTree.addEventListener("click", (event) => {
+    if (!suppressTreeClick) return;
+    suppressTreeClick = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
 
   const FOLDER_STATUS_LABELS: Record<Exclude<ChatStatusKind, "" | "pinned">, string> = {
     running: "Есть работающий чат",
@@ -917,7 +1114,8 @@ type TreeEntry = {
         colorBtn.append(icon("settings"));
         heading.append(row, colorBtn, addChat);
         section.append(heading, list);
-        entry = { section, row, toggle, colorBtn, folderIcon: glyph, list };
+        setupFolderDrag(heading, path);
+        entry = { section, heading, row, toggle, colorBtn, folderIcon: glyph, list };
         treeFolders.set(path, entry);
       }
 
@@ -2840,11 +3038,18 @@ type TreeEntry = {
           pendingApproval = undefined;
           approval.close();
         }
+        const registered = folders.some((folder) => folder.path === path);
         if (sidecar.generation === generation) {
-          failProjectTransition("Pi завершил работу. Откройте проект повторно в списке «Проекты».");
+          if (registered) {
+            failProjectTransition("Pi завершил работу. Откройте проект повторно в списке «Проекты».");
+          } else {
+            resetWorkspace();
+          }
         }
         chatsByProject.delete(path);
-        loadSavedChats(path);
+        loadingChats.delete(path);
+        chatLoadsFailed.delete(path);
+        if (registered) loadSavedChats(path);
         return;
       }
       const { method, params, error, result } = sidecar.payload;

@@ -83,6 +83,34 @@ impl Projects {
         self.active = Some(path.into());
     }
 
+    /// Убирает папку из списка проектов. Активный проект при этом
+    /// сбрасывается, если убирали именно его.
+    pub fn remove(&mut self, path: &str) -> Result<(), String> {
+        let index = self
+            .folders
+            .iter()
+            .position(|folder| folder.path == path)
+            .ok_or("Этот проект не добавлен.")?;
+        self.folders.remove(index);
+        if self.active.as_deref() == Some(path) {
+            self.active = None;
+        }
+        Ok(())
+    }
+
+    /// Переставляет папку на позицию `to_index` (итоговый индекс в списке).
+    pub fn move_to(&mut self, path: &str, to_index: usize) -> Result<(), String> {
+        let from = self
+            .folders
+            .iter()
+            .position(|folder| folder.path == path)
+            .ok_or("Этот проект не добавлен.")?;
+        let folder = self.folders.remove(from);
+        let target = to_index.min(self.folders.len());
+        self.folders.insert(target, folder);
+        Ok(())
+    }
+
     /// Пустая строка сбрасывает цвет папки — папка снова без цвета.
     pub fn set_color(&mut self, path: &str, color: &str) -> Result<(), String> {
         if !color.is_empty() && !is_hex_color(color) {
@@ -272,6 +300,58 @@ mod tests {
         assert!(loaded.set_color("/tmp/missing", "#3b82c4").is_err());
         loaded.set_color("/tmp/beta", "").unwrap();
         assert!(loaded.folders[1].color.is_empty());
+    }
+
+    #[test]
+    fn removing_a_folder_drops_it_and_clears_only_a_removed_active_project() {
+        let mut projects = Projects::default();
+        projects.activate("/tmp/alpha", true);
+        projects.add("/tmp/beta", true);
+        projects.add("/tmp/gamma", true);
+
+        projects.remove("/tmp/beta").unwrap();
+        assert_eq!(projects.active.as_deref(), Some("/tmp/alpha"));
+        assert!(projects.remove("/tmp/beta").is_err());
+
+        projects.remove("/tmp/alpha").unwrap();
+        assert_eq!(projects.active, None);
+        assert_eq!(
+            projects
+                .folders
+                .iter()
+                .map(|folder| folder.path.as_str())
+                .collect::<Vec<_>>(),
+            ["/tmp/gamma"]
+        );
+    }
+
+    #[test]
+    fn moving_reorders_folders_and_clamps_the_index() {
+        let mut projects = Projects::default();
+        for path in ["/tmp/alpha", "/tmp/beta", "/tmp/gamma"] {
+            projects.add(path, true);
+        }
+
+        projects.move_to("/tmp/gamma", 0).unwrap();
+        assert_eq!(
+            projects
+                .folders
+                .iter()
+                .map(|folder| folder.path.as_str())
+                .collect::<Vec<_>>(),
+            ["/tmp/gamma", "/tmp/alpha", "/tmp/beta"]
+        );
+
+        projects.move_to("/tmp/gamma", 99).unwrap();
+        assert_eq!(
+            projects
+                .folders
+                .iter()
+                .map(|folder| folder.path.as_str())
+                .collect::<Vec<_>>(),
+            ["/tmp/alpha", "/tmp/beta", "/tmp/gamma"]
+        );
+        assert!(projects.move_to("/tmp/missing", 0).is_err());
     }
 
     #[test]

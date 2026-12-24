@@ -47,6 +47,70 @@ function fakeStatic() {
   return dir;
 }
 
+test("web desktop server: перестановка и удаление проекта из списка", async () => {
+  const dataDir = tempDir("data");
+  const alpha = fs.realpathSync(tempDir("alpha"));
+  const beta = fs.realpathSync(tempDir("beta"));
+  const gamma = fs.realpathSync(tempDir("gamma"));
+  fs.writeFileSync(
+    path.join(dataDir, "projects.json"),
+    JSON.stringify({
+      active: alpha,
+      folders: [
+        { path: alpha, expanded: true, color: "" },
+        { path: beta, expanded: false, color: "#3b82c4" },
+        { path: gamma, expanded: true, color: "" },
+      ],
+    }),
+  );
+  const server = await startDesktopWebServer({
+    staticDir: fakeStatic(),
+    runtimeDir: fakeRuntime(),
+    dataDir,
+  });
+  try {
+    const url = new URL(server.url);
+    const cookie = `harbor_desktop_token=${url.searchParams.get("token")}`;
+    const rpc = async (cmd, body = {}) => {
+      const response = await fetch(`${url.origin}/rpc/${cmd}`, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return response.json();
+    };
+
+    const initial = await rpc("initial_workspace");
+    assert.equal(initial.ok, true);
+    assert.equal(initial.result.path, alpha);
+
+    const moved = await rpc("move_project", { path: gamma, index: 0 });
+    assert.equal(moved.ok, true);
+    const afterMove = await rpc("get_projects");
+    assert.deepEqual(
+      afterMove.result.folders.map((folder) => folder.path),
+      [gamma, alpha, beta],
+    );
+    assert.equal(afterMove.result.folders[2].color, "#3b82c4");
+
+    const removed = await rpc("remove_project", { path: alpha });
+    assert.equal(removed.ok, true);
+    assert.equal(removed.result.active, null);
+    assert.deepEqual(
+      removed.result.folders.map((folder) => folder.path),
+      [gamma, beta],
+    );
+    const stored = JSON.parse(fs.readFileSync(path.join(dataDir, "projects.json"), "utf8"));
+    assert.equal(stored.active, null);
+    assert.deepEqual(stored.folders.map((folder) => folder.path), [gamma, beta]);
+
+    assert.equal((await rpc("remove_project", { path: alpha })).ok, false);
+    assert.equal((await rpc("move_project", { path: alpha, index: 0 })).ok, false);
+  } finally {
+    await server.close();
+  }
+});
+
 test("web desktop server: auth, static shim, rpc projects and sidecar events", async () => {
   const dataDir = tempDir("data");
   const projectDir = tempDir("project");

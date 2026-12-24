@@ -99,6 +99,21 @@ export function setProjectColor(projects: Projects, folder: string, color: strin
   entry.color = color.toLowerCase();
 }
 
+export function removeProject(projects: Projects, folder: string): void {
+  const index = projects.folders.findIndex((f) => f.path === folder);
+  if (index === -1) throw new Error("Этот проект не добавлен.");
+  projects.folders.splice(index, 1);
+  if (projects.active === folder) projects.active = null;
+}
+
+export function moveProject(projects: Projects, folder: string, toIndex: number): void {
+  const from = projects.folders.findIndex((f) => f.path === folder);
+  if (from === -1) throw new Error("Этот проект не добавлен.");
+  const [entry] = projects.folders.splice(from, 1);
+  const target = Math.max(0, Math.min(Math.trunc(toIndex) || 0, projects.folders.length));
+  projects.folders.splice(target, 0, entry);
+}
+
 export function projectKey(folder: string): string {
   return createHash("sha256").update(folder, "utf8").digest("hex");
 }

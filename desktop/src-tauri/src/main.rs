@@ -459,6 +459,37 @@ fn set_project_color(
 }
 
 #[tauri::command]
+fn remove_project(
+    window: WebviewWindow,
+    state: State<'_, WorkspaceState>,
+    path: String,
+) -> Result<Projects, String> {
+    let data = data_directory(&window)?;
+    let mut workspace = state.lock().map_err(|error| error.to_string())?;
+    let mut projects = Projects::load(&data)?;
+    projects.remove(&path)?;
+    // Проект убран из меню — его sidecar больше не нужен; у активного
+    // `active` уже сброшен, окно переключится на соседа или на пустое состояние.
+    workspace.sidecars.remove(&path);
+    projects.save(&data)?;
+    Ok(projects)
+}
+
+#[tauri::command]
+fn move_project(
+    window: WebviewWindow,
+    state: State<'_, WorkspaceState>,
+    path: String,
+    index: usize,
+) -> Result<(), String> {
+    let data = data_directory(&window)?;
+    let _workspace = state.lock().map_err(|error| error.to_string())?;
+    let mut projects = Projects::load(&data)?;
+    projects.move_to(&path, index)?;
+    projects.save(&data)
+}
+
+#[tauri::command]
 async fn project_chats(window: WebviewWindow, path: String) -> Result<Vec<SavedChat>, String> {
     let data = data_directory(&window)?;
     if !Projects::load(&data)?.contains(&path) {
@@ -1200,6 +1231,8 @@ fn main() {
             select_project,
             set_project_expanded,
             set_project_color,
+            remove_project,
+            move_project,
             project_chats,
             panel_message,
             open_external,

@@ -18,7 +18,9 @@ import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "c
 import {
   activateProject,
   loadProjects,
+  moveProject,
   projectsContains,
+  removeProject,
   saveProjects,
   savedChats,
   sessionPath,
@@ -384,6 +386,25 @@ export async function startDesktopWebServer(
       case "set_project_color": {
         const projects = loadProjects(dataDir);
         setProjectColor(projects, String(args.path ?? ""), String(args.color ?? ""));
+        saveProjects(dataDir, projects);
+        return null;
+      }
+      case "remove_project": {
+        const projects = loadProjects(dataDir);
+        const folder = String(args.path ?? "");
+        removeProject(projects, folder);
+        const sidecar = sidecars.get(folder);
+        sidecars.delete(folder);
+        if (sidecar) {
+          sidecar.alive = false;
+          sidecar.child.kill();
+        }
+        saveProjects(dataDir, projects);
+        return projects;
+      }
+      case "move_project": {
+        const projects = loadProjects(dataDir);
+        moveProject(projects, String(args.path ?? ""), Number(args.index ?? 0));
         saveProjects(dataDir, projects);
         return null;
       }

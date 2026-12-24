@@ -317,6 +317,27 @@ html.desktop-platform-mac .desktop-tree-heading {
   opacity: 0.75;
 }
 
+.desktop-folder-menu-item.is-danger {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+
+/* Перетаскивание проекта: строка приглушается, у цели — линия вставки. */
+html[data-desktop-folder-drop] {
+  user-select: none;
+}
+
+.desktop-tree section.is-dragging > .desktop-project-row {
+  opacity: 0.55;
+}
+
+.desktop-tree section.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--vscode-focusBorder, #3794ff);
+}
+
+.desktop-tree section.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--vscode-focusBorder, #3794ff);
+}
+
 .desktop-color-swatch {
   display: inline-flex;
   align-items: center;
