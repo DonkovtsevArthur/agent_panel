@@ -1,4 +1,6 @@
+import * as crypto from "crypto";
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import type { SessionPersistencePort } from "./ports";
 
@@ -99,4 +101,64 @@ export function createFileSessionStore(
 
 export function defaultIdeaHarborSessionPath(workspaceRoot: string): string {
   return path.join(workspaceRoot, ".idea", "harbor", "session.v2.json");
+}
+
+/**
+ * Каталог данных Harbor, общий для Desktop (Tauri), веб-версии, CLI, JetBrains
+ * и VS Code. Совпадает с `defaultDesktopDataDir()` в src/desktopHost/server.ts.
+ */
+export function defaultHarborDataDir(): string {
+  const home = os.homedir();
+  if (process.platform === "darwin") {
+    return path.join(home, "Library", "Application Support", "com.harbor.agents.desktop");
+  }
+  if (process.platform === "win32") {
+    const appData = process.env.APPDATA ?? path.join(home, "AppData", "Roaming");
+    return path.join(appData, "com.harbor.agents.desktop");
+  }
+  const configHome = process.env.XDG_CONFIG_HOME ?? path.join(home, ".config");
+  return path.join(configHome, "com.harbor.agents.desktop");
+}
+
+/** Канонический путь папки проекта (по нему считается ключ файла сессии). */
+export function canonicalProjectFolder(folder: string): string {
+  try {
+    return fs.realpathSync(folder);
+  } catch {
+    return path.resolve(folder);
+  }
+}
+
+/** sha256 канонического пути — ключ файла сессии проекта. */
+export function sessionFileKey(folder: string): string {
+  return crypto
+    .createHash("sha256")
+    .update(canonicalProjectFolder(folder), "utf8")
+    .digest("hex");
+}
+
+/**
+ * Единый файл сессии проекта для всех версий Harbor:
+ * `<dataDir>/sessions/<sha256(канонический путь)>.json`.
+ */
+export function sharedSessionPath(folder: string, dataDir?: string): string {
+  const base = dataDir ?? defaultHarborDataDir();
+  return path.join(base, "sessions", `${sessionFileKey(folder)}.json`);
+}
+
+/**
+ * Переносит старый проектный файл сессии (например `.idea/harbor/session.v2.json`)
+ * в общий файл, если общего ещё нет. Возвращает true, если перенос выполнен.
+ */
+export function migrateLegacySessionFile(legacyPath: string, sharedPath: string): boolean {
+  if (fs.existsSync(sharedPath) || !fs.existsSync(legacyPath)) {
+    return false;
+  }
+  try {
+    fs.mkdirSync(path.dirname(sharedPath), { recursive: true });
+    fs.copyFileSync(legacyPath, sharedPath);
+    return true;
+  } catch {
+    return false;
+  }
 }

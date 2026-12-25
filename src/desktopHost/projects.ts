@@ -5,6 +5,7 @@
 import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
+import { canonicalProjectFolder } from "../../packages/harbor-core/dist/sessionFileStore";
 
 export interface ProjectFolder {
   path: string;
@@ -115,7 +116,12 @@ export function moveProject(projects: Projects, folder: string, toIndex: number)
 }
 
 export function projectKey(folder: string): string {
-  return createHash("sha256").update(folder, "utf8").digest("hex");
+  // Тот же ключ, что у общего файла сессии (sharedSessionPath): sha256
+  // канонического пути проекта — иначе VS Code/JetBrains и Desktop
+  // разойдутся на симлинках/относительных путях.
+  return createHash("sha256")
+    .update(canonicalProjectFolder(folder), "utf8")
+    .digest("hex");
 }
 
 const DOCK_STATE_FILE = "dock-state.json";

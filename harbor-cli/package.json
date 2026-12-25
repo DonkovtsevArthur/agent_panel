@@ -1,0 +1,18 @@
+{
+  "name": "harbor-agents",
+  "version": "2.9.217",
+  "description": "Harbor Agents CLI: локальная веб-версия Harbor Desktop (127.0.0.1) и запуск установленного Desktop из терминала",
+  "license": "MIT",
+  "bin": {
+    "harbor": "bin/harbor.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  }
+}

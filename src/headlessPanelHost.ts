@@ -48,6 +48,13 @@ import {
 } from "./config";
 import { buildHarborSettingsPayloadCore } from "./settingsPayload";
 import { logJsonWriteFailure, writeJsonFileSync } from "./atomicJsonFile";
+import {
+  mergeSessionStores,
+  readSessionStoreFile,
+  stableJson,
+  syncableSessionJson,
+  watchSessionFile,
+} from "../packages/harbor-core/dist/sessionSync";
 import { AUTO_MODE_ID, resolveAutoMode } from "./autoMode";
 import {
   buildSkillsListPayload,
@@ -254,6 +261,10 @@ export class HeadlessPanelHost {
    */
   private readonly chatRunStartedAt = new Map<string, number>();
   private readonly opts: HeadlessPanelOptions;
+  /** Последнее синхронизированное состояние общего файла сессии (merge-база). */
+  private sessionBaseStore: unknown;
+  private sessionBaseJson: string | undefined;
+  private sessionWatchDispose?: () => void;
   private readonly providerConnStatuses = new Map<string, ProviderConnStatus>();
   private lastTurnModel = "";
   private readonly providerProbePromises = new Map<
@@ -300,6 +311,86 @@ export class HeadlessPanelHost {
       this.store = createDefaultStore(cfg.defaultModel || "");
     }
     this.hydrateFromActiveChat();
+    this.initSessionSync();
+  }
+
+  /** Мержит общий стор с диском и поднимает watcher внешних изменений. */
+  private initSessionSync(): void {
+    const disk = readSessionStoreFile(this.opts.sessionPath);
+    const base = disk !== undefined ? disk : this.store;
+    this.sessionBaseStore = base;
+    this.sessionBaseJson = syncableSessionJson(base);
+    this.sessionWatchDispose?.();
+    this.sessionWatchDispose = watchSessionFile(this.opts.sessionPath, (remote) => {
+      this.onRemoteSessionStore(remote);
+    });
+  }
+
+  dispose(): void {
+    this.sessionWatchDispose?.();
+    this.sessionWatchDispose = undefined;
+  }
+
+  private adoptMergedStore(merged: AgentsStoreV2): void {
+    const activeAgentId = this.store.activeAgentId;
+    const activeChatId = this.store.activeChatId;
+    const screen = this.store.screen;
+    this.store = { ...merged, activeAgentId, activeChatId, screen };
+  }
+
+  /**
+   * Общий файл сессии изменила другая версия Harbor (VS Code, веб, Desktop) —
+   * подмешиваем изменения и обновляем ленту чатов/открытый чат.
+   */
+  private onRemoteSessionStore(remote: unknown): void {
+    const remoteJson = syncableSessionJson(remote);
+    if (this.sessionBaseJson !== undefined && remoteJson === this.sessionBaseJson) {
+      return;
+    }
+    const activeBefore = this.store.activeChatId;
+    const activeJsonBefore = stableJson(getActiveChat(this.store) ?? null);
+    const merged = mergeSessionStores(
+      this.sessionBaseStore,
+      this.store,
+      remote
+    ) as AgentsStoreV2;
+    this.sessionBaseStore = remote;
+    this.sessionBaseJson = remoteJson;
+    const mergedChats = merged.chats || {};
+    for (const chatId of Object.keys(this.store.chats || {})) {
+      if (
+        !mergedChats[chatId] &&
+        this.chatRunState.get(chatId) === "running"
+      ) {
+        this.abortChatRun(chatId, "delete-agent");
+      }
+    }
+    if (syncableSessionJson(merged) !== syncableSessionJson(this.store)) {
+      this.adoptMergedStore(merged);
+    }
+    ensureActiveVisible(this.store);
+    const activeChanged = this.store.activeChatId !== activeBefore;
+    const activeChangedExternally =
+      !activeChanged &&
+      stableJson(getActiveChat(this.store) ?? null) !== activeJsonBefore;
+    const activeRunning = Boolean(
+      this.store.activeChatId &&
+        this.chatRunState.get(this.store.activeChatId) === "running"
+    );
+    if (activeChanged || (activeChangedExternally && !activeRunning)) {
+      this.hydrateFromActiveChat();
+    }
+    if (syncableSessionJson(merged) !== remoteJson) {
+      this.persist();
+    }
+    this.postAgentsList();
+    if (this.store.screen === "archive") {
+      this.postArchiveList();
+    }
+    if (activeChanged || (activeChangedExternally && !activeRunning)) {
+      this.lastReadyAt = 0;
+      void this.onReady("panel");
+    }
   }
 
   private reloadSettings(): void {
@@ -363,7 +454,33 @@ export class HeadlessPanelHost {
     // A locked session file (AV/indexer on Windows) must never break a turn —
     // log it; the next persist() retries with the latest store state.
     try {
+      const disk = readSessionStoreFile(this.opts.sessionPath);
+      if (
+        disk !== undefined &&
+        this.sessionBaseJson !== undefined &&
+        syncableSessionJson(disk) !== this.sessionBaseJson
+      ) {
+        // Общий файл изменила другая версия — сливаем перед записью, чтобы
+        // не затёр её чаты.
+        const merged = mergeSessionStores(
+          this.sessionBaseStore,
+          this.store,
+          disk
+        ) as AgentsStoreV2;
+        if (syncableSessionJson(merged) !== syncableSessionJson(this.store)) {
+          const activeBefore = this.store.activeChatId;
+          this.adoptMergedStore(merged);
+          ensureActiveVisible(this.store);
+          if (this.store.activeChatId !== activeBefore) {
+            this.hydrateFromActiveChat();
+            this.lastReadyAt = 0;
+          }
+          this.postAgentsList();
+        }
+      }
       writeJsonFileSync(this.opts.sessionPath, this.store);
+      this.sessionBaseStore = this.store;
+      this.sessionBaseJson = syncableSessionJson(this.store);
     } catch (err) {
       logJsonWriteFailure(this.opts.sessionPath, err);
     }

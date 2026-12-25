@@ -12,7 +12,19 @@ export {
 export {
   createFileSessionStore,
   defaultIdeaHarborSessionPath,
+  defaultHarborDataDir,
+  canonicalProjectFolder,
+  sessionFileKey,
+  sharedSessionPath,
+  migrateLegacySessionFile,
 } from "./sessionFileStore";
+export {
+  stableJson,
+  syncableSessionJson,
+  readSessionStoreFile,
+  mergeSessionStores,
+  watchSessionFile,
+} from "./sessionSync";
 export { HarborCore, type TurnRunner, type TurnStartParams, type CoreEventHandler } from "./harborCore";
 export {
   REFLECTION_MAX_ROUNDS,

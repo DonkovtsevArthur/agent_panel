@@ -24,11 +24,6 @@ jobs:
         run: npm run test:builds
       - name: Package VSIX
         run: npx vsce package --out vscode-agent-panel-ci.vsix
-      - name: Subpackage tests (vscode-opencode-deploy)
-        working-directory: vscode-opencode-deploy
-        run: |
-          npm ci
-          npm test
       - name: Sidecar smoke ping
         run: |
           node -e "

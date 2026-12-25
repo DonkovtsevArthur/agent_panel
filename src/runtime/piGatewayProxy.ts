@@ -17,6 +17,7 @@ import * as http from "http";
 import * as https from "https";
 import * as os from "os";
 import * as path from "path";
+import { isMiMoModelOrUrl, patchMiMoChatBody } from "../mimoOpenAiCompat";
 
 export interface ProviderProxy {
   /** Base URL to put into models.json (already includes the provider path). */
@@ -272,10 +273,39 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
     })();
   };
 
+  /**
+   * Xiaomi MiMo rejects replayed assistant tool-call turns unless they carry
+   * `reasoning_content` (even ""). Pi only adds it when the model declares
+   * reasoning support, so apply the same body patch the old fetch wrapper did.
+   */
+  const applyMiMoCompat = (req: http.IncomingMessage, body: Buffer): Buffer => {
+    if (req.method !== "POST") return body;
+    const pathname = `${targetPath}${req.url || ""}`;
+    if (!/\/chat\/completions\b/i.test(pathname)) return body;
+    const targetIsMiMo = isMiMoModelOrUrl("", target.href);
+    if (!targetIsMiMo) {
+      const raw = body.toString("utf8");
+      if (!/mimo|xiaomi/i.test(raw)) return body;
+    }
+    try {
+      const json = JSON.parse(body.toString("utf8")) as Record<string, unknown>;
+      if (!json || typeof json !== "object" || Array.isArray(json)) return body;
+      if (!isMiMoModelOrUrl(String(json.model || ""), target.href)) return body;
+      const patched = patchMiMoChatBody(json);
+      if (patched === json) return body;
+      return Buffer.from(JSON.stringify(patched), "utf8");
+    } catch {
+      return body;
+    }
+  };
+
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on("data", (chunk) => chunks.push(chunk as Buffer));
-    req.on("end", () => forward(req, res, Buffer.concat(chunks), false));
+    req.on("end", () => {
+      const body = applyMiMoCompat(req, Buffer.concat(chunks));
+      forward(req, res, body, false);
+    });
   });
 
   return new Promise((resolve, reject) => {

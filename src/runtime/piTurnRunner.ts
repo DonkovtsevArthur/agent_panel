@@ -76,6 +76,7 @@ import {
 // sidecar bundle, so VS Code and JetBrains run one implementation.
 import {
   buildReflectionPrompt,
+  looksLikeReflectionVerdict,
   parseReflectionVerdict,
   reflectionNudge,
   shouldReflect,
@@ -2636,6 +2637,9 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
   let finalText = "";
   let finalReasoning = "";
   let errorText = "";
+  // Private service rounds (reflection self-check / corrective nudge) stream
+  // on the same Pi session: their deltas must never reach the chat bubble.
+  let privateStream = false;
   // Tool-continue bookkeeping: a round that closes with zero tool calls or a
   // `length` truncation gets nudged — see the loop right after the send.
   let roundToolCalls = 0;
@@ -2715,10 +2719,10 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
             // Status: the first token is in — the model is answering, not stuck.
             callbacks.onPhase?.("thinking", waitLabel("answering"));
           }
-          callbacks.onAssistantDelta?.(delta);
+          if (!privateStream) callbacks.onAssistantDelta?.(delta);
         }
         const reasoning = reasoningOfPiMessage(event.message);
-        if (reasoning) callbacks.onReasoning?.(reasoning);
+        if (reasoning && !privateStream) callbacks.onReasoning?.(reasoning);
         break;
       }
       case "message_end": {
@@ -3074,25 +3078,35 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
       shouldReflect(reflectionInput)
     ) {
       const reflectStepId = `reflection-${Date.now()}`;
+      const answerReasoning = finalReasoning;
       // One extra model round on the live session — the same plumbing the
-      // tool-continue nudge uses, so stream, steps and usage stay consistent.
+      // tool-continue nudge uses, so steps and usage stay consistent. Its
+      // stream is private: the bubble is cleared and deltas are muted, so the
+      // strict-JSON verdict (and the corrective nudge round) can never leak
+      // into the user-visible chat.
       const reflectionRound = async (prompt: string): Promise<void> => {
         finalText = "";
         lastAssistantText = "";
         truncatedRound = false;
         roundToolCalls = 0;
-        await withTurnEditedPaths(turnEditedPaths, () =>
-          withTodoStepEmitter(
-            (step) => callbacks.onStep?.(step),
-            () =>
-              withContextBreakdownSink(
-                (request) => {
-                  pendingBreakdownRequest = request;
-                },
-                () => live.session.prompt(prompt)
-              )
-          )
-        );
+        callbacks.onAssistantStreamClear?.();
+        privateStream = true;
+        try {
+          await withTurnEditedPaths(turnEditedPaths, () =>
+            withTodoStepEmitter(
+              (step) => callbacks.onStep?.(step),
+              () =>
+                withContextBreakdownSink(
+                  (request) => {
+                    pendingBreakdownRequest = request;
+                  },
+                  () => live.session.prompt(prompt)
+                )
+            )
+          );
+        } finally {
+          privateStream = false;
+        }
       };
       callbacks.onStep?.({
         stepId: reflectStepId,
@@ -3130,13 +3144,20 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
       });
       if (!verdict.ok) {
         await reflectionRound(reflectionNudge(verdict, uiLang));
-        const fixed = String(finalText || lastAssistantText || "").trim();
+        const fixedRaw = String(finalText || lastAssistantText || "").trim();
+        // Leak guard: a weak model sometimes answers the nudge by repeating
+        // the verdict JSON instead of the fixed answer — that reply must never
+        // replace the real answer in the chat/history.
+        const fixed = looksLikeReflectionVerdict(fixedRaw) ? "" : fixedRaw;
         // The nudge asks for the full corrected answer, so it replaces the
         // pre-reflection text instead of being appended next to the defect.
         if (fixed && roundTexts.length) {
           roundTexts[roundTexts.length - 1] = fixed;
         }
       }
+      // Reasoning of the private rounds is not the answer's reasoning: keep
+      // the pre-reflection one so the critique doesn't show up as «Thinking».
+      finalReasoning = answerReasoning;
       // A failure inside the reflection rounds must not turn an already
       // finished answer into a failed turn.
       if (!errorBeforeReflection && errorText) {

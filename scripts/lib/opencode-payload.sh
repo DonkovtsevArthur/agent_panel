@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Общие функции сборки payload OpenCode Deploy.
-# Используются двумя скриптами релиза (docs/opencode-desktop-plugin-research.md, §9):
-#   - scripts/build-opencode-plugin-zips.sh — per-platform zip для JetBrains-плагина;
-#   - scripts/build-opencode-vscode-vsix.sh  — per-platform vsix для VS Code.
+# Используется скриптом релиза (docs/opencode-desktop-plugin-research.md, §9):
+#   - scripts/build-opencode-plugin-zips.sh — per-platform zip для JetBrains-плагина.
 #
 # Вызывающий скрипт обязан ДО source задать:
 #   CACHE   — каталог кэша артефактов (напр. jetbrains-opencode/build/download)

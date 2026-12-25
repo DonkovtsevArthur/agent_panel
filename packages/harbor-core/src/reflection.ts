@@ -71,6 +71,10 @@ export function shouldReflect(input: ReflectionInput): boolean {
   if ((input.roundsUsed ?? 0) >= REFLECTION_MAX_ROUNDS) return false;
   const mode = String(input.mode || "").trim().toLowerCase();
   if (mode && mode !== "agent") return false;
+  // An empty answer is a failed turn (the tool-continue nudge owns that), not
+  // a finished result to review: checking it would only produce a critique
+  // with nothing to replace.
+  if (!String(input.assistantText ?? "").trim()) return false;
   const edits = Array.isArray(input.editedPaths) ? input.editedPaths.length : 0;
   const calls = Number(input.toolCallCount) || 0;
   return edits > 0 || calls >= REFLECTION_MIN_TOOL_CALLS;
@@ -214,6 +218,45 @@ export function parseReflectionVerdict(text: unknown): ReflectionVerdict {
     clean.ok = true;
   }
   return clean;
+}
+
+/**
+ * True when a model reply IS a reflection verdict object itself (bare or
+ * fenced JSON with `ok` plus at least one verdict field).
+ *
+ * Leak guard: the private verdict must never become the user-visible answer —
+ * a weak model sometimes repeats the JSON to the corrective nudge instead of
+ * writing the fixed answer.
+ */
+export function looksLikeReflectionVerdict(text: unknown): boolean {
+  const trimmed = String(text ?? "").trim();
+  if (!trimmed) return false;
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)```$/i);
+  const body = (fenced ? fenced[1] : trimmed).trim();
+  if (!body.startsWith("{") || !body.endsWith("}")) return false;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(body);
+  } catch {
+    return false;
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const obj = raw as Record<string, unknown>;
+  if (!("ok" in obj)) return false;
+  if (typeof obj.ok !== "boolean" && typeof obj.ok !== "string") return false;
+  const keys = Object.keys(obj);
+  return (
+    keys.length === 1 ||
+    "issues" in obj ||
+    "problems" in obj ||
+    "defects" in obj ||
+    "nextStep" in obj ||
+    "next_step" in obj ||
+    "fix" in obj ||
+    "learnings" in obj ||
+    "lessons" in obj ||
+    "facts" in obj
+  );
 }
 
 /**

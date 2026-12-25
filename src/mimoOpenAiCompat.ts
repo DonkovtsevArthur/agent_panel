@@ -9,7 +9,7 @@ export function isMiMoModelOrUrl(model: string, baseUrl?: string): boolean {
   return /mimo|xiaomi|xiaomimimo/.test(blob);
 }
 
-function patchMiMoChatBody(body: Record<string, unknown>): Record<string, unknown> {
+export function patchMiMoChatBody(body: Record<string, unknown>): Record<string, unknown> {
   if (!isMiMoModelOrUrl(String(body.model || ""))) {
     return body;
   }

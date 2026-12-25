@@ -40,8 +40,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Общие функции сборки payload (sha256 / fsize / download / make_payload)
-# — общий код с scripts/build-opencode-vscode-vsix.sh (§9 плана).
+# Общие функции сборки payload (sha256 / fsize / download / make_payload) — см. §9 плана.
 source "$REPO/scripts/lib/opencode-payload.sh"
 
 # JDK21 для Gradle (как в jetbrains/ и jetbrains-opencode/)

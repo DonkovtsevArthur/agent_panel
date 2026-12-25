@@ -2,7 +2,7 @@
   "name": "vscode-agent-panel",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "2.9.215",
+  "version": "2.9.217",
   "publisher": "DonkovtsevArthur",
   "license": "MIT",
   "repository": {
@@ -917,6 +917,11 @@
     "lint:media": "node scripts/typecheck-panel.js",
     "lint:media:update": "node scripts/typecheck-panel.js --update",
     "package": "node scripts/build-panel-esbuild.js && vsce package",
+    "web:start": "node scripts/desktop-web.js start",
+    "web:stop": "node scripts/desktop-web.js stop",
+    "web:status": "node scripts/desktop-web.js status",
+    "web:url": "node scripts/desktop-web.js url",
+    "pack:cli": "node scripts/build-npm-package.js",
     "test": "npm run compile && node --test tests/*.test.js",
     "test:builds": "node scripts/verify-panel-builds.js",
     "build:pi": "node scripts/bundle-pi.js"

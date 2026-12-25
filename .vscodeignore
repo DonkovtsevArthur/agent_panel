@@ -43,9 +43,6 @@ jetbrains-opencode/**
 .delta/**
 .mimocode/**
 
-# Отдельный VS Code-плагин OpenCode Deploy — свой package.json и vsix
-vscode-opencode-deploy/**
-
 # Внутренние материалы репозитория — не должны уезжать в публичный VSIX
 # (Marketplace): планы задач, корпоративные dsh-провайдеры с внутренними
 # хостами и debug.log. В репозитории файлы остаются.

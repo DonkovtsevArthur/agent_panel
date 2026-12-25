@@ -282,10 +282,18 @@ type TreeEntry = {
 
   /** macOS: хоткеи вкладок на ⌃⌘; Windows/Linux: Ctrl+Shift. */
   const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
+  /**
+   * Браузерный режим (`harbor web`): окно рисует браузер, а не Tauri, —
+   * системных «светофоров» и кнопок окна нет, платформенные отступы шапок
+   * не нужны. Tauri выставляет window.__TAURI_INTERNALS__, веб-шим — нет.
+   */
+  const isWeb = !("__TAURI_INTERNALS__" in window);
 
   // Окно без системной строки заголовка: CSS раскладывает полосы под
   // «светофоры» (macOS) или под кнопки окна справа (Windows).
-  html.classList.add(isMac ? "desktop-platform-mac" : "desktop-platform-win");
+  if (!isWeb) {
+    html.classList.add(isMac ? "desktop-platform-mac" : "desktop-platform-win");
+  }
 
   // Окно тянется за шапки общего интерфейса (кнопки внутри них кликабельны).
   for (const selector of [".chat-top", "#archiveScreen .agents-top"]) {
@@ -434,7 +442,7 @@ type TreeEntry = {
 
   /** Windows: свои кнопки окна (на macOS остаются системные «светофоры»). */
   function setupWindowControls(): void {
-    if (isMac) {
+    if (isMac || isWeb) {
       windowControls.hidden = true;
       return;
     }
@@ -1210,6 +1218,25 @@ type TreeEntry = {
       loadingChats.delete(path);
       updateProjectTreeFolder(path, true);
     });
+  }
+
+  /**
+   * Общий файл сессии проекта изменила другая версия Harbor (VS Code,
+   * JetBrains, другая вкладка) — перечитываем сохранённые чаты. У активного
+   * проекта список приходит из hostToWebview/agentsList sidecar'а.
+   */
+  function refreshSavedChats(path: string): void {
+    if (!folders.some((folder) => folder.path === path)) return;
+    if (path === activePath) return;
+    void core.invoke<ProjectChat[]>("project_chats", { path }).then((chats) => {
+      chatsByProject.set(path, chats);
+      chatLoadsFailed.delete(path);
+      const entry = treeFolders.get(path);
+      if (entry) {
+        renderProjectChats(entry.list, path, chatQuery);
+        updateProjectTreeFolder(path, true);
+      }
+    }).catch(() => undefined);
   }
 
   function applyProjects(projects: ProjectsSnapshot): void {
@@ -3499,6 +3526,10 @@ type TreeEntry = {
         if (projectTransition) failProjectTransition(error.message);
         else showError(error.message);
       }
+    });
+
+    await event.listen<{ path?: string }>("harbor-sessions-changed", ({ payload }) => {
+      if (payload && typeof payload.path === "string") refreshSavedChats(payload.path);
     });
 
     await event.listen<TerminalOutputEvent>("desktop-terminal-output", ({ payload }) => {

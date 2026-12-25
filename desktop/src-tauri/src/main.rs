@@ -24,6 +24,7 @@ use tauri_plugin_dialog::DialogExt;
 const SIDECAR_EVENT: &str = "harbor-sidecar";
 const TERMINAL_OUTPUT_EVENT: &str = "desktop-terminal-output";
 const TERMINAL_EXIT_EVENT: &str = "desktop-terminal-exit";
+const SESSIONS_CHANGED_EVENT: &str = "harbor-sessions-changed";
 
 /// Имя бинарника Node.js в runtime-каталоге приложения.
 const NODE_BINARY: &str = if cfg!(windows) { "node.exe" } else { "node" };
@@ -303,13 +304,71 @@ fn restore_window_state(window: &WebviewWindow) {
     }
 }
 
+/// На Windows `canonicalize` возвращает verbatim-путь (`\\?\C:\...`), а Node
+/// (VS Code, JetBrains, веб-сервер) — обычный. Приводим к общему виду, иначе
+/// sha256 пути (ключ общего файла сессии) не совпадёт между версиями.
+fn normalize_project_folder(path: PathBuf) -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(text) = path.to_str() {
+            if let Some(rest) = text.strip_prefix(r"\\?\") {
+                if let Some(unc) = rest.strip_prefix(r"UNC\") {
+                    return PathBuf::from(format!(r"\\{}", unc));
+                }
+                return PathBuf::from(rest);
+            }
+        }
+    }
+    path
+}
+
 fn canonical_project_folder(folder: PathBuf) -> Result<PathBuf, String> {
     let folder =
         fs::canonicalize(folder).map_err(|error| format!("Папка проекта недоступна: {error}"))?;
+    let folder = normalize_project_folder(folder);
     if !folder.is_dir() {
         return Err("Выберите папку проекта.".into());
     }
     Ok(folder)
+}
+
+/// Следит за файлами сессий всех добавленных проектов: если их изменила
+/// другая версия Harbor (VS Code, JetBrains, веб-версия), сообщает UI, чтобы
+/// дерево чатов обновилось без переоткрытия проекта.
+fn spawn_session_watcher(window: WebviewWindow, data: PathBuf) {
+    thread::spawn(move || {
+        let mut last: HashMap<String, Option<std::time::SystemTime>> = HashMap::new();
+        loop {
+            thread::sleep(Duration::from_millis(500));
+            let Ok(projects) = Projects::load(&data) else {
+                continue;
+            };
+            let current: Vec<(String, Option<std::time::SystemTime>)> = projects
+                .folders
+                .iter()
+                .map(|folder| {
+                    let file = session_path(&data, &folder.path);
+                    let mtime = fs::metadata(&file).and_then(|meta| meta.modified()).ok();
+                    (folder.path.clone(), mtime)
+                })
+                .collect();
+            for (path, mtime) in current {
+                match last.get(&path) {
+                    None => {
+                        last.insert(path, mtime);
+                    }
+                    Some(prev) if *prev != mtime => {
+                        last.insert(path.clone(), mtime);
+                        if mtime.is_some() {
+                            let _ =
+                                window.emit(SESSIONS_CHANGED_EVENT, json!({ "path": path }));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    });
 }
 
 fn start_workspace(
@@ -1310,6 +1369,9 @@ fn main() {
                     WindowEvent::CloseRequested { .. } => save_window_state_now(&events_window),
                     _ => {}
                 });
+                if let Ok(data) = data_directory(&window) {
+                    spawn_session_watcher(window.clone(), data);
+                }
                 let _ = window.show();
             }
             Ok(())

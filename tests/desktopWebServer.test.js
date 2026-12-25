@@ -244,3 +244,65 @@ test("web desktop server: auth, static shim, rpc projects and sidecar events", a
     await server.close();
   }
 });
+
+test("web desktop server: изменение общего файла сессии рассылает harbor-sessions-changed", async () => {
+  const dataDir = tempDir("data");
+  const projectDir = fs.realpathSync(tempDir("project"));
+  fs.writeFileSync(
+    path.join(dataDir, "projects.json"),
+    JSON.stringify({
+      active: null,
+      folders: [{ path: projectDir, expanded: true, color: "" }],
+    }),
+  );
+  const { projectKey } = require("../out/desktopHost/projects");
+  const sessionsDir = path.join(dataDir, "sessions");
+  fs.mkdirSync(sessionsDir, { recursive: true });
+  const sessionFile = path.join(sessionsDir, `${projectKey(projectDir)}.json`);
+  fs.writeFileSync(sessionFile, JSON.stringify({ agents: [], chats: {} }));
+
+  const server = await startDesktopWebServer({
+    staticDir: fakeStatic(),
+    runtimeDir: fakeRuntime(),
+    dataDir,
+  });
+  const controller = new AbortController();
+  try {
+    const url = new URL(server.url);
+    const cookie = `harbor_desktop_token=${url.searchParams.get("token")}`;
+    const eventsRes = await fetch(`${url.origin}/events`, {
+      headers: { cookie },
+      signal: controller.signal,
+    });
+    const reader = eventsRes.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const want = `"path":"${projectDir}"`;
+    const deadline = Date.now() + 2500;
+    setTimeout(() => {
+      // Пишем как «другая версия» — через временный файл и rename.
+      const tmp = `${sessionFile}.tmp`;
+      fs.writeFileSync(
+        tmp,
+        JSON.stringify({
+          agents: [{ id: "a1", name: "A", chatId: "c1", chatIds: ["c1"] }],
+          chats: { c1: { id: "c1", updatedAt: 1 } },
+        }),
+      );
+      fs.renameSync(tmp, sessionFile);
+    }, 80);
+    while (Date.now() < deadline) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      if (buffer.includes("harbor-sessions-changed") && buffer.includes(want)) {
+        break;
+      }
+    }
+    assert.match(buffer, /harbor-sessions-changed/);
+    assert.ok(buffer.includes(want), `SSE payload does not contain path: ${buffer}`);
+  } finally {
+    controller.abort();
+    await server.close();
+  }
+});

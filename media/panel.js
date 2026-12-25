@@ -6954,15 +6954,20 @@
             sealToolGroups();
             cleanSealedThinkingPlaceholders();
           } else if (import_panel_state5.panelState.streamingEl) {
-            const raw = incomingText || import_panel_state5.panelState.streamingEl.dataset.raw || "";
+            const raw = incomingText;
             assistantDoneText = raw;
-            setMessageContent(import_panel_state5.panelState.streamingEl, "assistant", raw);
-            import_panel_state5.panelState.uiMessagesCache.push({
-              role: "assistant",
-              text: raw,
-              ...msg.reasoning ? { reasoning: msg.reasoning } : {}
-            });
-            import_panel_state5.panelState.streamingEl.dataset.index = String(import_panel_state5.panelState.uiMessagesCache.length - 1);
+            if (raw) {
+              setMessageContent(import_panel_state5.panelState.streamingEl, "assistant", raw);
+              import_panel_state5.panelState.uiMessagesCache.push({
+                role: "assistant",
+                text: raw,
+                ...msg.reasoning ? { reasoning: msg.reasoning } : {}
+              });
+              import_panel_state5.panelState.streamingEl.dataset.index = String(import_panel_state5.panelState.uiMessagesCache.length - 1);
+            } else {
+              const wrap = import_panel_state5.panelState.streamingEl.closest(".msg-wrap-assistant");
+              (wrap || import_panel_state5.panelState.streamingEl).remove();
+            }
             sealToolGroups();
             cleanSealedThinkingPlaceholders();
           }
@@ -22839,7 +22844,7 @@ ${text}`;
   function localizeStaticUi() {
     document.title = "Harbor Agents";
     const agentTitles = document.querySelectorAll(".agents-title");
-    if (agentTitles[0]) agentTitles[0].textContent = t("agents");
+    if (agentTitles[0]) agentTitles[0].textContent = document.documentElement.getAttribute("data-shell") === "desktop" ? "\u0413\u0430\u0432\u0430\u043D\u044C" : t("agents");
     if (agentTitles[1]) agentTitles[1].textContent = t("archive");
     if (openSettingsBtn) {
       openSettingsBtn.title = openSettingsBtn.setAttribute("aria-label", t("settings")) || t("settings");

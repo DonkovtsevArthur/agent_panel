@@ -46,7 +46,7 @@
   export function localizeStaticUi() {
     document.title = "Harbor Agents";
     const agentTitles = document.querySelectorAll(".agents-title");
-    if (agentTitles[0]) agentTitles[0].textContent = t("agents");
+    if (agentTitles[0]) agentTitles[0].textContent = document.documentElement.getAttribute("data-shell") === "desktop" ? "Гавань" : t("agents");
     if (agentTitles[1]) agentTitles[1].textContent = t("archive");
     if (openSettingsBtn) {
       openSettingsBtn.title =

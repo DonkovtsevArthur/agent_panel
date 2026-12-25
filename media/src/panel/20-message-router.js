@@ -807,15 +807,24 @@
           sealToolGroups();
           cleanSealedThinkingPlaceholders();
         } else if (panelState.streamingEl) {
-          const raw = incomingText || panelState.streamingEl.dataset.raw || "";
+          // The host's finale text is authoritative — never fall back to the
+          // raw streamed buffer: private service rounds (reflection verdict,
+          // corrective nudge) share the stream and must not become the visible
+          // answer when the real answer is empty.
+          const raw = incomingText;
           assistantDoneText = raw;
-          setMessageContent(panelState.streamingEl, "assistant", raw);
-          panelState.uiMessagesCache.push({
-            role: "assistant",
-            text: raw,
-            ...(msg.reasoning ? { reasoning: msg.reasoning } : {}),
-          });
-          panelState.streamingEl.dataset.index = String(panelState.uiMessagesCache.length - 1);
+          if (raw) {
+            setMessageContent(panelState.streamingEl, "assistant", raw);
+            panelState.uiMessagesCache.push({
+              role: "assistant",
+              text: raw,
+              ...(msg.reasoning ? { reasoning: msg.reasoning } : {}),
+            });
+            panelState.streamingEl.dataset.index = String(panelState.uiMessagesCache.length - 1);
+          } else {
+            const wrap = panelState.streamingEl.closest(".msg-wrap-assistant");
+            (wrap || panelState.streamingEl).remove();
+          }
           sealToolGroups();
           cleanSealedThinkingPlaceholders();
         }

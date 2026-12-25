@@ -12,6 +12,8 @@ import {
 import {
   createFileSessionStore,
   defaultIdeaHarborSessionPath,
+  migrateLegacySessionFile,
+  sharedSessionPath,
 } from "./sessionFileStore";
 
 export interface SidecarOptions {
@@ -23,7 +25,11 @@ export interface SidecarOptions {
 }
 
 function createDefaultPorts(workspaceRoot: string): HarborHostPorts {
-  const sessionPath = defaultIdeaHarborSessionPath(workspaceRoot);
+  const sessionPath = sharedSessionPath(workspaceRoot);
+  migrateLegacySessionFile(
+    defaultIdeaHarborSessionPath(workspaceRoot),
+    sessionPath
+  );
   return {
     secrets: createMemorySecrets(),
     settings: createMemorySettings(),

@@ -10,6 +10,10 @@
  * because tsconfig rootDir is `src/` and cannot reach `packages/`.
  */
 import * as vscode from "vscode";
+import {
+  createFileSessionStore,
+  sharedSessionPath,
+} from "../packages/harbor-core/dist/sessionFileStore";
 
 // ─── Port interfaces (mirror packages/harbor-core/src/ports.ts) ─────────────
 
@@ -50,6 +54,12 @@ const STORAGE_KEY_V2 = "agentPanel.session.v2";
 /** Legacy V1 key — used for migration only. */
 const STORAGE_KEY_V1 = "agentPanel.session.v1";
 
+/** Единый файл сессии проекта (общий с Desktop, веб-версией, CLI, JetBrains). */
+export function vscodeSharedSessionPath(): string | undefined {
+  const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  return folder ? sharedSessionPath(folder) : undefined;
+}
+
 // ─── Session ────────────────────────────────────────────────────────────────
 
 /**
@@ -61,28 +71,66 @@ const STORAGE_KEY_V1 = "agentPanel.session.v1";
 function createVsCodeSessionStore(
   context: vscode.ExtensionContext
 ): SessionPersistencePort {
+  const fileStore = () => {
+    const filePath = vscodeSharedSessionPath();
+    return filePath ? createFileSessionStore(filePath) : undefined;
+  };
   return {
     async load() {
+      const shared = fileStore();
+      if (shared) {
+        const fromFile = await shared.load();
+        if (fromFile !== undefined) {
+          return fromFile;
+        }
+      }
+      // One-time migration: старые чаты VS Code лежат в workspaceState —
+      // переносим их в общий файл проекта, чтобы их увидели все версии.
       const v2 = context.workspaceState.get<unknown>(STORAGE_KEY_V2);
       if (v2 !== undefined) {
+        if (shared) {
+          try {
+            await shared.save(v2);
+          } catch {
+            /* останемся на workspaceState до следующего старта */
+          }
+        }
         return v2;
       }
-      // One-shot migration from V1.
+      // Legacy: seed from V1 / globalState.
       const v1 = context.workspaceState.get<unknown>(STORAGE_KEY_V1);
       if (v1 !== undefined) {
+        if (shared) {
+          try {
+            await shared.save(v1);
+          } catch {
+            /* ignore */
+          }
+        }
         return v1;
       }
-      // Legacy: seed from globalState (one-time, same as loadStore).
       const global = context.globalState.get<unknown>(STORAGE_KEY_V2);
       if (global !== undefined) {
-        // Persist into workspace and clear global.
-        await context.workspaceState.update(STORAGE_KEY_V2, global);
+        if (shared) {
+          try {
+            await shared.save(global);
+          } catch {
+            /* ignore */
+          }
+        } else {
+          await context.workspaceState.update(STORAGE_KEY_V2, global);
+        }
         void context.globalState.update(STORAGE_KEY_V2, undefined);
         return global;
       }
       return undefined;
     },
     async save(store: unknown) {
+      const shared = fileStore();
+      if (shared) {
+        await shared.save(store);
+        return;
+      }
       await context.workspaceState.update(STORAGE_KEY_V2, store);
     },
   };

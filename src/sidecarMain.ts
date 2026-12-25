@@ -31,6 +31,8 @@ import { startSidecar } from "../packages/harbor-core/src/sidecar";
 import {
   createFileSessionStore,
   defaultIdeaHarborSessionPath,
+  migrateLegacySessionFile,
+  sharedSessionPath,
 } from "../packages/harbor-core/src/sessionFileStore";
 import {
   createMemorySecrets,
@@ -192,6 +194,16 @@ function main(): void {
   installUnhandledRejectionGuard();
   const workspaceRoot = process.env.HARBOR_WORKSPACE || process.cwd();
   const paths = defaultHarborPaths(workspaceRoot);
+  // Единый для всех версий файл сессии проекта; HARBOR_SESSION_PATH остаётся
+  // явным переопределением (его передают Desktop/веб-сервер/CLI).
+  const sessionPath =
+    process.env.HARBOR_SESSION_PATH || sharedSessionPath(workspaceRoot);
+  if (!process.env.HARBOR_SESSION_PATH) {
+    migrateLegacySessionFile(
+      defaultIdeaHarborSessionPath(workspaceRoot),
+      sessionPath
+    );
+  }
   const settingsPath =
     process.env.HARBOR_SETTINGS_PATH || paths.settingsPath;
   let settings = readSettingsFile(settingsPath);
@@ -281,15 +293,12 @@ function main(): void {
     secrets: createMemorySecrets(),
     settings: createMemorySettings(),
     workspace: { cwd: () => workspaceRoot },
-    session: createFileSessionStore(
-      process.env.HARBOR_SESSION_PATH ||
-        defaultIdeaHarborSessionPath(workspaceRoot)
-    ),
+    session: createFileSessionStore(sessionPath),
   };
 
   const panel = new HeadlessPanelHost({
     workspaceRoot,
-    sessionPath: process.env.HARBOR_SESSION_PATH || paths.sessionPath,
+    sessionPath,
     settingsPath,
     emit: (message) => {
       writeNotification("hostToWebview", message);
@@ -373,7 +382,7 @@ function main(): void {
 
   process.stderr.write(
     `[harbor-sidecar] ready workspace=${workspaceRoot} ` +
-      `session=${path.basename(paths.sessionPath)}\n`
+      `session=${path.basename(sessionPath)}\n`
   );
 }
 

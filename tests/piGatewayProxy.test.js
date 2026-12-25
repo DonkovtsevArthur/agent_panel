@@ -23,8 +23,9 @@ async function withTarget(handler, run) {
   const sockets = [];
   let connections = 0;
   const server = https.createServer({ key: KEY, cert: CERT }, (req, res) => {
-    req.resume(); // drain the body so the connection stays parseable for reuse
-    handler(req, res);
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => handler(req, res, Buffer.concat(chunks).toString("utf8")));
   });
   server.on("connection", (socket) => {
     connections += 1;
@@ -255,6 +256,78 @@ test("closing the client stream cancels the upstream response", async () => {
         assert.equal(await Promise.race([cancelled, sleep(2000).then(() => false)]), true);
       } finally {
         controller.abort();
+        await closeProxy(proxy);
+      }
+    }
+  );
+});
+
+test("MiMo chat history gets reasoning_content on assistant tool_calls", async () => {
+  const seen = [];
+  await withTarget(
+    (_req, res, body) => {
+      seen.push(JSON.parse(body));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    },
+    async (target) => {
+      const { proxy } = await startProxy(target.baseUrl);
+      try {
+        const payload = {
+          model: "mimo-v2.6-flash",
+          messages: [
+            { role: "user", content: "hi" },
+            {
+              role: "assistant",
+              content: null,
+              tool_calls: [{ id: "c1", type: "function", function: { name: "read", arguments: "{}" } }],
+            },
+            { role: "tool", tool_call_id: "c1", content: "ok" },
+            {
+              role: "assistant",
+              content: null,
+              reasoning_content: "already there",
+              tool_calls: [{ id: "c2", type: "function", function: { name: "ls", arguments: "{}" } }],
+            },
+          ],
+        };
+        const response = await post(proxy.baseUrl, JSON.stringify(payload));
+        assert.equal(response.status, 200);
+        assert.equal(seen.length, 1);
+        assert.equal(seen[0].messages[1].reasoning_content, "");
+        assert.equal(seen[0].messages[3].reasoning_content, "already there");
+      } finally {
+        await closeProxy(proxy);
+      }
+    }
+  );
+});
+
+test("non-MiMo chat history is forwarded byte-for-byte", async () => {
+  const seen = [];
+  await withTarget(
+    (_req, res, body) => {
+      seen.push(body);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    },
+    async (target) => {
+      const { proxy } = await startProxy(target.baseUrl);
+      try {
+        const payload = JSON.stringify({
+          model: "deepseek-v4.1-flash",
+          messages: [
+            {
+              role: "assistant",
+              content: null,
+              tool_calls: [{ id: "c1", type: "function", function: { name: "read", arguments: "{}" } }],
+            },
+          ],
+        });
+        const response = await post(proxy.baseUrl, payload);
+        assert.equal(response.status, 200);
+        assert.equal(seen[0], payload);
+      } finally {
         await closeProxy(proxy);
       }
     }

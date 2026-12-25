@@ -13,6 +13,8 @@ jetbrains/.intellijPlatform/
 jetbrains-opencode/build/
 jetbrains-opencode/.gradle/
 jetbrains-opencode/.intellijPlatform/
+harbor-cli/dist/
+harbor-cli/*.tgz
 
 .tmp-harbor-qa/
 media/.typecheck/

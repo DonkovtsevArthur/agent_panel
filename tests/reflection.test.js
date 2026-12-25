@@ -11,6 +11,7 @@ const {
   VERDICT_MAX_ISSUES,
   VERDICT_MAX_LEARNINGS,
   buildReflectionPrompt,
+  looksLikeReflectionVerdict,
   parseReflectionVerdict,
   reflectionNudge,
   reflectionSummary,
@@ -58,6 +59,26 @@ test("reflection policy: only real work in Agent mode pays for a check", () => {
   // Aborted runs and already-used budgets are not "finished results".
   assert.equal(shouldReflect({ ...base, aborted: true }), false);
   assert.equal(shouldReflect({ ...base, roundsUsed: REFLECTION_MAX_ROUNDS }), false);
+
+  // An empty answer is a failed turn (tool-continue owns it), not a result
+  // to self-check — reviewing it would only produce a critique.
+  assert.equal(shouldReflect({ ...base, assistantText: "" }), false);
+  assert.equal(shouldReflect({ ...base, assistantText: "   \n" }), false);
+  assert.equal(shouldReflect({ ...base, assistantText: undefined }), false);
+});
+
+test("verdict leak guard: a verdict-shaped reply is never the answer", () => {
+  const verdict =
+    '{"ok": false, "issues": ["Список версий не собран"], "nextStep": "Повторить npm view", "learnings": ["node не в PATH"]}';
+  assert.equal(looksLikeReflectionVerdict(verdict), true);
+  assert.equal(looksLikeReflectionVerdict("```json\n" + verdict + "\n```"), true);
+  assert.equal(looksLikeReflectionVerdict('{"ok": true}'), true, "bare ok verdict leaks too");
+  assert.equal(looksLikeReflectionVerdict('{"ok": 42}'), false, "ok must be bool/string");
+  assert.equal(looksLikeReflectionVerdict("Готово: список собран."), false);
+  assert.equal(looksLikeReflectionVerdict(""), false);
+  assert.equal(looksLikeReflectionVerdict("префикс " + verdict + " суффикс"), false);
+  // A normal answer that merely mentions JSON or a package.json snippet passes.
+  assert.equal(looksLikeReflectionVerdict('Пример:\n{"name": "harbor"}'), false);
 });
 
 test("reflection prompt carries the request, the answer and the changed files", () => {

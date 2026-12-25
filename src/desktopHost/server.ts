@@ -20,6 +20,7 @@ import {
   loadDockState,
   loadProjects,
   moveProject,
+  projectKey,
   projectsContains,
   removeProject,
   saveDockState,
@@ -85,6 +86,7 @@ interface SseClient {
 const SIDECAR_EVENT = "harbor-sidecar";
 const TERMINAL_OUTPUT_EVENT = "desktop-terminal-output";
 const TERMINAL_EXIT_EVENT = "desktop-terminal-exit";
+const SESSIONS_CHANGED_EVENT = "harbor-sessions-changed";
 
 export function defaultDesktopDataDir(): string {
   const home = os.homedir();
@@ -215,6 +217,55 @@ export async function startDesktopWebServer(
         sseClients.delete(client);
       }
     }
+  }
+
+  // Общий файл сессии проекта мог изменить другой клиент (панель VS Code,
+  // JetBrains, Desktop-приложение) — сообщаем UI, чтобы дерево чатов
+  // обновилось без переоткрытия проекта.
+  const sessionsDir = path.join(dataDir, "sessions");
+  try {
+    fs.mkdirSync(sessionsDir, { recursive: true });
+  } catch {
+    /* ignore */
+  }
+  const pendingSessionKeys = new Set<string>();
+  let sessionsChangedTimer: ReturnType<typeof setTimeout> | undefined;
+  const flushSessionsChanged = () => {
+    sessionsChangedTimer = undefined;
+    if (!pendingSessionKeys.size) return;
+    let projects: Projects;
+    try {
+      projects = loadProjects(dataDir);
+    } catch {
+      pendingSessionKeys.clear();
+      return;
+    }
+    const keys = new Set(pendingSessionKeys);
+    pendingSessionKeys.clear();
+    for (const folder of projects.folders) {
+      let key: string;
+      try {
+        key = projectKey(folder.path);
+      } catch {
+        continue;
+      }
+      if (keys.has(key)) emitEvent(SESSIONS_CHANGED_EVENT, { path: folder.path });
+    }
+  };
+  let sessionsWatcher: fs.FSWatcher | undefined;
+  try {
+    sessionsWatcher = fs.watch(sessionsDir, (_event, filename) => {
+      if (!filename) return;
+      const name = filename.toString();
+      if (!name.endsWith(".json")) return;
+      pendingSessionKeys.add(name.slice(0, -".json".length));
+      if (sessionsChangedTimer) clearTimeout(sessionsChangedTimer);
+      sessionsChangedTimer = setTimeout(flushSessionsChanged, 120);
+      sessionsChangedTimer.unref?.();
+    });
+    sessionsWatcher.on("error", () => undefined);
+  } catch {
+    sessionsWatcher = undefined;
   }
 
   function requireProject(folder: string): string {
@@ -663,6 +714,12 @@ export async function startDesktopWebServer(
 
   async function close(): Promise<void> {
     clearInterval(keepAlive);
+    if (sessionsChangedTimer) clearTimeout(sessionsChangedTimer);
+    try {
+      sessionsWatcher?.close();
+    } catch {
+      /* ignore */
+    }
     for (const client of sseClients) {
       try {
         client.res.end();

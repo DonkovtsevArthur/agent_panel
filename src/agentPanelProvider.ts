@@ -219,6 +219,14 @@ import {
 } from "./sessionStore";
 import { maybeGenerateChatTitle } from "./chatTitle";
 import { maybeGeneratePromptSuggestion } from "./promptSuggestion";
+import { vscodeSharedSessionPath } from "./vscodeHostPorts";
+import {
+  mergeSessionStores,
+  readSessionStoreFile,
+  stableJson,
+  syncableSessionJson,
+  watchSessionFile,
+} from "../packages/harbor-core/dist/sessionSync";
 
 let promptSuggestionChannel: vscode.OutputChannel | undefined;
 /** Temporary diagnostics: Output → «Harbor Prompt Suggestions». */
@@ -422,6 +430,11 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   private persistedStoreRevision = 0;
   private storeWriteQueue: Promise<void> = Promise.resolve();
   private storeWriteScheduled = false;
+  /** Последнее синхронизированное состояние общего файла сессии (merge-база). */
+  private sessionBaseStore: unknown;
+  private sessionBaseJson: string | undefined;
+  private sessionWatchDispose?: () => void;
+  private sessionWatchPath?: string;
   private pendingComposerInsert = "";
   private pendingComposerMentions: string[] = [];
   private pendingComposerSelection:
@@ -965,6 +978,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   }
 
   dispose(): void {
+    this.stopSessionWatch();
     this.pendingDiff.dispose();
     this.abortAllRuns("discard");
     this.stopProviderConnPolling();
@@ -1126,6 +1140,108 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       // Сохраняем screen=chat и автосозданного агента.
       void this.writeStoreOnly();
     }
+    this.initSessionSync();
+  }
+
+  /** Мержит общий стор с диском и поднимает watcher внешних изменений. */
+  private initSessionSync(): void {
+    const filePath = vscodeSharedSessionPath();
+    if (!filePath) {
+      this.stopSessionWatch();
+      this.sessionBaseJson = undefined;
+      this.sessionBaseStore = undefined;
+      return;
+    }
+    const disk = readSessionStoreFile(filePath);
+    const base = disk !== undefined ? disk : this.store;
+    this.sessionBaseStore = base;
+    this.sessionBaseJson = syncableSessionJson(base);
+    this.ensureSessionWatch(filePath);
+  }
+
+  private ensureSessionWatch(filePath: string): void {
+    if (this.sessionWatchPath === filePath) {
+      return;
+    }
+    this.stopSessionWatch();
+    this.sessionWatchPath = filePath;
+    this.sessionWatchDispose = watchSessionFile(filePath, (remote) => {
+      this.onRemoteSessionStore(remote);
+    });
+  }
+
+  private stopSessionWatch(): void {
+    this.sessionWatchDispose?.();
+    this.sessionWatchDispose = undefined;
+    this.sessionWatchPath = undefined;
+  }
+
+  /**
+   * Общий файл сессии изменила другая версия Harbor (веб, Desktop, JetBrains)
+   * или другое окно VS Code — подмешиваем изменения в локальный стор и
+   * обновляем ленту чатов/открытый чат без перезапуска.
+   */
+  private onRemoteSessionStore(remote: unknown): void {
+    const remoteJson = syncableSessionJson(remote);
+    if (this.sessionBaseJson !== undefined && remoteJson === this.sessionBaseJson) {
+      return;
+    }
+    const merged = mergeSessionStores(
+      this.sessionBaseStore,
+      this.store,
+      remote
+    ) as AgentsStoreV2;
+    this.sessionBaseStore = remote;
+    this.sessionBaseJson = remoteJson;
+    const activeBefore = this.store.activeChatId;
+    const activeJsonBefore = stableJson(getActiveChat(this.store) ?? null);
+    const mergedChats = merged.chats || {};
+    for (const chatId of Object.keys(this.store.chats || {})) {
+      if (!mergedChats[chatId] && this.chatRuns.has(chatId)) {
+        this.abortChatRun(chatId, "delete-agent");
+      }
+    }
+    if (stableJson(merged) !== stableJson(this.store)) {
+      this.adoptMergedStore(merged);
+    }
+    ensureActiveVisible(this.store);
+    const activeChanged = this.store.activeChatId !== activeBefore;
+    const activeChangedExternally =
+      !activeChanged &&
+      stableJson(getActiveChat(this.store) ?? null) !== activeJsonBefore;
+    if (activeChanged) {
+      this.hydrateActiveChat();
+    } else if (activeChangedExternally && !this.chatRuns.has(this.store.activeChatId)) {
+      this.hydrateActiveChat();
+    }
+    // Локальные изменения, не попавшие в remote, возвращаем на диск.
+    if (syncableSessionJson(merged) !== remoteJson) {
+      void this.writeStoreOnly();
+    }
+    this.postAgentsList();
+    if (this.store.screen === "archive") {
+      this.postArchiveList();
+    }
+    if (
+      (activeChanged || activeChangedExternally) &&
+      this.store.activeChatId &&
+      this.store.chats[this.store.activeChatId]
+    ) {
+      void this.postChatScreen();
+    }
+  }
+
+  /** Подменяет стор данными merge, сохраняя локальную навигацию окна. */
+  private adoptMergedStore(merged: AgentsStoreV2): void {
+    const activeAgentId = this.store.activeAgentId;
+    const activeChatId = this.store.activeChatId;
+    const screen = this.store.screen;
+    this.store = {
+      ...merged,
+      activeAgentId,
+      activeChatId,
+      screen,
+    };
   }
 
   /** Гарантирует видимого агента/чат и открывает экран чата. */
@@ -1599,18 +1715,46 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       return this.storeWriteQueue;
     }
     this.storeWriteScheduled = true;
+    const generation = this.workspaceGeneration;
     this.storeWriteQueue = this.storeWriteQueue
       .catch(() => undefined)
       .then(async () => {
         this.storeWriteScheduled = false;
         // Мутации могут прийти и во время await — цикл дописывает хвост.
         while (this.persistedStoreRevision < this.storeRevision) {
+          // Workspace успел смениться — старый стор не пишем в файл новой папки.
+          if (generation !== this.workspaceGeneration) {
+            break;
+          }
           const revision = this.storeRevision;
           const snapshot = cloneStore(this.store);
+          const filePath = vscodeSharedSessionPath();
+          let toWrite: unknown = snapshot;
+          if (filePath) {
+            const disk = readSessionStoreFile(filePath);
+            if (
+              disk !== undefined &&
+              this.sessionBaseJson !== undefined &&
+              syncableSessionJson(disk) !== this.sessionBaseJson
+            ) {
+              // Диск изменила другая версия — сливаем и забираем чужие изменения
+              // в память, чтобы следующее сохранение их не затёрло.
+              toWrite = mergeSessionStores(this.sessionBaseStore, snapshot, disk);
+              if (stableJson(toWrite) !== stableJson(snapshot)) {
+                this.adoptMergedStore(toWrite as AgentsStoreV2);
+                ensureActiveVisible(this.store);
+                this.postAgentsList();
+              }
+            }
+          }
           if (this.harborCore) {
-            await this.harborCore.saveSession(snapshot);
+            await this.harborCore.saveSession(toWrite);
           } else {
-            await this.context.workspaceState.update(STORAGE_KEY_V2, snapshot);
+            await this.context.workspaceState.update(STORAGE_KEY_V2, toWrite);
+          }
+          if (filePath) {
+            this.sessionBaseStore = toWrite;
+            this.sessionBaseJson = syncableSessionJson(toWrite);
           }
           this.persistedStoreRevision = revision;
         }
@@ -1814,8 +1958,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.workspaceGeneration += 1;
     this.abortAllRuns();
     await discardAllChatSessions();
-    await this.saveStore();
-    this.loadStore();
+    // Не сохраняем стор прошлого workspace в новый общий файл — просто
+    // перечитываем сессию новой папки (у каждой папки свой файл проекта).
+    this.stopSessionWatch();
+    this.sessionBaseJson = undefined;
+    this.sessionBaseStore = undefined;
+    void this.loadStore();
     this.workspaceGeneration += 1;
     await this.postInit();
   }

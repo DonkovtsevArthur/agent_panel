@@ -256,6 +256,11 @@ kotlin `copyRecursively` терял exec-права при копировани�
 **Решено:** делаем VS Code-расширение в этом же репо. JetBrains-плагин
 (`jetbrains-opencode/`) считать готовым MVP (фазы 1–5, §6–§8).
 
+> **2026-12-25:** VS Code-расширение `vscode-opencode-deploy/` и его скрипт релиза
+> `scripts/build-opencode-vscode-vsix.sh` удалены из репозитория. Раздел оставлен
+> как исторический план/справка; актуальна только JetBrains-линия (`jetbrains-opencode/`,
+> `scripts/build-opencode-plugin-zips.sh`, `scripts/lib/opencode-payload.sh`).
+
 ### Размещение и принципы
 
 - Новый каталог `vscode-opencode-deploy/` — **отдельный** `package.json`

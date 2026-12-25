@@ -92,9 +92,10 @@ class HarborSidecarProcess(private val project: Project) : Disposable {
       env["HARBOR_OUT_DIR"] = script.parentFile.absolutePath
       env["HARBOR_PLUGIN_VERSION"] = HarborPluginInfo.version()
       val ideaHarbor = File(workspace, ".idea/harbor")
-      // Chats stay per-project; settings are global (like VS Code globalState).
-      val sessionFile = File(ideaHarbor, "session.v2.json")
-      env["HARBOR_SESSION_PATH"] = sessionFile.absolutePath
+      // Chats live in the shared Harbor session file for the project (same
+      // store as Harbor Desktop, веб-версия, CLI и VS Code) — the sidecar
+      // resolves it itself; HARBOR_SESSION_PATH не задаём. Старый
+      // `.idea/harbor/session.v2.json` переносится sidecar'ом при первом старте.
       val homeDir = System.getProperty("user.home") ?: ""
       val settingsFile = if (homeDir.isNotEmpty()) {
         val globalDir = File(homeDir, ".harbor")
