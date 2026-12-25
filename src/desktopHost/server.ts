@@ -308,6 +308,9 @@ export async function startDesktopWebServer(
       cwd: runtimeDir,
       env,
       stdio: ["pipe", "pipe", "pipe"],
+      // Windows: без флага Node создаёт дочернему консольному процессу своё
+      // видимое окно терминала.
+      windowsHide: true,
     });
     const sidecar: SidecarProcess = { child, generation, requestId: 0, alive: true };
     let buffer = "";
@@ -401,7 +404,9 @@ export async function startDesktopWebServer(
       command = process.env.SHELL || "/bin/zsh";
       args = [];
     }
-    const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+    // Оболочка терминала работает через pipes, своё консольное окно ей не нужно
+    // (Windows без windowsHide открывал отдельное видимое окно при открытии вкладки).
+    const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     const session: TerminalProcess = { child, alive: true };
     const sendOutput = (chunk: Buffer) => {
       emitEvent(TERMINAL_OUTPUT_EVENT, { id, data: chunk.toString("utf8") });
@@ -585,7 +590,7 @@ export async function startDesktopWebServer(
     if (process.platform === "darwin") {
       spawn("open", [url], { detached: true, stdio: "ignore" }).unref();
     } else if (process.platform === "win32") {
-      spawn("cmd", ["/C", "start", "", url], { detached: true, stdio: "ignore" }).unref();
+      spawn("cmd", ["/C", "start", "", url], { detached: true, stdio: "ignore", windowsHide: true }).unref();
     } else {
       spawn("xdg-open", [url], { detached: true, stdio: "ignore" }).unref();
     }

@@ -48,7 +48,7 @@ function pickFolderNative(): Promise<string | null> {
       resolve(null);
       return;
     }
-    const child = spawn(command, args);
+    const child = spawn(command, args, { windowsHide: true });
     let out = "";
     child.stdout.on("data", (chunk) => {
       out += String(chunk);

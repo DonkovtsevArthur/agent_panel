@@ -52,7 +52,7 @@ function runGit(folder: string, args: string[]): Promise<Buffer> {
     execFile(
       "git",
       ["-C", folder, ...args],
-      { encoding: "buffer", maxBuffer: 64 * 1024 * 1024 },
+      { encoding: "buffer", maxBuffer: 64 * 1024 * 1024, windowsHide: true },
       (error, stdout, stderr) => {
         if (!error) {
           resolve(stdout as unknown as Buffer);
