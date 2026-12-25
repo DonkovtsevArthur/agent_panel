@@ -2674,9 +2674,10 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         name: a.name,
         model: this.modelLabel(a.model) || a.model || "—",
         preview: a.preview,
-        time: formatListTime(a.createdAt || a.updatedAt, lang),
-        // Сырое время для группировки «Сегодня / Вчера / …» в панели.
-        ts: a.createdAt || a.updatedAt,
+        time: formatListTime(a.updatedAt || a.createdAt, lang),
+        // Сырое время для группировки «Сегодня / Вчера / …» в панели:
+        // список отсортирован по последней активности.
+        ts: a.updatedAt || a.createdAt,
         active: a.active,
         empty: a.empty,
         pinned: a.pinned,

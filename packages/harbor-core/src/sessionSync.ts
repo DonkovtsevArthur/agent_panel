@@ -109,8 +109,15 @@ function pickEntry(
   // обе стороны имеют запись
   if (!localChanged) return remoteV;
   if (!remoteChanged) return localV;
-  // изменено с двух сторон (или создано обеими) — берём более свежую
-  return timeOf(remoteV) > timeOf(localV) ? remoteV : localV;
+  // изменено с двух сторон (или создано обеими) — берём более свежую;
+  // при равном времени — детерминированно по содержимому, иначе два хоста
+  // выбирали бы каждый «свой» вариант и бесконечно переписывали файл.
+  const localTime = timeOf(localV);
+  const remoteTime = timeOf(remoteV);
+  if (localTime !== remoteTime) {
+    return remoteTime > localTime ? remoteV : localV;
+  }
+  return stableJson(remoteV) > stableJson(localV) ? remoteV : localV;
 }
 
 function idOf(value: unknown): string | undefined {
@@ -166,26 +173,65 @@ export function mergeSessionStores(
     const id = idOf(agent);
     if (id) remoteById.set(id, agent);
   }
-  const agents: unknown[] = [];
-  const seen = new Set<string>();
-  const pushAgent = (id: string) => {
-    if (seen.has(id)) return;
-    seen.add(id);
+  // Порядок агентов не должен зависеть от того, какая сторона сливает:
+  // иначе новый чат (unshift слева) у одного хоста остаётся первым, а у
+  // второго приезжает в конец — и оба бесконечно переписывают общий файл.
+  // Поэтому: новые (не из base) агенты — в начало, по убыванию createdAt;
+  // остальные — в порядке base.
+  const chosenById = new Map<string, unknown>();
+  const chosenIds = new Set<string>([
+    ...localById.keys(),
+    ...remoteById.keys(),
+    ...baseById.keys(),
+  ]);
+  for (const id of chosenIds) {
     const chosen = pickEntry(
       baseById.get(id),
       localById.get(id),
       remoteById.get(id)
     );
-    if (chosen !== undefined) agents.push(chosen);
+    if (chosen !== undefined) {
+      chosenById.set(id, chosen);
+    }
+  }
+  const createdOf = (value: unknown): number => {
+    const rec = asRecord(value);
+    const created = rec?.createdAt;
+    if (typeof created === "number" && Number.isFinite(created)) {
+      return created;
+    }
+    return timeOf(value);
   };
-  for (const agent of localAgents) {
+  const added: string[] = [];
+  const baseOrder: string[] = [];
+  const inBaseOrder = new Set<string>();
+  for (const agent of baseAgents) {
     const id = idOf(agent);
-    if (id) pushAgent(id);
+    if (id && !inBaseOrder.has(id) && chosenById.has(id)) {
+      inBaseOrder.add(id);
+      baseOrder.push(id);
+    }
   }
-  for (const agent of remoteAgents) {
-    const id = idOf(agent);
-    if (id) pushAgent(id);
+  for (const id of chosenById.keys()) {
+    if (!baseById.has(id)) {
+      added.push(id);
+    }
   }
+  added.sort((a, b) => {
+    const diff = createdOf(chosenById.get(b)) - createdOf(chosenById.get(a));
+    if (diff !== 0) return diff;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+  const agentOrder = [...added, ...baseOrder];
+  const orderedIds = new Set(agentOrder);
+  for (const id of chosenById.keys()) {
+    if (!orderedIds.has(id)) {
+      agentOrder.push(id);
+    }
+  }
+  const agents = agentOrder
+    .map((id) => chosenById.get(id))
+    .filter((value) => value !== undefined);
 
   return { ...local, agents, chats };
 }
@@ -218,8 +264,18 @@ export function watchSessionFile(
     /* watcher всё равно попробует watch ниже */
   }
   let lastRaw: string | undefined;
+  let lastStat = "";
+  const statKey = (): string => {
+    try {
+      const st = fs.statSync(filePath);
+      return `${st.size}:${st.mtimeMs}`;
+    } catch {
+      return "";
+    }
+  };
   try {
     lastRaw = fs.readFileSync(filePath, "utf8");
+    lastStat = statKey();
   } catch {
     lastRaw = undefined;
   }
@@ -228,21 +284,35 @@ export function watchSessionFile(
 
   const check = () => {
     if (closed) return;
+    // Файл сессии бывает в десятки мегабайт: без stat-проверки опрос каждые
+    // 2 с читал и декодировал его целиком даже без изменений.
+    const stat = statKey();
+    if (stat && stat === lastStat) return;
     let raw: string | undefined;
     try {
       raw = fs.readFileSync(filePath, "utf8");
     } catch {
       raw = undefined;
     }
-    if (raw === lastRaw) return;
-    lastRaw = raw;
-    if (raw === undefined) return; // файл удалён — ждём следующей записи
+    if (raw === undefined) {
+      if (lastRaw !== undefined) {
+        lastRaw = undefined;
+        lastStat = stat;
+      }
+      return; // файл удалён — ждём следующей записи
+    }
+    if (raw === lastRaw) {
+      lastStat = stat;
+      return;
+    }
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
     } catch {
       return; // недописанный/битый JSON — следующее событие догонит
     }
+    lastRaw = raw;
+    lastStat = stat;
     onStore(parsed);
   };
 

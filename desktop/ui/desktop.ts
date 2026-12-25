@@ -391,6 +391,10 @@ type TreeEntry = {
   const savingFolders = new Set<string>();
   const chatLoadsFailed = new Set<string>();
   const treeFolders = new Map<string, TreeEntry>();
+  /** Сколько чатов папки видно до кнопки «Показать ещё». */
+  const PROJECT_CHATS_VISIBLE_LIMIT = 10;
+  /** Папки с раскрытым списком чатов («Показать ещё»). */
+  const expandedChatLists = new Set<string>();
   const projectPaths = new Map<number, string>();
   let folders: ProjectFolder[] = [];
   let activePath: string | undefined;
@@ -1102,18 +1106,29 @@ type TreeEntry = {
 
   function renderProjectChats(list: HTMLElement, path: string, query = ""): void {
     const saved = chatsByProject.get(path);
-    const chats = (saved || []).filter((chat) =>
+    // Закреплённые — наверху, дальше самый свежий чат (по последней
+    // активности) первым.
+    const sorted = [...(saved || [])].sort((a, b) => {
+      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+      return (Number(b.ts) || 0) - (Number(a.ts) || 0);
+    });
+    const chats = sorted.filter((chat) =>
       !query || `${chat.name || ""}\n${chat.preview || ""}`.toLowerCase().includes(query)
     );
     // Only rows created here are managed: the shared panel list can sit in the
-    // same container and must never be reordered or dropped.
+    // same container and must never be reordered or dropped. The «Показать
+    // ещё» button is rebuilt on every pass.
     const rows = new Map<string, HTMLElement>();
     for (const child of [...list.children] as HTMLElement[]) {
       const id = child.dataset.chatId;
       if (id) rows.set(id, child);
-      else if (child.classList.contains("desktop-project-empty")) child.remove();
+      else if (child.classList.contains("desktop-project-empty") || child.classList.contains("desktop-chats-more")) child.remove();
     }
-    const keep = new Set(chats.map((chat) => chat.id));
+    // Первые PROJECT_CHATS_VISIBLE_LIMIT чатов видны всегда, остальные —
+    // по кнопке «Показать ещё». Поиск показывает все совпадения.
+    const expanded = !query && expandedChatLists.has(path);
+    const visibleChats = query || expanded ? chats : chats.slice(0, PROJECT_CHATS_VISIBLE_LIMIT);
+    const keep = new Set(visibleChats.map((chat) => chat.id));
     for (const [id, row] of rows) {
       if (!keep.has(id)) row.remove();
     }
@@ -1127,10 +1142,25 @@ type TreeEntry = {
       list.insertBefore(empty, foreign || null);
       return;
     }
-    for (const chat of chats) {
+    for (const chat of visibleChats) {
       const row = rows.get(chat.id) || chatRow(path, chat);
       updateChatRow(row, path, chat);
       list.insertBefore(row, foreign || null);
+    }
+    if (!query && chats.length > PROJECT_CHATS_VISIBLE_LIMIT) {
+      const hiddenCount = chats.length - visibleChats.length;
+      const label = expanded ? "Свернуть" : `Показать ещё · ${hiddenCount}`;
+      const more = button("desktop-chats-more", label, () => {
+        if (expandedChatLists.has(path)) expandedChatLists.delete(path);
+        else expandedChatLists.add(path);
+        renderProjectChats(list, path);
+      });
+      more.append(icon(expanded ? "expand_less" : "expand_more"));
+      const text = document.createElement("span");
+      text.className = "desktop-chats-more-label";
+      text.textContent = label;
+      more.append(text);
+      list.insertBefore(more, foreign || null);
     }
   }
 

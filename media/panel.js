@@ -7234,6 +7234,8 @@
   }
   __name(shortModelChip, "shortModelChip");
   var agentsFilterQuery = "";
+  var agentsListShowAllInDesktop = false;
+  var PROJECT_CHATS_VISIBLE_LIMIT = 10;
   var agentsFilterEl = null;
   var agentsFooterEl = null;
   var agentMenuEl = null;
@@ -7421,8 +7423,17 @@ ${a.preview || ""}`.toLowerCase();
       agentsListEl.innerHTML = `<div class="agents-empty">${(0, import_markdown_prep6.escapeHtml)(t("agentsFilterEmpty"))}</div>`;
       return;
     }
+    const hadBlocks = Boolean(agentsListEl.querySelector(".agent-block"));
+    if (!hadBlocks) {
+      agentsListShowAllInDesktop = false;
+    }
+    const canToggle = showAllChats && !query && shown.length > PROJECT_CHATS_VISIBLE_LIMIT;
+    if (canToggle && !agentsListShowAllInDesktop && shown.findIndex((a) => a.active) >= PROJECT_CHATS_VISIBLE_LIMIT) {
+      agentsListShowAllInDesktop = true;
+    }
+    const visibleRows = canToggle && !agentsListShowAllInDesktop ? shown.slice(0, PROJECT_CHATS_VISIBLE_LIMIT) : shown;
     const frag = document.createDocumentFragment();
-    for (const a of shown) {
+    for (const a of visibleRows) {
       const block = document.createElement("div");
       block.className = "agent-block";
       block.dataset.agent = a.id;
@@ -7442,8 +7453,23 @@ ${a.preview || ""}`.toLowerCase();
       }
       frag.appendChild(block);
     }
-    const hadBlocks = Boolean(agentsListEl.querySelector(".agent-block"));
     agentsListEl.replaceChildren(frag);
+    if (canToggle) {
+      const hiddenCount = shown.length - visibleRows.length;
+      const label = agentsListShowAllInDesktop ? t("agentsShowLess") : t("agentsShowMore", hiddenCount);
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "desktop-chats-more";
+      more.setAttribute("aria-expanded", String(agentsListShowAllInDesktop));
+      more.setAttribute("aria-label", label);
+      more.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">${agentsListShowAllInDesktop ? "expand_less" : "expand_more"}</span><span class="desktop-chats-more-label"></span>`;
+      more.querySelector(".desktop-chats-more-label").textContent = label;
+      more.addEventListener("click", () => {
+        agentsListShowAllInDesktop = !agentsListShowAllInDesktop;
+        renderAgentsList();
+      });
+      agentsListEl.appendChild(more);
+    }
     if (!hadBlocks && !query && agentsScreen && !agentsScreen.hidden && import_panel_state6.panelState.agentsRailOpen) {
       animateStaggerIn(agentsListEl.querySelectorAll(".agent-block"), 24);
     }
@@ -24002,6 +24028,8 @@ ${text}`;
       agentsGroupEarlier: "Earlier",
       agentsFilter: "Filter agents",
       agentsFilterEmpty: "No agents match",
+      agentsShowMore: /* @__PURE__ */ __name((n) => n > 0 ? `Show more \xB7 ${n}` : "Show more", "agentsShowMore"),
+      agentsShowLess: "Show less",
       agentMenu: "Agent actions",
       agentRename: "Rename",
       agentPin: "Pin",
@@ -24702,6 +24730,8 @@ ${text}`;
       agentsGroupEarlier: "\u0420\u0430\u043D\u044C\u0448\u0435",
       agentsFilter: "\u0424\u0438\u043B\u044C\u0442\u0440 \u0430\u0433\u0435\u043D\u0442\u043E\u0432",
       agentsFilterEmpty: "\u041D\u0438\u0447\u0435\u0433\u043E \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u043E",
+      agentsShowMore: /* @__PURE__ */ __name((n) => n > 0 ? `\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0435\u0449\u0451 \xB7 ${n}` : "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0435\u0449\u0451", "agentsShowMore"),
+      agentsShowLess: "\u0421\u0432\u0435\u0440\u043D\u0443\u0442\u044C",
       agentMenu: "\u0414\u0435\u0439\u0441\u0442\u0432\u0438\u044F \u0441 \u0430\u0433\u0435\u043D\u0442\u043E\u043C",
       agentRename: "\u041F\u0435\u0440\u0435\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u0442\u044C",
       agentPin: "\u0417\u0430\u043A\u0440\u0435\u043F\u0438\u0442\u044C",

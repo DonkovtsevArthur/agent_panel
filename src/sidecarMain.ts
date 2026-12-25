@@ -59,6 +59,7 @@ import {
   waitForAskQuestionAnswer,
 } from "./askQuestionTool";
 import { setPluginAuthLoginUrlOpener } from "./plugins/authRuntime";
+import { importSharedMcpServers } from "./mcp/sharedImport";
 import { seedDefaultHarborSkills } from "./harborSkills";
 import { seedDefaultHarborPlugins } from "./plugins/seed";
 import { provisionPluginSettingsFile } from "./plugins/provision";
@@ -206,6 +207,14 @@ function main(): void {
   }
   const settingsPath =
     process.env.HARBOR_SETTINGS_PATH || paths.settingsPath;
+  // Desktop / веб-версия keeps its own settings file: pull MCP servers (and
+  // their secret env) once from the shared ~/.harbor store. No-op when the
+  // sidecar already uses the shared file (JetBrains).
+  try {
+    importSharedMcpServers(settingsPath);
+  } catch {
+    /* best-effort migration — host still runs with existing settings */
+  }
   let settings = readSettingsFile(settingsPath);
 
   // Same defaults as VS Code activate — package lives next to harborSidecar.js.

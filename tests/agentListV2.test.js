@@ -8,6 +8,7 @@ const {
   duplicateAgentInStore,
   archiveAgentInStore,
   migrateToStoreV2,
+  createEmptyAgent,
 } = require("../out/sessionStore.js");
 const {
   reviewSeedPathsForChat,
@@ -48,6 +49,34 @@ test("buildAgentsList exposes the chat mode", () => {
   const store = createDefaultStore("m");
   store.chats[store.agents[0].chatId].selectedMode = "plan";
   assert.equal(buildAgentsList(store)[0].mode, "plan");
+});
+
+test("buildAgentsList sorts pinned first, then the most recently active chat", () => {
+  const store = createDefaultStore("m");
+  const older = store.agents[0];
+  older.updatedAt = 1000;
+  const addAgent = (updatedAt) => {
+    const { agent, chat } = createEmptyAgent("m");
+    agent.updatedAt = updatedAt;
+    chat.updatedAt = updatedAt;
+    store.agents.push(agent);
+    store.chats[chat.id] = chat;
+    return agent;
+  };
+  const middle = addAgent(2000);
+  const newest = addAgent(3000);
+
+  assert.deepEqual(
+    buildAgentsList(store).map((a) => a.id),
+    [newest.id, middle.id, older.id]
+  );
+
+  const pinned = addAgent(500);
+  pinned.pinnedAt = Date.now();
+  assert.deepEqual(
+    buildAgentsList(store).map((a) => a.id),
+    [pinned.id, newest.id, middle.id, older.id]
+  );
 });
 
 test("duplicateAgentInStore copies the active chat into a new first agent", () => {

@@ -965,6 +965,18 @@ export function buildAgentsList(store: AgentsStoreV2): AgentListItem[] {
         pinned: Boolean(agent.pinnedAt),
         mode: normalizeSelectedMode(chat?.selectedMode),
       };
+    })
+    // Закреплённые — наверху, дальше самый свежий чат (по последней
+    // активности) первым; при равенстве — более новый по созданию.
+    .sort((a, b) => {
+      if (a.pinned !== b.pinned) {
+        return a.pinned ? -1 : 1;
+      }
+      const byActivity = (b.updatedAt || 0) - (a.updatedAt || 0);
+      if (byActivity !== 0) {
+        return byActivity;
+      }
+      return (b.createdAt || 0) - (a.createdAt || 0);
     });
 }
 

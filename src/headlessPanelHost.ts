@@ -265,6 +265,12 @@ export class HeadlessPanelHost {
   private sessionBaseStore: unknown;
   private sessionBaseJson: string | undefined;
   private sessionWatchDispose?: () => void;
+  /**
+   * Локальный экран «Настройки» (однооконный Desktop/веб/JetBrains). Не
+   * пишется в общий стор сессии: навигация у каждого окна своя, а фоновые
+   * обновления (sessionSync, agentsList) не должны выбрасывать из настроек.
+   */
+  private settingsScreenOpen = false;
   private readonly providerConnStatuses = new Map<string, ProviderConnStatus>();
   private lastTurnModel = "";
   private readonly providerProbePromises = new Map<
@@ -384,10 +390,18 @@ export class HeadlessPanelHost {
       this.persist();
     }
     this.postAgentsList();
-    if (this.store.screen === "archive") {
+    const onScreen = this.settingsScreenOpen
+      ? "settings"
+      : (this.store.screen || "chat");
+    if (onScreen === "archive") {
       this.postArchiveList();
     }
-    if (activeChanged || (activeChangedExternally && !activeRunning)) {
+    // UI-навигация локальна: внешнее изменение сессии не должно выкидывать
+    // из настроек (и других не-чатовых экранов) в чат.
+    if (
+      onScreen === "chat" &&
+      (activeChanged || (activeChangedExternally && !activeRunning))
+    ) {
       this.lastReadyAt = 0;
       void this.onReady("panel");
     }
@@ -787,10 +801,12 @@ export class HeadlessPanelHost {
           String(msg.name || "")
         );
       case "showAgents":
+        this.settingsScreenOpen = false;
         this.postAgentsList();
         this.post({ type: "showAgents" });
         return { ok: true };
       case "showArchive":
+        this.settingsScreenOpen = false;
         this.store.screen = "archive";
         this.postArchiveList();
         this.post({ type: "showArchive" });
@@ -1014,6 +1030,7 @@ export class HeadlessPanelHost {
         return { ok: true };
       }
       case "showSettings":
+        this.settingsScreenOpen = true;
         this.postSettingsPayload();
         this.postProviderAuthStatuses();
         this.postSkillsList();
@@ -1036,6 +1053,7 @@ export class HeadlessPanelHost {
         // in agentPanelProvider. Keep as no-op so sidecar does not error.
         return { ok: true };
       case "closeSettings":
+        this.settingsScreenOpen = false;
         return { ok: true };
       case "figmaRefreshStatus":
         return this.refreshFigmaStatus();
@@ -1748,6 +1766,11 @@ export class HeadlessPanelHost {
   }
 
   private async onReady(surface: string, force = false): Promise<unknown> {
+    if (surface !== "settings") {
+      // `ready` с surface=panel — панель снова на чате (JetBrains закрывает
+      // настройки через openChatSurface → ready panel).
+      this.settingsScreenOpen = false;
+    }
     // JetBrains JCEF may emit ready several times (load + host timer + panel retry).
     // Do NOT suppress when the active chat changed — otherwise switching agents
     // within 1.5s skips showChat and the webview keeps the previous (often empty) transcript.
@@ -1771,6 +1794,7 @@ export class HeadlessPanelHost {
     }
     this.reloadSettings();
     if (surface === "settings") {
+      this.settingsScreenOpen = true;
       this.postSettingsPayload();
       this.postProviderAuthStatuses();
       this.post({ type: "showSettings" });
@@ -2000,9 +2024,10 @@ export class HeadlessPanelHost {
         name: a.name,
         model: this.modelLabel(a.model) || a.model || "—",
         preview: a.preview,
-        time: formatListTime(a.createdAt || a.updatedAt, lang),
-        // Сырое время для группировки «Сегодня / Вчера / …» в панели.
-        ts: a.createdAt || a.updatedAt,
+        time: formatListTime(a.updatedAt || a.createdAt, lang),
+        // Сырое время для группировки «Сегодня / Вчера / …» в панели:
+        // список отсортирован по последней активности.
+        ts: a.updatedAt || a.createdAt,
         active: a.active,
         empty: a.empty,
         pinned: a.pinned,
@@ -2017,7 +2042,7 @@ export class HeadlessPanelHost {
       agents,
       archivedCount: buildArchiveList(this.store).length,
       activeAgentId: this.store.activeAgentId,
-      screen: this.store.screen || "chat",
+      screen: this.settingsScreenOpen ? "settings" : (this.store.screen || "chat"),
     });
     this.pendingDiff.scheduleIfStale();
   }
@@ -2745,6 +2770,7 @@ export class HeadlessPanelHost {
   }
 
   private async onNewAgent(): Promise<unknown> {
+    this.settingsScreenOpen = false;
     this.flushActiveChatToStore();
     const { agent, chat } = createEmptyAgent(this.selectedModel);
     this.syncSessionForChatSwitch(chat.id);
@@ -2803,6 +2829,7 @@ export class HeadlessPanelHost {
     if (!agent) {
       return { ok: false, error: "agent not found" };
     }
+    this.settingsScreenOpen = false;
     this.flushActiveChatToStore();
     this.syncSessionForChatSwitch(agent.chatId);
     this.store.activeAgentId = agent.id;

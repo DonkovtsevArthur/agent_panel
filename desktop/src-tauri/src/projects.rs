@@ -191,11 +191,12 @@ pub fn saved_chats(data: &Path, path: &str) -> Result<Vec<SavedChat>, String> {
             if agent.archived_at.unwrap_or(0) != 0 || thread.archived_at.unwrap_or(0) != 0 {
                 return None;
             }
+            // Свежесть чата — последняя активность (updatedAt), а не создание.
             let timestamp = [
-                thread.created_at,
-                agent.created_at,
                 thread.updated_at,
                 agent.updated_at,
+                thread.created_at,
+                agent.created_at,
             ]
             .into_iter()
             .find(|time| *time != 0)
@@ -398,5 +399,33 @@ mod tests {
             ["pinned", "old"]
         );
         assert!(saved_chats(&data.0, "/tmp/beta").unwrap().is_empty());
+    }
+
+    #[test]
+    fn sorts_open_chats_by_last_activity_with_pinned_first() {
+        let data = TestData::new();
+        fs::create_dir(data.0.join("sessions")).unwrap();
+        let session = json!({
+            "agents": [
+                { "id": "older", "chatId": "c1", "name": "Older" },
+                { "id": "newer", "chatId": "c2", "name": "Newer" },
+                { "id": "pinned", "chatId": "c3", "name": "Pinned", "pinnedAt": 1 }
+            ],
+            "chats": {
+                "c1": { "createdAt": 1, "updatedAt": 10 },
+                "c2": { "createdAt": 2, "updatedAt": 30 },
+                "c3": { "createdAt": 3, "updatedAt": 5 }
+            }
+        });
+        fs::write(session_path(&data.0, "/tmp/alpha"), session.to_string()).unwrap();
+
+        let chats = saved_chats(&data.0, "/tmp/alpha").unwrap();
+        assert_eq!(
+            chats
+                .iter()
+                .map(|chat| chat.id.as_str())
+                .collect::<Vec<_>>(),
+            ["pinned", "newer", "older"]
+        );
     }
 }

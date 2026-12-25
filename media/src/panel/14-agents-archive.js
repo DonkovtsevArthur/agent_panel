@@ -104,6 +104,10 @@
    * JCEF pointerdown), подсветка активного и переименование.
    */
   let agentsFilterQuery = "";
+  /** Desktop: список чатов проекта раскрыт кнопкой «Показать ещё». */
+  let agentsListShowAllInDesktop = false;
+  /** Сколько чатов проекта видно до кнопки «Показать ещё» (Desktop). */
+  const PROJECT_CHATS_VISIBLE_LIMIT = 10;
   let agentsFilterEl = null;
   let agentsFooterEl = null;
   let agentMenuEl = null;
@@ -329,8 +333,29 @@
       return;
     }
 
+    // Desktop: в папке проекта показываем первые 10 чатов, остальные — по
+    // кнопке «Показать ещё». Поиск показывает все совпадения. При смене
+    // проекта Desktop очищает список — тогда снова начинаем со свёрнутого.
+    const hadBlocks = Boolean(agentsListEl.querySelector(".agent-block"));
+    if (!hadBlocks) {
+      agentsListShowAllInDesktop = false;
+    }
+    const canToggle =
+      showAllChats && !query && shown.length > PROJECT_CHATS_VISIBLE_LIMIT;
+    if (
+      canToggle &&
+      !agentsListShowAllInDesktop &&
+      shown.findIndex((a) => a.active) >= PROJECT_CHATS_VISIBLE_LIMIT
+    ) {
+      agentsListShowAllInDesktop = true;
+    }
+    const visibleRows =
+      canToggle && !agentsListShowAllInDesktop
+        ? shown.slice(0, PROJECT_CHATS_VISIBLE_LIMIT)
+        : shown;
+
     const frag = document.createDocumentFragment();
-    for (const a of shown) {
+    for (const a of visibleRows) {
       const block = document.createElement("div");
       block.className = "agent-block";
       block.dataset.agent = a.id;
@@ -367,8 +392,27 @@
       }
       frag.appendChild(block);
     }
-    const hadBlocks = Boolean(agentsListEl.querySelector(".agent-block"));
     agentsListEl.replaceChildren(frag);
+    if (canToggle) {
+      const hiddenCount = shown.length - visibleRows.length;
+      const label = agentsListShowAllInDesktop
+        ? t("agentsShowLess")
+        : t("agentsShowMore", hiddenCount);
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "desktop-chats-more";
+      more.setAttribute("aria-expanded", String(agentsListShowAllInDesktop));
+      more.setAttribute("aria-label", label);
+      more.innerHTML =
+        `<span class="material-symbols-outlined" aria-hidden="true">${agentsListShowAllInDesktop ? "expand_less" : "expand_more"}</span>` +
+        `<span class="desktop-chats-more-label"></span>`;
+      more.querySelector(".desktop-chats-more-label").textContent = label;
+      more.addEventListener("click", () => {
+        agentsListShowAllInDesktop = !agentsListShowAllInDesktop;
+        renderAgentsList();
+      });
+      agentsListEl.appendChild(more);
+    }
     if (!hadBlocks && !query && agentsScreen && !agentsScreen.hidden && panelState.agentsRailOpen) {
       animateStaggerIn(agentsListEl.querySelectorAll(".agent-block"), 24);
     }
