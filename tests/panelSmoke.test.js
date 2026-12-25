@@ -1040,6 +1040,25 @@ test("ask_question card renders options and posts click / text / dismiss answers
   assert.equal(card.hidden, true, "dismiss hides the card");
 });
 
+test("assistantDone without a live stream still types the answer out", async (t) => {
+  const { window } = bootPanel(t);
+  hostSays(window, { type: "showChat", chatId: "c1", uiMessages: [], models: [], busy: true });
+  const full =
+    "Финальный ответ пришёл одним пакетом после самопроверки — он всё равно должен напечататься, а не появиться целиком.";
+  hostSays(window, { type: "assistantDone", chatId: "c1", text: full });
+
+  const el = () => window.document.querySelector(".msg.assistant");
+  const shown = () => el()?.querySelector(".msg-body")?.textContent || "";
+  // The first frame paints only the leading characters with the caret.
+  assert.ok(el(), "assistant bubble is appended");
+  assert.ok(el().classList.contains("is-streaming"), "typewriter state is active");
+  assert.ok(shown().length > 0 && shown().length < full.length, "answer is revealed progressively");
+
+  await new Promise((resolve) => setTimeout(resolve, 1400));
+  assert.equal(shown(), full, "the full answer lands after typing");
+  assert.equal(el().classList.contains("is-streaming"), false, "caret stops at the end");
+});
+
 test("the agents ⋯ menu opens and no screen keeps a leftover transform", async (t) => {
   const { window, posted } = bootPanel(t);
   hostSays(window, {

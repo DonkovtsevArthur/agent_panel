@@ -795,7 +795,7 @@
           // (that raced after seal and duplicated Thinking).
           // Append text FIRST so sealToolGroups can detect assistant text in
           // the .chat-turn and drop placeholder-only Thinking cards.
-          appendMessage(
+          const appendedFinal = appendMessage(
             "assistant",
             incomingText,
             panelState.uiMessagesCache.length - 1,
@@ -804,6 +804,15 @@
             true,
             undefined
           );
+          if (appendedFinal) {
+            // No live bubble was open for this answer (private reflection
+            // round cleared the stream, or a buffered gateway sent the whole
+            // reply at once) — reveal the finalized answer with the typewriter
+            // instead of snapping it into the DOM.
+            setMessageContent(appendedFinal, "assistant", incomingText, {
+              final: true,
+            });
+          }
           sealToolGroups();
           cleanSealedThinkingPlaceholders();
         } else if (panelState.streamingEl) {

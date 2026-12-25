@@ -6942,7 +6942,7 @@
               text: incomingText,
               ...msg.reasoning ? { reasoning: msg.reasoning } : {}
             });
-            appendMessage(
+            const appendedFinal = appendMessage(
               "assistant",
               incomingText,
               import_panel_state5.panelState.uiMessagesCache.length - 1,
@@ -6951,6 +6951,11 @@
               true,
               void 0
             );
+            if (appendedFinal) {
+              setMessageContent(appendedFinal, "assistant", incomingText, {
+                final: true
+              });
+            }
             sealToolGroups();
             cleanSealedThinkingPlaceholders();
           } else if (import_panel_state5.panelState.streamingEl) {
@@ -18385,12 +18390,12 @@ ${text}`;
     }
     let speed = STREAM_BASE_CHARS_PER_SEC;
     if (state2.finishing) {
-      if (backlog > 1800) {
+      if (backlog > 16e3) {
         state2.body.innerHTML = renderInlineMarkdown(state2.raw);
         stopAssistantStreaming(el);
         return;
       }
-      speed = Math.max(180, Math.min(1400, backlog / 1.1));
+      speed = Math.max(180, Math.min(8e3, backlog / 1.4));
     } else if (backlog > 120) {
       speed = STREAM_BASE_CHARS_PER_SEC + (backlog - 120) * 0.8;
       speed = Math.min(speed, STREAM_FAST_CHARS_PER_SEC);
@@ -18411,7 +18416,7 @@ ${text}`;
     state2.raf = requestAnimationFrame((nextTs) => streamTypeTick(el, state2, nextTs));
   }
   __name(streamTypeTick, "streamTypeTick");
-  function applyAssistantStreamingContent(el, raw, body) {
+  function applyAssistantStreamingContent(el, raw, body, final = false) {
     const target = String(raw || "");
     let state2 = STREAM_TYPE_STATES.get(el);
     if (!state2) {
@@ -18426,9 +18431,14 @@ ${text}`;
         raf: 0,
         lastTs: 0,
         lastRenderTs: 0,
-        finishing: false
+        finishing: Boolean(final)
       };
       STREAM_TYPE_STATES.set(el, state2);
+      if (state2.finishing && state2.shown >= state2.targetLen) {
+        stopAssistantStreaming(el);
+        body.innerHTML = renderInlineMarkdown(target);
+        return;
+      }
       el.classList.add("is-streaming");
       renderStreamingPrefix(el, state2, state2.shown);
       if (state2.shown < state2.targetLen && typeof requestAnimationFrame === "function") {
@@ -18442,10 +18452,15 @@ ${text}`;
     state2.body = body;
     state2.raw = target;
     state2.targetLen = target.length;
-    state2.finishing = false;
+    state2.finishing = Boolean(final);
     if (state2.shown > target.length) {
       state2.shown = target.length;
       renderStreamingPrefix(el, state2, state2.shown);
+    }
+    if (state2.finishing && state2.shown >= state2.targetLen && !state2.raf) {
+      stopAssistantStreaming(el);
+      body.innerHTML = renderInlineMarkdown(state2.raw);
+      return;
     }
     el.classList.add("is-streaming");
     if (state2.shown < state2.targetLen) {
@@ -18521,8 +18536,8 @@ ${text}`;
     }
     if (role === "assistant" || role === "error") {
       if (role === "assistant" && !prefersReducedMotion()) {
-        if (opts && opts.streaming) {
-          applyAssistantStreamingContent(el, raw, body);
+        if (opts && (opts.streaming || opts.final)) {
+          applyAssistantStreamingContent(el, raw, body, Boolean(opts.final));
           return;
         }
         const existing = STREAM_TYPE_STATES.get(el);

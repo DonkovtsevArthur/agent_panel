@@ -3081,15 +3081,16 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
       const answerReasoning = finalReasoning;
       // One extra model round on the live session — the same plumbing the
       // tool-continue nudge uses, so steps and usage stay consistent. Its
-      // stream is private: the bubble is cleared and deltas are muted, so the
-      // strict-JSON verdict (and the corrective nudge round) can never leak
-      // into the user-visible chat.
+      // stream is private: deltas and reasoning are muted, so the strict-JSON
+      // verdict (and the corrective nudge round) can never leak into the
+      // user-visible chat. The answer bubble is NOT cleared: it keeps the
+      // already streamed text (and its typewriter) while the check runs; the
+      // authoritative `onAssistant` finale replaces it only if it changed.
       const reflectionRound = async (prompt: string): Promise<void> => {
         finalText = "";
         lastAssistantText = "";
         truncatedRound = false;
         roundToolCalls = 0;
-        callbacks.onAssistantStreamClear?.();
         privateStream = true;
         try {
           await withTurnEditedPaths(turnEditedPaths, () =>

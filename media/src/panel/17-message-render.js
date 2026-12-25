@@ -215,13 +215,14 @@
     // only when a large backlog builds up. A small wobble keeps it human.
     let speed = STREAM_BASE_CHARS_PER_SEC;
     if (state.finishing) {
-      if (backlog > 1800) {
-        // A huge burst right before Done would take too long — settle it.
+      if (backlog > 16000) {
+        // Only a truly huge burst is settled instantly — a gateway that
+        // buffers the whole answer still gets the typewriter (bounded ~1.5s).
         state.body.innerHTML = renderInlineMarkdown(state.raw);
         stopAssistantStreaming(el);
         return;
       }
-      speed = Math.max(180, Math.min(1400, backlog / 1.1));
+      speed = Math.max(180, Math.min(8000, backlog / 1.4));
     } else if (backlog > 120) {
       speed = STREAM_BASE_CHARS_PER_SEC + (backlog - 120) * 0.8;
       speed = Math.min(speed, STREAM_FAST_CHARS_PER_SEC);
@@ -244,7 +245,7 @@
     state.raf = requestAnimationFrame((nextTs) => streamTypeTick(el, state, nextTs));
   }
 
-  function applyAssistantStreamingContent(el, raw, body) {
+  function applyAssistantStreamingContent(el, raw, body, final = false) {
     const target = String(raw || "");
     let state = STREAM_TYPE_STATES.get(el);
     if (!state) {
@@ -259,9 +260,15 @@
         raf: 0,
         lastTs: 0,
         lastRenderTs: 0,
-        finishing: false,
+        finishing: Boolean(final),
       };
       STREAM_TYPE_STATES.set(el, state);
+      if (state.finishing && state.shown >= state.targetLen) {
+        // Nothing to type out — paint the finished answer without the caret.
+        stopAssistantStreaming(el);
+        body.innerHTML = renderInlineMarkdown(target);
+        return;
+      }
       el.classList.add("is-streaming");
       // Never show an empty assistant bubble: paint the first characters in
       // this same task, then continue typing the rest.
@@ -277,10 +284,15 @@
     state.body = body;
     state.raw = target;
     state.targetLen = target.length;
-    state.finishing = false;
+    state.finishing = Boolean(final);
     if (state.shown > target.length) {
       state.shown = target.length;
       renderStreamingPrefix(el, state, state.shown);
+    }
+    if (state.finishing && state.shown >= state.targetLen && !state.raf) {
+      stopAssistantStreaming(el);
+      body.innerHTML = renderInlineMarkdown(state.raw);
+      return;
     }
     el.classList.add("is-streaming");
     if (state.shown < state.targetLen) {
@@ -375,8 +387,8 @@
     }
     if (role === "assistant" || role === "error") {
       if (role === "assistant" && !prefersReducedMotion()) {
-        if (opts && opts.streaming) {
-          applyAssistantStreamingContent(el, raw, body);
+        if (opts && (opts.streaming || opts.final)) {
+          applyAssistantStreamingContent(el, raw, body, Boolean(opts.final));
           return;
         }
         // assistantDone arriving while the typewriter still has untyped tail
