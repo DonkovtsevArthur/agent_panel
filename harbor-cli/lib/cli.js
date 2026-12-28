@@ -15,8 +15,11 @@
 const fs = require("fs");
 const os = require("os");
 const net = require("net");
+const http = require("http");
+const https = require("https");
 const path = require("path");
 const { spawn, spawnSync } = require("child_process");
+const qr = require("./qr");
 
 const DEFAULT_PORT = 47800;
 const START_TIMEOUT_MS = 20_000;
@@ -62,7 +65,30 @@ function statePaths(stateDir = process.env.HARBOR_WEB_STATE_DIR || path.join(os.
   };
 }
 
-const COMMANDS = new Set(["start", "web", "status", "url", "stop", "logs", "desktop", "help", "version"]);
+const COMMANDS = new Set([
+  "start",
+  "web",
+  "status",
+  "url",
+  "stop",
+  "logs",
+  "desktop",
+  "pair",
+  "devices",
+  "revoke",
+  "help",
+  "version",
+]);
+
+function requireValue(argv, index, flag, inline) {
+  if (inline !== undefined) {
+    if (inline === "") throw new CliUsageError(`Не указан ${flag}`);
+    return { value: inline, nextIndex: index };
+  }
+  const raw = argv[index + 1];
+  if (raw === undefined || raw === "") throw new CliUsageError(`Не указан ${flag}`);
+  return { value: raw, nextIndex: index + 1 };
+}
 
 /** Разбор аргументов командной строки (чистая функция, покрыта тестами). */
 function parseArgs(argv) {
@@ -74,6 +100,14 @@ function parseArgs(argv) {
     help: false,
     version: false,
     lines: null,
+    host: null,
+    allowHosts: [],
+    tlsCert: null,
+    tlsKey: null,
+    name: null,
+    deviceId: null,
+    noQr: false,
+    noPair: false,
   };
   const positional = [];
   for (let i = 0; i < argv.length; i++) {
@@ -88,6 +122,60 @@ function parseArgs(argv) {
     }
     if (arg === "--open" || arg === "-o") {
       result.open = true;
+      continue;
+    }
+    if (arg === "--lan") {
+      result.host = "0.0.0.0";
+      continue;
+    }
+    if (arg === "--localhost" || arg === "--local") {
+      result.host = "127.0.0.1";
+      continue;
+    }
+    if (arg === "--no-qr") {
+      result.noQr = true;
+      continue;
+    }
+    if (arg === "--no-pair") {
+      result.noPair = true;
+      continue;
+    }
+    if (arg === "--host" || arg.startsWith("--host=")) {
+      const inline = arg.startsWith("--host=") ? arg.slice("--host=".length) : undefined;
+      const parsed = requireValue(argv, i, "--host", inline);
+      result.host = parsed.value;
+      i = parsed.nextIndex;
+      continue;
+    }
+    if (arg === "--allow-host" || arg.startsWith("--allow-host=")) {
+      const inline = arg.startsWith("--allow-host=") ? arg.slice("--allow-host=".length) : undefined;
+      const parsed = requireValue(argv, i, "--allow-host", inline);
+      i = parsed.nextIndex;
+      for (const part of parsed.value.split(",")) {
+        const host = part.trim();
+        if (host) result.allowHosts.push(host);
+      }
+      continue;
+    }
+    if (arg === "--tls-cert" || arg.startsWith("--tls-cert=")) {
+      const inline = arg.startsWith("--tls-cert=") ? arg.slice("--tls-cert=".length) : undefined;
+      const parsed = requireValue(argv, i, "--tls-cert", inline);
+      result.tlsCert = parsed.value;
+      i = parsed.nextIndex;
+      continue;
+    }
+    if (arg === "--tls-key" || arg.startsWith("--tls-key=")) {
+      const inline = arg.startsWith("--tls-key=") ? arg.slice("--tls-key=".length) : undefined;
+      const parsed = requireValue(argv, i, "--tls-key", inline);
+      result.tlsKey = parsed.value;
+      i = parsed.nextIndex;
+      continue;
+    }
+    if (arg === "--name" || arg.startsWith("--name=")) {
+      const inline = arg.startsWith("--name=") ? arg.slice("--name=".length) : undefined;
+      const parsed = requireValue(argv, i, "--name", inline);
+      result.name = parsed.value;
+      i = parsed.nextIndex;
       continue;
     }
     if (arg === "--port" || arg.startsWith("--port=")) {
@@ -119,6 +207,23 @@ function parseArgs(argv) {
     } else {
       result.command = "start";
     }
+  }
+  if (result.command === "pair" && result.name === null && positional.length > 0) {
+    result.name = positional.shift();
+  }
+  if (result.command === "revoke" && result.deviceId === null && positional.length > 0) {
+    result.deviceId = positional.shift();
+  }
+  if (Boolean(result.tlsCert) !== Boolean(result.tlsKey)) {
+    throw new CliUsageError("Нужно указать оба флага: --tls-cert и --tls-key");
+  }
+  if (result.command === "revoke" && !result.deviceId) {
+    throw new CliUsageError("Не указан идентификатор устройства: harbor revoke <id>");
+  }
+  const remoteCommands = new Set(["pair", "devices", "revoke"]);
+  if (remoteCommands.has(result.command)) {
+    if (positional.length > 0) throw new CliUsageError(`Лишний аргумент: ${positional[0]}`);
+  } else {
     if (positional.length > 0) result.project = positional.shift();
     if (positional.length > 0) throw new CliUsageError(`Лишний аргумент: ${positional[0]}`);
   }
@@ -131,6 +236,22 @@ function parseArgs(argv) {
 function parseUrlFromLog(text) {
   const match = /"url"\s*:\s*"([^"]+)"/.exec(String(text || ""));
   return match ? match[1] : null;
+}
+
+/** Полная JSON-строка запуска сервера (url, port, host, pairUrls) из лога. */
+function parseServerInfoFromLog(text) {
+  const lines = String(text || "").split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim();
+    if (!line.startsWith("{")) continue;
+    try {
+      const parsed = JSON.parse(line);
+      if (parsed && typeof parsed.url === "string") return parsed;
+    } catch {
+      /* не JSON — пропускаем */
+    }
+  }
+  return null;
 }
 
 function tailLines(text, count) {
@@ -217,6 +338,14 @@ function isDirectory(dir) {
   } catch {
     return false;
   }
+}
+
+/**
+ * Папка проекта из аргумента CLI. Без явного аргумента — null: cwd не
+ * подставляется, Harbor открывается без проекта.
+ */
+function resolveProjectDir(projectArg, cwd = process.cwd()) {
+  return projectArg ? path.resolve(cwd, projectArg) : null;
 }
 
 function isFile(file) {
@@ -318,14 +447,21 @@ async function startWeb(options) {
   if (existing) {
     console.log(`Harbor Desktop (браузер) уже запущен (PID ${existing.pid}):`);
     if (existing.url) console.log(existing.url);
-    console.log("Остановить: harbor stop");
+    if (existing.url && !options.noPair) {
+      console.log("");
+      await printPairing(existing.url, options);
+    }
+    console.log("");
+    printCommands();
     if (options.open && existing.url) openUrl(existing.url);
     return 0;
   }
   cleanupState(state);
 
-  const project = path.resolve(options.project || process.cwd());
-  if (!isDirectory(project)) {
+  // Папку передаём только если её указали явно: папка, из которой запущен CLI,
+  // проектом не считается (иначе в Harbor попадает случайный каталог терминала).
+  const project = resolveProjectDir(options.project);
+  if (project && !isDirectory(project)) {
     console.error(`Папка проекта не найдена: ${project}`);
     return 1;
   }
@@ -336,8 +472,13 @@ async function startWeb(options) {
     console.error(`Некорректный порт: ${String(port)}`);
     return 2;
   }
-  if (port !== 0 && !(await canListen(port))) {
-    console.error(`Порт 127.0.0.1:${port} занят. Укажите другой: harbor web --port ${port + 1}`);
+  // `harbor` одной командой: по умолчанию слушаем сеть (доступ с телефона
+  // только по токену сопряжённого устройства), локальная петля — --localhost.
+  const host = (options.host || process.env.HARBOR_WEB_HOST || "0.0.0.0").trim();
+  const envHost = host || "0.0.0.0";
+  const checkHost = envHost === "0.0.0.0" || envHost === "::" ? "0.0.0.0" : envHost;
+  if (port !== 0 && !(await canListen(port, checkHost))) {
+    console.error(`Порт ${envHost}:${port} занят. Укажите другой: harbor web --port ${port + 1}`);
     return 1;
   }
 
@@ -349,13 +490,17 @@ async function startWeb(options) {
     paths.runtimeDir,
     "--static-dir",
     paths.staticDir,
-    "--project",
-    project,
+    ...(project ? ["--project", project] : []),
     "--port",
     String(port),
+    "--host",
+    envHost,
     "--pick-folder",
     "native",
   ];
+  if (options.tlsCert) serverArgs.push("--tls-cert", options.tlsCert);
+  if (options.tlsKey) serverArgs.push("--tls-key", options.tlsKey);
+  for (const allowed of options.allowHosts || []) serverArgs.push("--allow-host", allowed);
   if (process.env.HARBOR_WEB_DATA_DIR) serverArgs.push("--data-dir", process.env.HARBOR_WEB_DATA_DIR);
 
   const child = spawn(process.execPath, serverArgs, {
@@ -374,9 +519,11 @@ async function startWeb(options) {
   child.unref();
 
   let url = null;
+  let serverInfo = null;
   const deadline = Date.now() + START_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    url = parseUrlFromLog(readText(state.log));
+    serverInfo = parseServerInfoFromLog(readText(state.log));
+    url = serverInfo && serverInfo.url ? serverInfo.url : parseUrlFromLog(readText(state.log));
     if (url) break;
     if (!isProcessAlive(child.pid)) break;
     await sleep(POLL_INTERVAL_MS);
@@ -392,25 +539,54 @@ async function startWeb(options) {
 
   fs.writeFileSync(state.url, url, { mode: 0o600 });
   const actualPort = portFromUrl(url) || port;
+  const pairUrls = Array.isArray(serverInfo && serverInfo.pairUrls) ? serverInfo.pairUrls : [];
+  const scheme = (serverInfo && serverInfo.scheme) || (options.tlsCert ? "https" : "http");
   const meta = {
     pid: child.pid,
     port: actualPort,
+    host: envHost,
+    scheme,
+    pairUrls,
     project,
     version: packageVersion(),
     startedAt: new Date().toISOString(),
   };
   fs.writeFileSync(state.meta, `${JSON.stringify(meta, null, 2)}\n`);
 
-  console.log("Harbor Desktop (браузер) запущен на localhost:");
+  const loopbackOnly = envHost === "127.0.0.1" || envHost === "localhost" || envHost === "::1";
+  console.log(
+    loopbackOnly
+      ? "Harbor Desktop (браузер) запущен на localhost:"
+      : `Harbor Desktop (браузер) запущен (${envHost}, доступ по сети):`,
+  );
   console.log(url);
   console.log("");
-  console.log(`  порт:       127.0.0.1:${actualPort} (только localhost)`);
-  console.log(`  проект:     ${project}`);
+  console.log(`  порт:        ${envHost}:${actualPort}${loopbackOnly ? " (только localhost)" : ` (${scheme.toUpperCase()})`}`);
+  console.log(`  проект:     ${project || "не указан (выберите папку в интерфейсе)"}`);
   console.log(`  PID:        ${child.pid}`);
   console.log(`  лог:        ${state.log}`);
-  console.log("  остановить: harbor stop");
+  if (!options.noPair) {
+    console.log("");
+    await printPairing(url, options);
+  }
+  console.log("");
+  printCommands();
   if (options.open) openUrl(url);
   return 0;
+}
+
+/** Короткая памятка по командам — печатается при запуске сервера. */
+function printCommands() {
+  console.log("Доступные команды:");
+  console.log("  harbor                  запуск + QR для телефона");
+  console.log("  harbor status           состояние сервера и URL");
+  console.log("  harbor url              только URL (с токеном)");
+  console.log("  harbor pair [--name X]  новый QR-код и код сопряжения");
+  console.log("  harbor devices          список сопряжённых устройств");
+  console.log("  harbor revoke <id>      отключить сопряжённое устройство");
+  console.log("  harbor logs [--lines N] последние строки лога");
+  console.log("  harbor stop             остановить сервер");
+  console.log("  harbor --help           все флаги (--localhost, --port, --tls-cert, --tls-key, --allow-host)");
 }
 
 function statusWeb() {
@@ -424,6 +600,10 @@ function statusWeb() {
   console.log(`running: PID ${running.pid}`);
   if (running.url) console.log(running.url);
   else console.log(`URL ещё не получен — смотрите лог: ${state.log}`);
+  if (meta.host && meta.host !== "127.0.0.1") console.log(`адрес: ${meta.host}:${meta.port} (${meta.scheme || "http"})`);
+  if (Array.isArray(meta.pairUrls) && meta.pairUrls.length > 0) {
+    console.log(`сопряжение: ${meta.pairUrls.join(", ")}`);
+  }
   if (meta.project) console.log(`проект: ${meta.project}`);
   console.log(`лог: ${state.log}`);
   return 0;
@@ -468,6 +648,156 @@ function logsWeb(lines) {
   console.log(`Лог: ${state.log}`);
   const tail = tailLines(text, lines);
   if (tail) console.log(tail);
+  return 0;
+}
+
+/** Вызов RPC локального сервера Harbor (авторизация — токен из URL сервера). */
+function rpcCall(serverUrl, cmd, args = {}) {
+  return new Promise((resolve, reject) => {
+    let parsed;
+    try {
+      parsed = new URL(serverUrl);
+    } catch {
+      reject(new Error("Некорректный URL сервера."));
+      return;
+    }
+    const token = parsed.searchParams.get("token") || "";
+    const transport = parsed.protocol === "https:" ? https : http;
+    const payload = JSON.stringify(args || {});
+    const target = `${parsed.protocol}//${parsed.host}/rpc/${encodeURIComponent(cmd)}?token=${encodeURIComponent(token)}`;
+    const req = transport.request(
+      target,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(payload),
+        },
+        // локальный сервер может использовать самоподписанный сертификат
+        rejectUnauthorized: false,
+      },
+      (res) => {
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          body += chunk;
+        });
+        res.on("end", () => {
+          let parsedBody;
+          try {
+            parsedBody = JSON.parse(body);
+          } catch {
+            reject(new Error(`Некорректный ответ сервера (${res.statusCode}).`));
+            return;
+          }
+          if (!parsedBody || !parsedBody.ok) {
+            reject(new Error((parsedBody && parsedBody.error) || "Ошибка команды"));
+            return;
+          }
+          resolve(parsedBody.result);
+        });
+      },
+    );
+    req.on("error", (error) => reject(error));
+    req.end(payload);
+  });
+}
+
+function requireRunningUrl() {
+  const state = statePaths();
+  const running = readRunningServer(state);
+  if (!running || !running.url) {
+    console.error("Сервер не запущен: выполните harbor");
+    return null;
+  }
+  return running;
+}
+
+/**
+ * Создаёт код сопряжения через RPC и печатает код, ссылки и QR (если TTY).
+ * Используется и командой `harbor pair`, и автоматически при запуске `harbor`.
+ */
+async function printPairing(serverUrl, options = {}) {
+  let result;
+  try {
+    result = await rpcCall(serverUrl, "remote_pair_create", {});
+  } catch (error) {
+    console.error(`Не удалось создать код сопряжения: ${error.message}`);
+    return false;
+  }
+  const expiresIn = Math.max(0, Math.round((Date.parse(result.expiresAt) - Date.now()) / 1000));
+  console.log(`Код сопряжения для телефона: ${result.code} (действует ${Math.max(1, Math.ceil(expiresIn / 60))} мин)`);
+  const urls = Array.isArray(result.pairUrls) ? result.pairUrls : [];
+  if (urls.length === 0) {
+    console.log("Сервер слушает только localhost — напрямую с телефона недоступен.");
+    console.log("Запустите без --localhost: harbor stop && harbor");
+    console.log("(или туннелируйте порт и откройте https://<туннель>/pair с этим кодом).");
+    return true;
+  }
+  console.log("");
+  console.log("Откройте на телефоне или отсканируйте QR:");
+  const links = [];
+  for (const pairUrl of urls) {
+    const withName = options.name ? `&name=${encodeURIComponent(options.name)}` : "";
+    // auto=1: после сканирования QR страница сама отправляет форму (без кнопки)
+    links.push(`${pairUrl}?code=${encodeURIComponent(result.code)}${withName}&auto=1`);
+    console.log(`  ${links[links.length - 1]}`);
+  }
+  const qrTarget = links[0];
+  if (qrTarget && !options.noQr) {
+    if (process.stdout.isTTY) {
+      try {
+        console.log("");
+        console.log("Наведите камеру телефона на QR-код:");
+        console.log(qr.renderTerminal(qr.encode(qrTarget)));
+      } catch (error) {
+        console.log(`(QR-код не построен: ${error.message})`);
+      }
+    } else {
+      console.log("(QR-код скрыт: вывод не в терминале — откройте ссылку или запустите harbor в терминале)");
+    }
+  }
+  return true;
+}
+
+async function pairWeb(options) {
+  const running = requireRunningUrl();
+  if (!running) return 1;
+  return (await printPairing(running.url, options)) ? 0 : 1;
+}
+
+async function devicesWeb() {
+  const running = requireRunningUrl();
+  if (!running) return 1;
+  let devices;
+  try {
+    devices = await rpcCall(running.url, "remote_devices_list", {});
+  } catch (error) {
+    console.error(`Не удалось получить список устройств: ${error.message}`);
+    return 1;
+  }
+  if (!Array.isArray(devices) || devices.length === 0) {
+    console.log("Нет сопряжённых устройств.");
+    return 0;
+  }
+  for (const device of devices) {
+    const current = device.current ? " [это устройство]" : "";
+    console.log(`  ${device.id}  ${device.name}${current}`);
+    console.log(`      создано: ${device.createdAt}, активность: ${device.lastSeenAt}`);
+  }
+  return 0;
+}
+
+async function revokeWeb(options) {
+  const running = requireRunningUrl();
+  if (!running) return 1;
+  try {
+    await rpcCall(running.url, "remote_device_revoke", { id: options.deviceId });
+  } catch (error) {
+    console.error(`Не удалось отключить устройство: ${error.message}`);
+    return 1;
+  }
+  console.log(`Устройство ${options.deviceId} отключено.`);
   return 0;
 }
 
@@ -591,8 +921,8 @@ function launchDesktop(options) {
     console.error("JetBrains: Tools → Open Harbor Desktop) или запустите веб-версию: harbor web");
     return 1;
   }
-  const project = path.resolve(options.project || process.cwd());
-  if (!isDirectory(project)) {
+  const project = resolveProjectDir(options.project);
+  if (project && !isDirectory(project)) {
     console.error(`Папка проекта не найдена: ${project}`);
     return 1;
   }
@@ -600,10 +930,10 @@ function launchDesktop(options) {
   let args;
   if (process.platform === "darwin") {
     command = "open";
-    args = [target, "--args", "--project", project];
+    args = project ? [target, "--args", "--project", project] : [target];
   } else {
     command = target;
-    args = ["--project", project];
+    args = project ? ["--project", project] : [];
   }
   try {
     const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: false });
@@ -616,7 +946,7 @@ function launchDesktop(options) {
     return 1;
   }
   console.log(`Открываю Harbor Desktop: ${target}`);
-  console.log(`  проект: ${project}`);
+  console.log(`  проект: ${project || "не указан (выберите папку в интерфейсе)"}`);
   return 0;
 }
 
@@ -625,8 +955,16 @@ function usage() {
     "Harbor Agents — локальная веб-версия и запуск Harbor Desktop из терминала",
     "",
     "Использование:",
-    "  harbor [папка] [--port N] [--open]      запустить веб-версию (то же, что harbor web)",
-    "  harbor web [папка] [--port N] [--open]  поднять локальный сервер (127.0.0.1) и напечатать URL",
+    "  harbor [папка] [--port N] [--open]      запустить сервер и сразу показать QR для телефона",
+    "  harbor web [папка] [--port N] [--open]  то же (алиас)",
+    "  harbor web --localhost                  слушать только localhost (без доступа из сети)",
+    "  harbor web --host <addr>                слушать конкретный адрес/имя",
+    "  harbor web --tls-cert <file> --tls-key <file>  HTTPS для доступа по сети",
+    "  harbor web --allow-host <name>          разрешить имя хоста (туннель, домен LAN)",
+    "  harbor web --no-pair                    не создавать код сопряжения при старте",
+    "  harbor pair [--name <метка>] [--no-qr]  новый код и QR для входа с телефона",
+    "  harbor devices                          список сопряжённых устройств",
+    "  harbor revoke <id>                      отключить сопряжённое устройство",
     "  harbor desktop [папка]                  открыть установленный Harbor Desktop на папке",
     "  harbor status                           состояние сервера и URL",
     "  harbor url                              только URL (с токеном)",
@@ -634,8 +972,17 @@ function usage() {
     "  harbor stop                             остановить сервер",
     "  harbor --version, harbor --help",
     "",
+    "Без папки Harbor запускается без проекта — папку можно выбрать в интерфейсе;",
+    "папка, из которой запущен harbor, проектом не считается.",
+    "",
+    "По умолчанию `harbor` слушает сеть (0.0.0.0), сразу печатает URL для браузера",
+    "на компьютере и QR/ссылку для подключения телефона (код действует 10 минут).",
+    "С телефона нужен токен сопряжённого устройства (на диске — только его хеш);",
+    "отключается командой `harbor revoke`.",
+    "",
     "Переменные окружения:",
     "  HARBOR_WEB_PORT        порт (по умолчанию 47800)",
+    "  HARBOR_WEB_HOST        адрес прослушивания (по умолчанию 0.0.0.0)",
     "  HARBOR_WEB_STATE_DIR   каталог pid/url/лога (по умолчанию ~/.harbor)",
     "  HARBOR_WEB_DATA_DIR    каталог данных (по умолчанию общий с Desktop и плагином)",
     "",
@@ -679,6 +1026,12 @@ async function main(argv) {
       return stopWeb();
     case "logs":
       return logsWeb(options.lines ?? 40);
+    case "pair":
+      return pairWeb(options);
+    case "devices":
+      return devicesWeb();
+    case "revoke":
+      return revokeWeb(options);
     default:
       console.error(usage());
       return 2;
@@ -689,6 +1042,7 @@ module.exports = {
   CliUsageError,
   parseArgs,
   parseUrlFromLog,
+  parseServerInfoFromLog,
   compareVersions,
   tailLines,
   distPaths,
@@ -696,6 +1050,7 @@ module.exports = {
   findDesktopTarget,
   desktopBaseDir,
   locateDesktop,
+  resolveProjectDir,
   usage,
   main,
 };

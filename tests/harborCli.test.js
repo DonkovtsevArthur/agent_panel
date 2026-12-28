@@ -54,6 +54,14 @@ test("parseArgs: help/version", () => {
   assert.equal(cli.parseArgs(["version"]).version, true);
 });
 
+test("resolveProjectDir: без папки проект не подставляется из cwd", () => {
+  assert.equal(cli.resolveProjectDir(null, "/some/cwd"), null);
+  assert.equal(cli.resolveProjectDir(undefined, "/some/cwd"), null);
+  assert.equal(cli.resolveProjectDir("", "/some/cwd"), null);
+  assert.equal(cli.resolveProjectDir("my-project", "/some/cwd"), path.resolve("/some/cwd", "my-project"));
+  assert.equal(cli.resolveProjectDir("/abs/path", "/some/cwd"), path.resolve("/abs/path"));
+});
+
 test("parseArgs: ошибки использования", () => {
   assert.throws(() => cli.parseArgs(["--port"]), cli.CliUsageError);
   assert.throws(() => cli.parseArgs(["--port", "abc"]), cli.CliUsageError);
@@ -158,4 +166,71 @@ test("harbor-cli/package.json: файлы и bin на месте", () => {
   assert.ok(pkg.files.includes("lib"));
   assert.ok(pkg.files.includes("dist"));
   assert.ok(fs.existsSync(path.join(__dirname, "..", "harbor-cli", "bin", "harbor.js")));
+});
+
+test("parseArgs: удалённый доступ (--lan/--host/--allow-host/--tls-*)", () => {
+  const lan = cli.parseArgs(["web", "--lan", "--port", "5001"]);
+  assert.equal(lan.host, "0.0.0.0");
+  assert.equal(lan.port, 5001);
+  assert.deepEqual(lan.allowHosts, []);
+
+  const host = cli.parseArgs(["web", "--host=192.168.1.20", "--allow-host", "a.example,*.b.example"]);
+  assert.equal(host.host, "192.168.1.20");
+  assert.deepEqual(host.allowHosts, ["a.example", "*.b.example"]);
+
+  const tls = cli.parseArgs(["web", "--tls-cert", "/c.pem", "--tls-key=/k.pem"]);
+  assert.equal(tls.tlsCert, "/c.pem");
+  assert.equal(tls.tlsKey, "/k.pem");
+});
+
+test("parseArgs: pair/devices/revoke", () => {
+  const pair = cli.parseArgs(["pair", "--name", "iPhone"]);
+  assert.equal(pair.command, "pair");
+  assert.equal(pair.name, "iPhone");
+  const pairPositional = cli.parseArgs(["pair", "Pixel"]);
+  assert.equal(pairPositional.name, "Pixel");
+  assert.equal(cli.parseArgs(["devices"]).command, "devices");
+  const revoke = cli.parseArgs(["revoke", "abcd1234"]);
+  assert.equal(revoke.command, "revoke");
+  assert.equal(revoke.deviceId, "abcd1234");
+});
+
+test("parseArgs: ошибки удалённого доступа", () => {
+  assert.throws(() => cli.parseArgs(["web", "--tls-cert", "/c.pem"]), cli.CliUsageError);
+  assert.throws(() => cli.parseArgs(["web", "--host"]), cli.CliUsageError);
+  assert.throws(() => cli.parseArgs(["revoke"]), cli.CliUsageError);
+  assert.throws(() => cli.parseArgs(["revoke", "id1", "extra"]), cli.CliUsageError);
+});
+
+test("parseServerInfoFromLog: достаёт host/pairUrls/scheme", () => {
+  const log = [
+    "starting...",
+    JSON.stringify({ url: "http://127.0.0.1:47800/?token=t", port: 47800, host: "0.0.0.0", pairUrls: ["http://192.168.1.5:47800/pair"] }),
+  ].join("\n");
+  const info = cli.parseServerInfoFromLog(log);
+  assert.equal(info.host, "0.0.0.0");
+  assert.deepEqual(info.pairUrls, ["http://192.168.1.5:47800/pair"]);
+  assert.equal(cli.parseServerInfoFromLog("no json"), null);
+});
+
+test("parseArgs: --no-qr и памятка по командам", () => {
+  const pair = cli.parseArgs(["pair", "--name", "iPhone", "--no-qr"]);
+  assert.equal(pair.noQr, true);
+  assert.equal(pair.name, "iPhone");
+  assert.equal(cli.parseArgs(["pair"]).noQr, false);
+  const help = cli.usage();
+  for (const command of ["harbor pair", "harbor devices", "harbor revoke", "harbor stop"]) {
+    assert.ok(help.includes(command), `usage should mention ${command}`);
+  }
+  assert.match(help, /QR/);
+});
+
+test("parseArgs: --localhost и --no-pair (запуск одной командой)", () => {
+  assert.equal(cli.parseArgs(["web", "--localhost"]).host, "127.0.0.1");
+  assert.equal(cli.parseArgs(["web", "--local"]).host, "127.0.0.1");
+  assert.equal(cli.parseArgs(["web"]).host, null);
+  assert.equal(cli.parseArgs(["web", "--no-pair"]).noPair, true);
+  assert.equal(cli.parseArgs(["web"]).noPair, false);
+  // без флагов host не задан — startWeb выбирает сеть (0.0.0.0) по умолчанию
+  assert.ok(cli.usage().includes("0.0.0.0"));
 });

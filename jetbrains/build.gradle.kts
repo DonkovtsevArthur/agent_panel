@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.harbor.agents"
-version = "2.1.132"
+version = "2.1.133"
 
 repositories {
     mavenCentral()
@@ -69,6 +69,10 @@ intellijPlatform {
         )
         changeNotes.set(
             """
+            <b>2.1.133</b>
+            <ul>
+              <li>Планировщик задач в Harbor Desktop (Desktop/Web): задачи-промпты агенту и shell-команды для любой папки проекта, cron-расписания с пресетами и шаблонами, история запусков, уведомления и инструмент агента <code>schedule_task</code></li>
+            </ul>
             <b>2.1.132</b>
             <ul>
               <li>Исправление <code>Param Incorrect</code> у моделей Xiaomi MiMo применяется и в прокси провайдера (Pi-рантайм)</li>
