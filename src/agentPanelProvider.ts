@@ -5165,6 +5165,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
                   ...(typeof event.agentDepth === "number"
                     ? { agentDepth: event.agentDepth }
                     : {}),
+                  ...(event.agentModel ? { agentModel: event.agentModel } : {}),
                   ...(event.agentUsage ? { agentUsage: event.agentUsage } : {}),
                   ...(typeof event.durationMs === "number" &&
                   event.durationMs >= 0

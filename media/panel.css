@@ -10361,6 +10361,314 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   }
 }
 
+/* Sub-agent cards v2: role visuals, live activity, result digest, transcript
+   and the compact done pill. Colours are fixed mid-tones so they read on both
+   the dark and light editor themes (tinted via color-mix with the surface). */
+.subagent-orchestration {
+  --sa-explorer: #4da3d8;
+  --sa-reviewer: #e2a33f;
+  --sa-tester: #67b168;
+  --sa-fixer: #9a86d6;
+  --sa-designer: #e07fa3;
+  --sa-generic: var(--vscode-foreground, #cccccc);
+  --sa-ok: var(--vscode-testing-iconPassed, #89d185);
+  --sa-error: var(--vscode-errorForeground, #f14c4c);
+  --sa-accent: var(--vscode-focusBorder, #3794ff);
+}
+.subagent-orchestration.is-pill {
+  border-radius: 999px;
+}
+.subagent-orchestration.is-pill .subagent-orchestration-head {
+  padding: 6px 12px;
+}
+.subagent-orchestration-icon.is-done {
+  color: var(--sa-ok);
+  opacity: 1;
+}
+.subagent-orchestration-wait {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 12px;
+  opacity: 0.72;
+}
+.sa-pill-minis {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 4px;
+}
+.sa-role-mini {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--sa-generic) 9%, transparent);
+}
+.sa-role-mini .material-symbols-outlined {
+  font-size: 11px;
+}
+
+.subagent-card-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 1;
+  font-size: inherit;
+  background: color-mix(in srgb, var(--sa-generic) 9%, transparent);
+}
+.subagent-card-icon .material-symbols-outlined {
+  font-size: 15px;
+}
+.subagent-card-icon.role-explorer,
+.sa-role-mini.role-explorer {
+  color: var(--sa-explorer);
+  background: color-mix(in srgb, var(--sa-explorer) 16%, transparent);
+}
+.subagent-card-icon.role-reviewer,
+.sa-role-mini.role-reviewer {
+  color: var(--sa-reviewer);
+  background: color-mix(in srgb, var(--sa-reviewer) 16%, transparent);
+}
+.subagent-card-icon.role-tester,
+.sa-role-mini.role-tester {
+  color: var(--sa-tester);
+  background: color-mix(in srgb, var(--sa-tester) 16%, transparent);
+}
+.subagent-card-icon.role-fixer,
+.sa-role-mini.role-fixer {
+  color: var(--sa-fixer);
+  background: color-mix(in srgb, var(--sa-fixer) 16%, transparent);
+}
+.subagent-card-icon.role-designer,
+.sa-role-mini.role-designer {
+  color: var(--sa-designer);
+  background: color-mix(in srgb, var(--sa-designer) 16%, transparent);
+}
+.subagent-card-icon.role-generic,
+.sa-role-mini.role-generic {
+  color: var(--sa-generic);
+  background: color-mix(in srgb, var(--sa-generic) 9%, transparent);
+}
+.subagent-card[data-status="error"] .subagent-card-icon {
+  color: var(--sa-error);
+}
+
+.subagent-card-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.sa-status-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sa-ok);
+}
+.sa-status-dot.is-live {
+  background: var(--sa-accent);
+  animation: subagent-pulse 1.6s ease-out infinite;
+}
+.sa-status-dot.is-error {
+  background: var(--sa-error);
+}
+@keyframes subagent-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sa-accent) 55%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.sa-spinner {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--sa-accent) 30%, transparent);
+  border-top-color: var(--sa-accent);
+  animation: subagent-spin 0.9s linear infinite;
+}
+.sa-activity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--vscode-editor-background, transparent) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 9%, transparent);
+  font-size: 12px;
+}
+.sa-tool {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--sa-accent) 16%, transparent);
+  white-space: nowrap;
+}
+.sa-activity-text {
+  opacity: 0.8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.sa-activity-time {
+  margin-left: auto;
+  opacity: 0.55;
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sa-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  opacity: 0.88;
+}
+.sa-result-icon {
+  flex: none;
+  font-size: 14px;
+  color: var(--sa-ok);
+  margin-top: 1px;
+}
+.sa-result[data-status="error"] .sa-result-icon {
+  color: var(--sa-error);
+}
+.sa-result[data-status="cancelled"] .sa-result-icon {
+  color: var(--vscode-descriptionForeground, #999999);
+}
+.sa-result-text {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.sa-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+  background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0.9;
+}
+.subagent-card-foot {
+  font-size: 11px;
+}
+.sa-foot-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sa-foot-actions .subagent-card-stop {
+  margin-left: 0;
+}
+.sa-foot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sa-foot-btn:hover {
+  border-color: var(--sa-accent);
+  background: color-mix(in srgb, var(--sa-accent) 12%, transparent);
+}
+.sa-foot-btn .sa-foot-chevron {
+  font-size: 14px;
+}
+
+.sa-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px dashed color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+}
+.sa-transcript[hidden] {
+  display: none;
+}
+.sa-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+.sa-step:hover {
+  background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
+}
+.sa-step-icon {
+  flex: none;
+  font-size: 14px;
+  color: var(--sa-ok);
+}
+.sa-step-icon.is-spinning {
+  animation: subagent-spin 1.2s linear infinite;
+}
+.sa-step[data-status="error"] .sa-step-icon {
+  color: var(--sa-error);
+}
+.sa-step-tool {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11px;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+.sa-step-arg {
+  opacity: 0.68;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.sa-step-ms {
+  margin-left: auto;
+  opacity: 0.5;
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sa-spinner,
+  .sa-status-dot.is-live,
+  .sa-step-icon.is-spinning {
+    animation: none;
+  }
+}
+
 /* Motion: subtle press feedback for frequent controls. Uses the individual
    `scale` property so it never clobbers transform-based layout/animations. */
 .icon-btn,

@@ -1777,6 +1777,7 @@ export function createPiSpawnAgentTool(
         name,
         ...(rolePolicy ? { role: roleInput } : {}),
         depth: childDepth,
+        ...(agentModel ? { model: agentModel } : {}),
         status,
         durationMs,
         outputTokens,
@@ -2913,6 +2914,9 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
                 : {}),
               ...(typeof spawnDetails.depth === "number"
                 ? { agentDepth: spawnDetails.depth }
+                : {}),
+              ...(spawnDetails.model
+                ? { agentModel: String(spawnDetails.model) }
                 : {}),
               ...(typeof spawnDetails.outputTokens === "number" ||
               typeof spawnDetails.durationMs === "number"

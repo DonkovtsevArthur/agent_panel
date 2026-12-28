@@ -159,6 +159,7 @@ test("child steps stream to onStep with parent link, agent identity and namespac
   assert.equal(completion.agentId, result.details.agentId);
   assert.equal(completion.agentName, result.details.name);
   assert.equal(completion.agentRole, "fixer");
+  assert.equal(completion.agentModel, "model-x");
   assert.equal(completion.agentUsage.outputTokens, 9);
   assert.ok(completion.agentUsage.durationMs >= 0);
   assert.match(completion.resultPreview, /child final answer/);
@@ -181,6 +182,7 @@ test("step contracts and both hosts carry sub-agent fields", () => {
     "agentName",
     "agentRole",
     "agentDepth",
+    "agentModel",
     "agentUsage",
   ]) {
     assert.ok(steps.includes(`${field}?`), `AgentStepEvent has ${field}`);
@@ -197,6 +199,7 @@ test("step contracts and both hosts carry sub-agent fields", () => {
       "agentName",
       "agentRole",
       "agentDepth",
+      "agentModel",
       "agentUsage",
     ]) {
       assert.ok(src.includes(field), `${host} copies ${field}`);

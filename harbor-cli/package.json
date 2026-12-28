@@ -1,6 +1,6 @@
 {
   "name": "harbor-agents",
-  "version": "2.9.224",
+  "version": "2.9.225",
   "description": "Harbor Agents CLI: локальная веб-версия Harbor Desktop (127.0.0.1) и запуск установленного Desktop из терминала",
   "license": "MIT",
   "bin": {

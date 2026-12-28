@@ -2,7 +2,7 @@
   "name": "vscode-agent-panel",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "2.9.224",
+  "version": "2.9.225",
   "publisher": "DonkovtsevArthur",
   "license": "MIT",
   "repository": {

@@ -1990,6 +1990,202 @@
   // Derived purely from the step DOM already in the turn (spawn_agent cards
   // + nested child steps), so it survives reload / history restore.
   const subagentStartedAtByKey = new Map();
+  // Agent ids whose child transcript is expanded in the orchestration card.
+  // Module-level so the state survives the card's innerHTML re-renders.
+  const expandedSubagentTranscripts = new Set();
+
+  // Role visuals + capability chips mirror src/subagentRoles.ts (the child's
+  // tool policy: read-only roles never edit; test-runner keeps the shell).
+  const SUBAGENT_ROLE_META = {
+    explorer: {
+      icon: "travel_explore",
+      cls: "explorer",
+      known: true,
+      readonly: true,
+      shell: false,
+    },
+    "code-reviewer": {
+      icon: "fact_check",
+      cls: "reviewer",
+      known: true,
+      readonly: true,
+      shell: false,
+    },
+    "test-runner": {
+      icon: "science",
+      cls: "tester",
+      known: true,
+      readonly: true,
+      shell: true,
+    },
+    fixer: {
+      icon: "build",
+      cls: "fixer",
+      known: true,
+      readonly: false,
+      shell: true,
+    },
+    "ui-designer": {
+      icon: "palette",
+      cls: "designer",
+      known: true,
+      readonly: false,
+      shell: true,
+    },
+  };
+
+  function subagentRoleMeta(role) {
+    const key = String(role || "")
+      .trim()
+      .toLowerCase();
+    return (
+      SUBAGENT_ROLE_META[key] || {
+        icon: "smart_toy",
+        cls: "generic",
+        known: false,
+        readonly: false,
+        shell: false,
+      }
+    );
+  }
+
+  function subagentCapabilityChips(role) {
+    const meta = subagentRoleMeta(role);
+    if (!meta.known) {
+      return [];
+    }
+    const chips = [
+      meta.readonly ? t("subagentCapReadonly") : t("subagentCapEdit"),
+    ];
+    if (meta.shell) {
+      chips.push(t("subagentCapShell"));
+    }
+    return chips;
+  }
+
+  /** Human tool name without the `mcp__<server>__` prefix. */
+  function subagentToolShortName(name) {
+    const raw = String(name || "");
+    if (raw.startsWith("mcp__")) {
+      const parts = raw.split("__");
+      return parts.slice(2).join("__") || parts[parts.length - 1] || raw;
+    }
+    return raw;
+  }
+
+  /** Best-effort short arg hint (task/query/jql/url/path/command/…) from argsPreview. */
+  function subagentArgHint(argsPreview) {
+    const raw = String(argsPreview || "").trim();
+    if (!raw) {
+      return "";
+    }
+    const keys = [
+      "task",
+      "query",
+      "queries",
+      "jql",
+      "url",
+      "path",
+      "relativePath",
+      "file_path",
+      "command",
+      "commands",
+      "prompt",
+      "question",
+      "issueKey",
+      "key",
+      "id",
+    ];
+    let args = null;
+    try {
+      args = JSON.parse(raw);
+    } catch {
+      const m = raw.match(
+        /"(?:task|query|jql|url|path|relativePath|file_path|command|prompt|question|issueKey|key|id)"\s*:\s*"((?:\\.|[^"\\])*)/
+      );
+      if (m) {
+        return m[1].replace(/\\"/g, '"').trim();
+      }
+      return "";
+    }
+    if (!args || typeof args !== "object") {
+      return "";
+    }
+    for (const key of keys) {
+      const v = args[key];
+      if (typeof v === "string" && v.trim()) {
+        return v.trim();
+      }
+      if (Array.isArray(v) && v.length) {
+        const first = v[0];
+        if (typeof first === "string" && first.trim()) {
+          return first.trim();
+        }
+        if (first && typeof first === "object") {
+          const p = first.path || first.file_path || first.url;
+          if (typeof p === "string" && p.trim()) {
+            return p.trim();
+          }
+        }
+      }
+    }
+    return "";
+  }
+
+  /** Readable description of one child tool step for the activity line/transcript. */
+  function subagentStepLabel(child) {
+    const human = String(
+      formatToolHumanLabel(
+        child.name,
+        child.argsPreview,
+        child.metrics,
+        child.status,
+        child.resultPreview
+      ) || ""
+    ).trim();
+    const short = subagentToolShortName(child.name);
+    let text = human.replace(/^MCP\s*·\s*/i, "").trim();
+    if (!text || text === short) {
+      const hint = subagentArgHint(child.argsPreview);
+      if (hint) {
+        text = hint;
+      }
+    }
+    return shortSubagentText(text, 80);
+  }
+
+  function parseMetricsAttr(raw) {
+    if (!raw) {
+      return undefined;
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function subagentUsageOf(el) {
+    const raw = String(el.dataset.agentUsage || "");
+    if (!raw) {
+      return null;
+    }
+    try {
+      const usage = JSON.parse(raw);
+      return usage && typeof usage === "object" ? usage : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function cleanSubagentResult(raw) {
+    return String(raw || "")
+      .replace(/^Субагент ошибка:\s*/i, "")
+      .replace(/^Sub-agent error:\s*/i, "")
+      .replace(/^Subagent error:\s*/i, "")
+      .trim();
+  }
 
   function spawnTaskFromPreview(argsPreview) {
     const raw = String(argsPreview || "").trim();
@@ -2049,7 +2245,7 @@
 
   function collectSubagentModels(turn) {
     const spawns = spawnStepsInTurn(turn);
-    const stepCounts = new Map();
+    const childrenByAgent = new Map();
     for (const child of turn.querySelectorAll(
       ".agent-step[data-parent-tool-call-id][data-agent-id]"
     )) {
@@ -2057,7 +2253,22 @@
       if (!id) {
         continue;
       }
-      stepCounts.set(id, (stepCounts.get(id) || 0) + 1);
+      // Only tool steps belong to the transcript; the child's own plan card
+      // has no parentToolCallId and is filtered by step kind.
+      if (String(child.dataset.stepKind || "tool") !== "tool") {
+        continue;
+      }
+      const list = childrenByAgent.get(id) || [];
+      list.push({
+        stepId: String(child.dataset.stepId || ""),
+        name: String(child.dataset.toolName || ""),
+        argsPreview: String(child.dataset.argsPreview || ""),
+        resultPreview: String(child.dataset.resultPreview || ""),
+        status: String(child.dataset.status || "done"),
+        durationMs: Number(child.getAttribute("data-duration-ms")) || 0,
+        metrics: parseMetricsAttr(child.dataset.metrics),
+      });
+      childrenByAgent.set(id, list);
     }
     const now = Date.now();
     const agents = spawns.map((el, index) => {
@@ -2079,16 +2290,35 @@
       } else if (startedAt) {
         elapsedMs = Math.max(0, now - startedAt);
       }
+      const children = childrenByAgent.get(agentId) || [];
+      // Current activity of a running child: the tool step in flight (or the
+      // most recent one) powers the live line on the card.
+      const latest =
+        [...children].reverse().find((c) => c.status === "running") ||
+        children[children.length - 1] ||
+        null;
+      const activity = active && latest
+        ? {
+            tool: subagentToolShortName(latest.name),
+            text: subagentStepLabel(latest),
+          }
+        : null;
       return {
         index,
         agentId,
+        stepKey,
         name: String(el.dataset.agentName || ""),
         role: String(el.dataset.agentRole || ""),
         model: String(el.dataset.agentModel || ""),
         task: shortSubagentText(spawnTaskFromPreview(el.dataset.argsPreview)),
         statusKey,
         active,
-        stepCount: stepCounts.get(agentId) || 0,
+        stepCount: children.length,
+        children,
+        activity,
+        resultPreview: cleanSubagentResult(el.dataset.resultPreview),
+        usage: subagentUsageOf(el),
+        transcriptOpen: expandedSubagentTranscripts.has(agentId),
         elapsedMs,
         startedAt: startedAt || 0,
       };
@@ -2096,6 +2326,7 @@
     const total = agents.length;
     const finished = agents.filter((a) => !a.active).length;
     const activeCount = total - finished;
+    const totalSteps = agents.reduce((sum, a) => sum + a.stepCount, 0);
     let overallMs = 0;
     if (activeCount > 0) {
       const starts = agents
@@ -2107,7 +2338,7 @@
     } else if (total > 0) {
       overallMs = agents.reduce((max, a) => Math.max(max, a.elapsedMs), 0);
     }
-    return { agents, total, finished, activeCount, overallMs };
+    return { agents, total, finished, activeCount, overallMs, totalSteps };
   }
 
   function subagentStatusLabel(statusKey) {
@@ -2125,14 +2356,43 @@
     }
   }
 
+  function renderTranscriptStepHtml(child) {
+    const status = child.status || "done";
+    const icon =
+      status === "error"
+        ? "error"
+        : status === "running"
+          ? "progress_activity"
+          : "check_circle";
+    const short = subagentToolShortName(child.name);
+    const label = subagentStepLabel(child);
+    const duration =
+      child.durationMs > 0 ? formatRunDuration(child.durationMs) : "";
+    return (
+      `<div class="sa-step" data-status="${escapeHtml(status)}">` +
+      `<span class="material-symbols-outlined sa-step-icon${
+        status === "running" ? " is-spinning" : ""
+      }" aria-hidden="true">${icon}</span>` +
+      (short ? `<span class="sa-step-tool">${escapeHtml(short)}</span>` : "") +
+      (label ? `<span class="sa-step-arg">${escapeHtml(label)}</span>` : "") +
+      (duration
+        ? `<span class="sa-step-ms">${escapeHtml(duration)}</span>`
+        : "") +
+      `</div>`
+    );
+  }
+
   function renderSubagentCardHtml(a) {
-    const icon = a.active
+    const role = subagentRoleMeta(a.role);
+    const active = a.active;
+    const statusIcon = active
       ? "progress_activity"
       : a.statusKey === "error"
         ? "error"
         : a.statusKey === "cancelled"
           ? "block"
           : "check_circle";
+    const icon = role.known ? role.icon : statusIcon;
     const title = a.role || a.name || t("toolHumanSpawn", "");
     const badge = a.role && a.name && a.name !== a.role ? a.name : "";
     const duration =
@@ -2141,12 +2401,72 @@
             formatRunDuration(a.elapsedMs)
           )}</span>`
         : `<span class="subagent-card-duration" data-subagent-idx="${a.index}"></span>`;
+    const statusDot =
+      `<span class="sa-status-dot${active ? " is-live" : ""}${
+        a.statusKey === "error" ? " is-error" : ""
+      }" aria-hidden="true"></span>`;
+    const caps = subagentCapabilityChips(a.role)
+      .map((label) => `<span class="sa-chip">${escapeHtml(label)}</span>`)
+      .join("");
+    const activityHtml = active
+      ? `<div class="sa-activity">` +
+        `<span class="sa-spinner" aria-hidden="true"></span>` +
+        (a.activity && a.activity.tool
+          ? `<span class="sa-tool">${escapeHtml(a.activity.tool)}</span>`
+          : "") +
+        `<span class="sa-activity-text">${escapeHtml(
+          a.activity && a.activity.text
+            ? a.activity.text
+            : a.statusKey === "queued"
+              ? t("subagentsStatusQueued")
+              : t("subagentThinking")
+        )}</span>` +
+        (a.stepCount > 0
+          ? `<span class="sa-activity-time">${escapeHtml(
+              t("subagentsStepNo", a.stepCount)
+            )}</span>`
+          : "") +
+        `</div>`
+      : "";
+    const resultText = !active
+      ? shortSubagentText(a.resultPreview, 160)
+      : "";
+    const resultHtml = resultText
+      ? `<div class="sa-result" data-status="${escapeHtml(a.statusKey)}">` +
+        `<span class="material-symbols-outlined sa-result-icon" aria-hidden="true">${statusIcon}</span>` +
+        `<span class="sa-result-text">${escapeHtml(resultText)}</span>` +
+        `</div>`
+      : "";
+    const tokens = Number(a.usage && a.usage.outputTokens);
+    const tokenChip =
+      tokens > 0
+        ? `<span class="sa-chip sa-tokens">${escapeHtml(
+            t("subagentUsage", tokens)
+          )}</span>`
+        : "";
+    const transcriptHtml = a.children.length
+      ? `<div class="sa-transcript" data-subagent-transcript="${escapeHtml(
+          a.agentId
+        )}"${a.transcriptOpen ? "" : " hidden"}>` +
+        a.children.map(renderTranscriptStepHtml).join("") +
+        `</div>`
+      : "";
+    const transcriptBtn = a.children.length
+      ? `<button type="button" class="sa-foot-btn" data-toggle-subagent-transcript="${escapeHtml(
+          a.agentId
+        )}" aria-expanded="${a.transcriptOpen ? "true" : "false"}">` +
+        `<span>${escapeHtml(t("subagentsTranscript"))}</span>` +
+        `<span class="material-symbols-outlined sa-foot-chevron" aria-hidden="true">${
+          a.transcriptOpen ? "expand_less" : "expand_more"
+        }</span>` +
+        `</button>`
+      : "";
     return (
       `<div class="subagent-card" data-agent-id="${escapeHtml(a.agentId)}" data-status="${escapeHtml(a.statusKey)}">` +
       `<div class="subagent-card-head">` +
-      `<span class="material-symbols-outlined subagent-card-icon${
-        a.active ? " is-spinning" : ""
-      }" aria-hidden="true">${icon}</span>` +
+      `<span class="subagent-card-icon role-${escapeHtml(role.cls)}" aria-hidden="true">` +
+      `<span class="material-symbols-outlined">${icon}</span>` +
+      `</span>` +
       `<span class="subagent-card-title">${escapeHtml(title)}</span>` +
       (badge
         ? `<span class="subagent-card-badge">${escapeHtml(badge)}</span>`
@@ -2154,23 +2474,31 @@
       (a.model
         ? `<span class="subagent-card-model">${escapeHtml(a.model)}</span>`
         : "") +
-      `<span class="subagent-card-status">${escapeHtml(
+      `<span class="subagent-card-status">${statusDot}${escapeHtml(
         subagentStatusLabel(a.statusKey)
       )}${duration}</span>` +
       `</div>` +
       (a.task
         ? `<div class="subagent-card-task">${escapeHtml(a.task)}</div>`
         : "") +
+      activityHtml +
+      resultHtml +
       `<div class="subagent-card-foot">` +
+      caps +
       `<span class="subagent-card-steps">${escapeHtml(
         t("subagentsSteps", a.stepCount)
       )}</span>` +
-      (a.active
+      tokenChip +
+      `<span class="sa-foot-actions">` +
+      transcriptBtn +
+      (active
         ? `<button type="button" class="subagent-card-stop" data-agent-id="${escapeHtml(
             a.agentId
           )}">${escapeHtml(t("stopSubagent"))}</button>`
         : "") +
+      `</span>` +
       `</div>` +
+      transcriptHtml +
       `</div>`
     );
   }
@@ -2196,7 +2524,7 @@
       }
       return;
     }
-    const { agents, total, finished, activeCount, overallMs } =
+    const { agents, total, finished, activeCount, overallMs, totalSteps } =
       collectSubagentModels(turn);
     if (!card) {
       card = document.createElement("div");
@@ -2208,27 +2536,65 @@
         turn.appendChild(card);
       }
     }
+    const doneAll = activeCount === 0 && total > 0;
+    // Default state: expanded while work is in flight, compact pill once the
+    // whole group is done — until the user toggles it explicitly.
+    if (card.dataset.collapsedTouched !== "1") {
+      card.dataset.collapsed = doneAll ? "1" : "0";
+    }
     const collapsed = card.dataset.collapsed === "1";
-    const title = activeCount > 0 ? t("subagentsWorking") : t("subagentsIdleTitle");
-    const meta = `${t("subagentsCount", total)} · ${t(
-      "subagentsFinished",
-      finished,
-      total
-    )}`;
+    const title =
+      activeCount > 0 ? t("subagentsWorking") : t("subagentsIdleTitle");
+    const meta =
+      activeCount > 0
+        ? `${t("subagentsCount", total)} · ${t(
+            "subagentsFinished",
+            finished,
+            total
+          )}`
+        : `${t("subagentsFinished", finished, total)}${
+            totalSteps > 0 ? ` · ${t("subagentsSteps", totalSteps)}` : ""
+          }`;
     const overall =
       overallMs > 0
         ? `<span class="subagent-orchestration-elapsed" data-subagent-overall> · ${escapeHtml(
             formatRunDuration(overallMs)
           )}</span>`
         : `<span class="subagent-orchestration-elapsed" data-subagent-overall></span>`;
+    const pillMinis = doneAll
+      ? `<span class="sa-pill-minis">` +
+        agents
+          .map((a) => {
+            const m = subagentRoleMeta(a.role);
+            return (
+              `<span class="sa-role-mini role-${escapeHtml(m.cls)}" aria-hidden="true">` +
+              `<span class="material-symbols-outlined">${m.icon}</span>` +
+              `</span>`
+            );
+          })
+          .join("") +
+        `</span>`
+      : "";
+    const waitHtml =
+      activeCount > 0
+        ? `<div class="subagent-orchestration-wait">` +
+          `<span class="sa-spinner" aria-hidden="true"></span>` +
+          `<span>${escapeHtml(
+            t("subagentsWaitingAgents", activeCount)
+          )}</span>` +
+          `</div>`
+        : "";
     card.innerHTML =
       `<div class="subagent-orchestration-head">` +
       `<button type="button" class="subagent-orchestration-toggle" aria-expanded="${
         collapsed ? "false" : "true"
       }">` +
-      `<span class="material-symbols-outlined subagent-orchestration-icon" aria-hidden="true">account_tree</span>` +
+      `<span class="material-symbols-outlined subagent-orchestration-icon${
+        doneAll ? " is-done" : ""
+      }" aria-hidden="true">${doneAll ? "check_circle" : "account_tree"}</span>` +
       `<span class="subagent-orchestration-title">${escapeHtml(title)}</span>` +
       `<span class="subagent-orchestration-meta">${escapeHtml(meta)}${overall}</span>` +
+      pillMinis +
       `<span class="material-symbols-outlined subagent-orchestration-chevron" aria-hidden="true">${
         collapsed ? "expand_more" : "expand_less"
       }</span>` +
@@ -2248,6 +2614,7 @@
       `<div class="subagent-card-sub">${escapeHtml(
         t("subagentsCoordinating", total)
       )}</div>` +
+      waitHtml +
       `</div>` +
       `</div>` +
       `<div class="subagent-orchestration-children">` +
@@ -2256,13 +2623,20 @@
       `</div>`;
     card.dataset.agentCount = String(total);
     card.dataset.activeCount = String(activeCount);
+    card.dataset.finished = doneAll ? "1" : "0";
     card.classList.toggle("is-collapsed", collapsed);
+    card.classList.toggle("is-pill", doneAll && collapsed);
     const toggle = card.querySelector(".subagent-orchestration-toggle");
     if (toggle) {
       toggle.addEventListener("click", () => {
         const next = card.dataset.collapsed === "1" ? "0" : "1";
         card.dataset.collapsed = next;
+        card.dataset.collapsedTouched = "1";
         card.classList.toggle("is-collapsed", next === "1");
+        card.classList.toggle(
+          "is-pill",
+          next === "1" && card.dataset.finished === "1"
+        );
         toggle.setAttribute("aria-expanded", next === "0" ? "true" : "false");
         const chevron = card.querySelector(".subagent-orchestration-chevron");
         if (chevron) {
@@ -2292,6 +2666,37 @@
           chatId: panelState.activeChatId || "",
           agentId,
         });
+      });
+    }
+    for (const btn of card.querySelectorAll(
+      "[data-toggle-subagent-transcript]"
+    )) {
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const agentId = String(
+          btn.getAttribute("data-toggle-subagent-transcript") || ""
+        );
+        if (!agentId) {
+          return;
+        }
+        const next = btn.getAttribute("aria-expanded") !== "true";
+        btn.setAttribute("aria-expanded", String(next));
+        const chev = btn.querySelector(".sa-foot-chevron");
+        if (chev) {
+          chev.textContent = next ? "expand_less" : "expand_more";
+        }
+        for (const panel of card.querySelectorAll(".sa-transcript")) {
+          if (
+            panel.getAttribute("data-subagent-transcript") === agentId
+          ) {
+            panel.hidden = !next;
+          }
+        }
+        if (next) {
+          expandedSubagentTranscripts.add(agentId);
+        } else {
+          expandedSubagentTranscripts.delete(agentId);
+        }
       });
     }
   }
@@ -2565,6 +2970,13 @@
     }
     if (step.agentModel) {
       el.dataset.agentModel = String(step.agentModel);
+    }
+    if (step.agentUsage) {
+      try {
+        el.dataset.agentUsage = JSON.stringify(step.agentUsage);
+      } catch {
+        /* usage is an optional display hint — ignore unparsable payloads */
+      }
     }
     if (step.kind === "tool") {
       el.dataset.argsPreview = String(step.argsPreview || "");

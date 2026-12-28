@@ -960,6 +960,181 @@ test("a host message drives the DOM: sub-agent orchestration card summarizes par
   assert.ok(!card.classList.contains("is-collapsed"));
 });
 
+test("a host message drives the DOM: sub-agent cards show role chips, live activity, digest and transcript", (t) => {
+  const { window } = bootPanel(t);
+  const spawnStep = (n, extra = {}) => ({
+    role: "tool",
+    text: "⚙ spawn_agent(...)",
+    step: {
+      stepId: `tool:call-${n}`,
+      kind: "tool",
+      toolCallId: `call-${n}`,
+      name: "spawn_agent",
+      argsPreview: JSON.stringify({ task: `task ${n}`, role: "explorer" }),
+      status: "running",
+      agentId: `sub-${n}`,
+      agentName: `agent-${n}`,
+      agentRole: n === 1 ? "explorer" : "code-reviewer",
+      agentDepth: 1,
+      agentModel: "mimo-v2.6-pro max",
+      ...extra,
+    },
+  });
+  const childStep = (n, i, extra = {}) => ({
+    role: "tool",
+    text: "⚙ tool(...)",
+    step: {
+      stepId: `subagent:sub-${n}:tool:t${i}`,
+      kind: "tool",
+      toolCallId: `t${i}`,
+      name: "mcp__jira__jira_get_issue",
+      argsPreview: JSON.stringify({ issueKey: "MFO-1" }),
+      status: "done",
+      parentToolCallId: `call-${n}`,
+      agentId: `sub-${n}`,
+      agentName: `agent-${n}`,
+      agentRole: n === 1 ? "explorer" : "code-reviewer",
+      agentDepth: 1,
+      ...extra,
+    },
+  });
+  hostSays(window, {
+    type: "messagesReplaced",
+    uiMessages: [
+      { role: "user", text: "delegate" },
+      spawnStep(1),
+      childStep(1, 1),
+      childStep(1, 2, { status: "running", durationMs: 0 }),
+      spawnStep(2, {
+        status: "done",
+        durationMs: 2500,
+        resultPreview: "Found 2 defects",
+        agentUsage: { outputTokens: 12, durationMs: 2500 },
+      }),
+      childStep(2, 1, { durationMs: 42, resultPreview: "ok" }),
+    ],
+    selectedModel: "m1",
+    canRegenerate: false,
+  });
+  const doc = window.document;
+  const card = doc.querySelector(".subagent-orchestration");
+  assert.ok(card, "orchestration card rendered");
+  const first = card.querySelector('.subagent-card[data-agent-id="sub-1"]');
+  const firstIcon = first.querySelector(".subagent-card-icon");
+  assert.ok(
+    firstIcon.classList.contains("role-explorer"),
+    "role icon carries the explorer colour class"
+  );
+  assert.ok(
+    first.textContent.includes("read-only"),
+    "read-only role shows a capability chip"
+  );
+  const activity = first.querySelector(".sa-activity");
+  assert.ok(activity, "running card renders the live activity line");
+  assert.ok(
+    activity.querySelector(".sa-tool").textContent.includes("jira_get_issue"),
+    "activity shows the current tool name"
+  );
+  assert.ok(
+    activity.textContent.includes("MFO-1"),
+    "activity falls back to the tool argument hint"
+  );
+  assert.ok(
+    card.querySelector(".subagent-orchestration-wait").textContent.includes(
+      "Waiting for 1 agent"
+    ),
+    "main agent shows how many children it waits for"
+  );
+  const second = card.querySelector('.subagent-card[data-agent-id="sub-2"]');
+  assert.ok(
+    second.querySelector(".sa-result-text").textContent.includes("Found 2 defects"),
+    "done card shows the result digest"
+  );
+  assert.ok(second.textContent.includes("12 tok"), "done card shows token usage");
+  assert.ok(
+    second.querySelector(".subagent-card-icon").classList.contains("role-reviewer"),
+    "code-reviewer role icon has its own class"
+  );
+  const transcript = second.querySelector(".sa-transcript");
+  assert.ok(transcript, "done card renders the child transcript");
+  assert.equal(transcript.hidden, true, "transcript starts collapsed");
+  assert.ok(
+    transcript.textContent.includes("jira_get_issue"),
+    "transcript lists the child tool steps"
+  );
+  const btn = second.querySelector("[data-toggle-subagent-transcript]");
+  assert.ok(btn, "transcript toggle exists");
+  btn.click();
+  assert.equal(transcript.hidden, false, "click expands the transcript");
+  assert.equal(btn.getAttribute("aria-expanded"), "true");
+  btn.click();
+  assert.equal(transcript.hidden, true, "second click collapses it");
+});
+
+test("a host message drives the DOM: finished sub-agent group becomes a compact pill", (t) => {
+  const { window } = bootPanel(t);
+  hostSays(window, {
+    type: "messagesReplaced",
+    uiMessages: [
+      { role: "user", text: "delegate" },
+      {
+        role: "tool",
+        text: "⚙ spawn_agent(...)",
+        step: {
+          stepId: "tool:call-1",
+          kind: "tool",
+          toolCallId: "call-1",
+          name: "spawn_agent",
+          argsPreview: JSON.stringify({ task: "done task", role: "fixer" }),
+          status: "done",
+          durationMs: 1500,
+          resultPreview: "patched",
+          agentId: "sub-1",
+          agentName: "fixer-1",
+          agentRole: "fixer",
+          agentDepth: 1,
+        },
+      },
+      {
+        role: "tool",
+        text: "⚙ read_files(...)",
+        step: {
+          stepId: "subagent:sub-1:tool:t1",
+          kind: "tool",
+          toolCallId: "t1",
+          name: "read_files",
+          argsPreview: JSON.stringify({ path: "src/a.ts" }),
+          status: "done",
+          parentToolCallId: "call-1",
+          agentId: "sub-1",
+          agentName: "fixer-1",
+          agentRole: "fixer",
+          agentDepth: 1,
+        },
+      },
+    ],
+    selectedModel: "m1",
+    canRegenerate: false,
+  });
+  const doc = window.document;
+  const card = doc.querySelector(".subagent-orchestration");
+  assert.ok(card, "orchestration card rendered");
+  assert.ok(card.classList.contains("is-collapsed"), "finished group starts collapsed");
+  assert.ok(card.classList.contains("is-pill"), "collapsed finished group is a pill");
+  const head = card.querySelector(".subagent-orchestration-head");
+  assert.ok(head.textContent.includes("1/1 finished"));
+  assert.ok(head.textContent.includes("1 step"));
+  const fixerCard = card.querySelector('.subagent-card[data-agent-id="sub-1"]');
+  assert.ok(fixerCard.textContent.includes("edits"), "edit role shows its capability");
+  assert.ok(fixerCard.textContent.includes("shell"));
+  const toggle = card.querySelector(".subagent-orchestration-toggle");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  toggle.click();
+  assert.ok(!card.classList.contains("is-collapsed"), "click expands the group");
+  assert.ok(!card.classList.contains("is-pill"));
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+});
+
 test("a host message drives the DOM: root and child plans render as separate cards", async (t) => {
   const { window, posted } = bootPanel(t);
   hostSays(window, {
