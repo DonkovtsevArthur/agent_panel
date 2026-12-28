@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Harbor — прогресс спеки над композером (макет)</title>
+<style>
+  :root {
+    --bg: #1e1e1e;
+    --widget: #252526;
+    --fg: #cccccc;
+    --desc: #9d9d9d;
+    --line: rgba(204, 204, 204, 0.14);
+    --accent: #4da3ff;
+    --ok: #89d185;
+    --warn: #cca700;
+    --err: #f48771;
+    --track: rgba(204, 204, 204, 0.18);
+    --composer: #2b2b2c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px;
+    background: #141414;
+    color: var(--fg);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 18px; color: #e6e6e6; }
+  .grid { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  .case { width: 420px; }
+  .case > .cap {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--desc); margin: 0 0 8px;
+  }
+  .panel {
+    background: var(--bg);
+    border: 1px solid #333;
+    border-radius: 8px;
+    padding: 12px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .feed { flex: 1; min-height: 62px; display: flex; flex-direction: column; gap: 8px; justify-content: flex-end; }
+  .bubble {
+    align-self: flex-end; max-width: 82%;
+    background: #2d3b4d; color: #dce6f2;
+    border-radius: 10px 10px 2px 10px;
+    padding: 7px 10px; font-size: 12px;
+  }
+  .bubble.agent { align-self: flex-start; background: #2a2a2b; color: var(--fg); border-radius: 10px 10px 10px 2px; }
+
+  /* ---------- Spec progress dock (над композером) ---------- */
+  .spec-dock { display: flex; flex-direction: column; direction: rtl; }
+  .spec-dock > * { direction: ltr; }
+  .spec-dock-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .spec-dock-head {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 8px 3px 5px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--widget);
+    color: var(--fg);
+    font: inherit; font-size: 12px;
+    cursor: pointer; user-select: none; flex-shrink: 0;
+  }
+  .spec-dock-head:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+
+  .spec-ring { width: 16px; height: 16px; flex-shrink: 0; display: block; transform: rotate(-90deg); }
+  .spec-ring circle { fill: none; stroke-width: 2.4; }
+  .spec-ring .ring-track { stroke: var(--track); }
+  .spec-ring .ring-val {
+    stroke: var(--accent);
+    stroke-linecap: round;
+    transition: stroke-dashoffset .45s ease;
+  }
+  .spec-dock[data-state="done"] .spec-ring .ring-val { stroke: var(--ok); }
+  .spec-dock[data-state="stale"] .spec-ring .ring-val { stroke: var(--warn); }
+  .spec-dock[data-state="failed"] .spec-ring .ring-val { stroke: var(--err); }
+
+  .spec-dock-label { font-weight: 600; white-space: nowrap; }
+  .spec-dock-counter { color: var(--desc); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .spec-dock-chevron {
+    display: inline-flex; color: var(--desc); transition: transform .15s ease;
+  }
+  .spec-dock.is-open .spec-dock-chevron { transform: rotate(180deg); }
+  .spec-dock-chevron svg { width: 14px; height: 14px; display: block; }
+
+  .spec-dock-current {
+    display: flex; align-items: center; gap: 5px;
+    min-width: 0; flex: 1 1 auto;
+    color: var(--desc); font-size: 12px;
+  }
+  .spec-dock-current-id { color: var(--fg); font-weight: 600; flex-shrink: 0; }
+  .spec-dock-current-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .spin { animation: spin 1.1s linear infinite; transform-origin: 50% 50%; }
+  .spin svg { width: 13px; height: 13px; display: block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .spec-dock-stale {
+    display: inline-flex; align-items: center; gap: 4px;
+    color: var(--warn); font-size: 11px; flex-shrink: 0;
+  }
+
+  /* раскрытая панель */
+  .spec-dock-panel {
+    display: none;
+    margin-top: 6px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--widget);
+    padding: 6px 6px 4px;
+    max-height: 260px; overflow: auto;
+  }
+  .spec-dock.is-open .spec-dock-panel { display: block; }
+  .spec-phase { border-bottom: 1px solid var(--line); }
+  .spec-phase:last-child { border-bottom: 0; }
+  .spec-phase-head {
+    display: flex; align-items: center; gap: 6px;
+    width: 100%; padding: 5px 4px;
+    background: none; border: 0; color: var(--fg);
+    font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+  }
+  .spec-phase-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .spec-phase-count { color: var(--desc); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  .spec-phase-bar { width: 44px; height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; flex-shrink: 0; }
+  .spec-phase-bar > i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+  .spec-phase[data-done="1"] .spec-phase-bar > i { background: var(--ok); }
+
+  .spec-task {
+    display: flex; align-items: baseline; gap: 6px;
+    padding: 2px 4px 2px 22px;
+    font-size: 12px; color: var(--desc);
+  }
+  .spec-task-id { color: var(--desc); font-variant-numeric: tabular-nums; flex-shrink: 0; min-width: 30px; }
+  .spec-task-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .spec-task[data-status="done"] { color: color-mix(in srgb, var(--desc) 70%, transparent); }
+  .spec-task[data-status="done"] .spec-task-id { color: var(--ok); }
+  .spec-task[data-status="in_progress"] { color: var(--fg); }
+  .spec-task[data-status="in_progress"] .spec-task-id { color: var(--accent); }
+  .spec-task[data-status="blocked"] .spec-task-id { color: var(--warn); }
+
+  /* композер */
+  .composer {
+    border: 1px solid #3a3a3a; border-radius: 8px; background: var(--composer);
+    padding: 8px 10px; color: var(--desc); font-size: 12px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .composer .grow { flex: 1; }
+  .composer .pin {
+    display: inline-flex; align-items: center; gap: 4px; font-size: 11px;
+    color: var(--desc); border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px;
+  }
+
+  /* легенда */
+  .legend { margin-top: 22px; color: var(--desc); font-size: 12px; max-width: 900px; }
+  .legend code { background: #252526; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>Спека SDD — кольцо прогресса в виджете над композером</h1>
+
+<div class="grid">
+
+  <!-- 1. Активное выполнение -->
+  <div class="case">
+    <p class="cap">1 — идёт работа (свёрнутый пилл)</p>
+    <div class="panel">
+      <div class="feed">
+        <div class="bubble">Реализуй спеки worktree-sessions по tasks.md</div>
+        <div class="bubble agent">Продолжаю Phase 2: подключил workspaceRoot в turn runner…</div>
+      </div>
+
+      <div class="spec-dock" data-state="running">
+        <div class="spec-dock-row">
+          <button class="spec-dock-head" aria-expanded="false">
+            <svg class="spec-ring" viewBox="0 0 20 20">
+              <circle class="ring-track" cx="10" cy="10" r="7.5"></circle>
+              <circle class="ring-val" cx="10" cy="10" r="7.5"
+                      stroke-dasharray="47.12" stroke-dashoffset="10.37"></circle>
+            </svg>
+            <span class="spec-dock-label">SDD-WT-001</span>
+            <span class="spec-dock-counter">14/18 · 78%</span>
+            <span class="spec-dock-chevron">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
+            </span>
+          </button>
+          <span class="spec-dock-current">
+            <span class="spin">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+                <path d="M12 3a9 9 0 1 0 9 9" />
+              </svg>
+            </span>
+            <span class="spec-dock-current-id">T-2.4</span>
+            <span class="spec-dock-current-text">Review/правки в worktree</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="composer"><span class="grow">Напишите сообщение…</span><span class="pin">📌 worktree</span></div>
+    </div>
+  </div>
+
+  <!-- 2. Раскрытая панель -->
+  <div class="case">
+    <p class="cap">2 — раскрытый виджет (фазы и задачи)</p>
+    <div class="panel">
+      <div class="spec-dock is-open" data-state="running">
+        <div class="spec-dock-row">
+          <button class="spec-dock-head" aria-expanded="true">
+            <svg class="spec-ring" viewBox="0 0 20 20">
+              <circle class="ring-track" cx="10" cy="10" r="7.5"></circle>
+              <circle class="ring-val" cx="10" cy="10" r="7.5"
+                      stroke-dasharray="47.12" stroke-dashoffset="10.37"></circle>
+            </svg>
+            <span class="spec-dock-label">SDD-WT-001</span>
+            <span class="spec-dock-counter">14/18 · 78%</span>
+            <span class="spec-dock-chevron">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
+            </span>
+          </button>
+          <span class="spec-dock-current">
+            <span class="spin">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+                <path d="M12 3a9 9 0 1 0 9 9" />
+              </svg>
+            </span>
+            <span class="spec-dock-current-id">T-2.4</span>
+            <span class="spec-dock-current-text">Review/правки в worktree</span>
+          </span>
+        </div>
+
+        <div class="spec-dock-panel">
+          <div class="spec-phase" data-done="1">
+            <button class="spec-phase-head">
+              <span class="spec-phase-name">Phase 0 — Фундамент</span>
+              <span class="spec-phase-count">3/3</span>
+              <span class="spec-phase-bar"><i style="width:100%"></i></span>
+            </button>
+          </div>
+          <div class="spec-phase" data-done="1">
+            <button class="spec-phase-head">
+              <span class="spec-phase-name">Phase 1 — Модель и создание привязки</span>
+              <span class="spec-phase-count">6/6</span>
+              <span class="spec-phase-bar"><i style="width:100%"></i></span>
+            </button>
+          </div>
+          <div class="spec-phase">
+            <button class="spec-phase-head">
+              <span class="spec-phase-name">Phase 2 — Рантайм хода в worktree</span>
+              <span class="spec-phase-count">4/7</span>
+              <span class="spec-phase-bar"><i style="width:57%"></i></span>
+            </button>
+            <div class="spec-task" data-status="done"><span class="spec-task-id">T-2.1</span><span class="spec-task-title">workspaceRoot в AgentTurnOptions</span></div>
+            <div class="spec-task" data-status="done"><span class="spec-task-id">T-2.2</span><span class="spec-task-title">cwd и fingerprint в piTurnRunner</span></div>
+            <div class="spec-task" data-status="done"><span class="spec-task-id">T-2.3</span><span class="spec-task-title">Инструкции и правила из worktree</span></div>
+            <div class="spec-task" data-status="in_progress"><span class="spec-task-id">T-2.4</span><span class="spec-task-title">Review/правки: verify_edits, git guard, commit</span></div>
+            <div class="spec-task" data-status="pending"><span class="spec-task-id">T-2.5</span><span class="spec-task-title">Чекпоинты по cwd чата</span></div>
+            <div class="spec-task" data-status="pending"><span class="spec-task-id">T-2.6</span><span class="spec-task-title">Общие Harbor-данные из harborProjectRoot</span></div>
+            <div class="spec-task" data-status="pending"><span class="spec-task-id">T-2.7</span><span class="spec-task-title">Проверка целостности на старте/ходе</span></div>
+          </div>
+          <div class="spec-phase">
+            <button class="spec-phase-head">
+              <span class="spec-phase-name">Phase 3 — Протокол и панель</span>
+              <span class="spec-phase-count">1/2</span>
+              <span class="spec-phase-bar"><i style="width:50%"></i></span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer"><span class="grow">Напишите сообщение…</span><span class="pin">📌 worktree</span></div>
+    </div>
+  </div>
+
+  <!-- 3. Завершено -->
+  <div class="case">
+    <p class="cap">3 — спека закрыта (зелёное кольцо, без спинера)</p>
+    <div class="panel">
+      <div class="spec-dock" data-state="done">
+        <div class="spec-dock-row">
+          <button class="spec-dock-head">
+            <svg class="spec-ring" viewBox="0 0 20 20">
+              <circle class="ring-track" cx="10" cy="10" r="7.5"></circle>
+              <circle class="ring-val" cx="10" cy="10" r="7.5"
+                      stroke-dasharray="47.12" stroke-dashoffset="0"></circle>
+            </svg>
+            <span class="spec-dock-label">SDD-WT-001</span>
+            <span class="spec-dock-counter">18/18 · 100%</span>
+            <span class="spec-dock-chevron">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
+            </span>
+          </button>
+          <span class="spec-dock-current" style="color: var(--ok)">✓ Спека выполнена</span>
+        </div>
+      </div>
+      <div class="composer"><span class="grow">Напишите сообщение…</span><span class="pin">📌 worktree</span></div>
+    </div>
+  </div>
+
+  <!-- 4. Не завершено после хода -->
+  <div class="case">
+    <p class="cap">4 — ход закончен, задачи остались (жёлтое кольцо + «не завершено»)</p>
+    <div class="panel">
+      <div class="spec-dock" data-state="stale">
+        <div class="spec-dock-row">
+          <button class="spec-dock-head">
+            <svg class="spec-ring" viewBox="0 0 20 20">
+              <circle class="ring-track" cx="10" cy="10" r="7.5"></circle>
+              <circle class="ring-val" cx="10" cy="10" r="7.5"
+                      stroke-dasharray="47.12" stroke-dashoffset="10.37"></circle>
+            </svg>
+            <span class="spec-dock-label">SDD-WT-001</span>
+            <span class="spec-dock-counter">14/18 · 78%</span>
+            <span class="spec-dock-chevron">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
+            </span>
+          </button>
+          <span class="spec-dock-stale"><span>⏸</span> не завершено</span>
+        </div>
+      </div>
+      <div class="composer"><span class="grow">Напишите сообщение…</span><span class="pin">📌 worktree</span></div>
+    </div>
+  </div>
+
+  <!-- 5. Ошибка/блок -->
+  <div class="case">
+    <p class="cap">5 — задача заблокирована / ошибка</p>
+    <div class="panel">
+      <div class="spec-dock" data-state="failed">
+        <div class="spec-dock-row">
+          <button class="spec-dock-head">
+            <svg class="spec-ring" viewBox="0 0 20 20">
+              <circle class="ring-track" cx="10" cy="10" r="7.5"></circle>
+              <circle class="ring-val" cx="10" cy="10" r="7.5"
+                      stroke-dasharray="47.12" stroke-dashoffset="18.85"></circle>
+            </svg>
+            <span class="spec-dock-label">SDD-WT-001</span>
+            <span class="spec-dock-counter">13/18 · 72%</span>
+            <span class="spec-dock-chevron">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>
+            </span>
+          </button>
+          <span class="spec-dock-stale" style="color: var(--err)"><span>✕</span> T-2.4: 2 теста упали</span>
+        </div>
+      </div>
+      <div class="composer"><span class="grow">Напишите сообщение…</span><span class="pin">📌 worktree</span></div>
+    </div>
+  </div>
+
+</div>
+
+<p class="legend">
+  Макет: виджет <code>.spec-dock</code> встаёт над композером (как существующий <code>.todo-dock</code>).
+  Пилюля — кольцо прогресса + ID спеки + счётчик задач «выполнено/всего · %» + шеврон;
+  справа — текущая задача (<code>in_progress</code>) со спинерем, либо статус («не завершено», ошибка).
+  Клик по пилюле раскрывает панель с фазами и задачами из <code>tasks.md</code>.
+</p>
+</body>
+</html>

@@ -1870,6 +1870,337 @@ body.vscode-dark .md-pre .syntax-property {
   gap: 2px;
 }
 
+/* SDD spec progress widget above the composer (ring + counter). */
+.agent-step.agent-step-spec {
+  display: none;
+}
+
+.spec-dock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+
+.spec-dock[hidden] {
+  display: none;
+}
+
+.spec-dock-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.spec-dock-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px 2px 5px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+  background: var(--vscode-editorWidget-background, var(--harbor-chat-bg));
+  color: var(--vscode-foreground);
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+  transition: scale var(--motion-fast) var(--motion-ease-out);
+}
+
+.spec-dock-head:hover,
+.spec-dock.is-open .spec-dock-head {
+  border-color: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 60%, transparent);
+}
+
+.spec-dock-head:active:not(:disabled) {
+  scale: 0.96;
+}
+
+.spec-ring {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  display: block;
+  transform: rotate(-90deg);
+}
+
+.spec-ring circle {
+  fill: none;
+  stroke-width: 2.3;
+}
+
+.spec-ring-track {
+  stroke: color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
+}
+
+.spec-ring-val {
+  stroke: var(--vscode-textLink-foreground, #3794ff);
+  stroke-linecap: round;
+  stroke-dasharray: 47.12;
+  stroke-dashoffset: 47.12;
+  transition: stroke-dashoffset 0.35s ease;
+}
+
+.spec-dock[data-state="done"] .spec-ring-val {
+  stroke: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.spec-dock[data-state="stale"] .spec-ring-val {
+  stroke: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.spec-dock[data-state="failed"] .spec-ring-val {
+  stroke: var(--vscode-errorForeground, #f44747);
+}
+
+.spec-dock-label {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.spec-dock-counter {
+  color: var(--vscode-descriptionForeground, #888);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.spec-dock-chevron {
+  font-size: 14px;
+  margin-left: 0;
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+.spec-dock-current {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 auto;
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+.spec-dock-current-icon {
+  font-size: 13px;
+  flex-shrink: 0;
+  animation: agent-step-spin 0.9s linear infinite;
+}
+
+.spec-dock-current-id {
+  color: var(--vscode-foreground);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.spec-dock-current-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spec-dock-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+.spec-dock-status.is-done {
+  color: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.spec-dock-status.spec-dock-stale {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.spec-dock-status.spec-dock-stale.is-error {
+  color: var(--vscode-errorForeground, #f44747);
+}
+
+.spec-dock-status-icon {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.spec-dock-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spec-dock-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  background: var(--vscode-editorWidget-background, var(--harbor-chat-bg));
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  max-height: 280px;
+  overflow: auto;
+}
+
+.spec-dock-panel[hidden] {
+  display: none;
+}
+
+.spec-phase {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
+}
+
+.spec-phase:last-child {
+  border-bottom: 0;
+}
+
+.spec-phase-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--vscode-foreground);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-xs, 4px);
+}
+
+.spec-phase-head:hover {
+  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
+}
+
+.spec-phase-chevron {
+  font-size: 16px;
+  flex-shrink: 0;
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+.spec-phase-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spec-phase-count {
+  color: var(--vscode-descriptionForeground, #888);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.spec-phase-bar {
+  width: 44px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--vscode-foreground) 16%, transparent);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.spec-phase-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--vscode-textLink-foreground, #3794ff);
+}
+
+.spec-phase[data-done="1"] .spec-phase-bar > i {
+  background: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.spec-task {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 4px 2px 20px;
+  border: 0;
+  background: transparent;
+  color: var(--vscode-descriptionForeground, #888);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-xs, 4px);
+}
+
+.spec-task:hover {
+  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
+  color: var(--vscode-foreground);
+}
+
+.spec-task-icon {
+  font-size: 13px;
+  flex-shrink: 0;
+  align-self: center;
+}
+
+.spec-task-id {
+  flex-shrink: 0;
+  min-width: 30px;
+  font-variant-numeric: tabular-nums;
+}
+
+.spec-task-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spec-task[data-status="done"] {
+  color: color-mix(in srgb, var(--vscode-descriptionForeground, #888) 70%, transparent);
+}
+
+.spec-task[data-status="done"] .spec-task-id,
+.spec-task[data-status="done"] .spec-task-icon {
+  color: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.spec-task[data-status="in_progress"] {
+  color: var(--vscode-foreground);
+}
+
+.spec-task[data-status="in_progress"] .spec-task-id,
+.spec-task[data-status="in_progress"] .spec-task-icon {
+  color: var(--vscode-textLink-foreground, #3794ff);
+}
+
+.spec-task[data-status="in_progress"] .spec-task-icon {
+  animation: agent-step-spin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spec-dock-head,
+  .spec-ring-val,
+  .spec-task[data-status="in_progress"] .spec-task-icon {
+    transition: none;
+    animation: none;
+    scale: 1;
+  }
+}
+
 .reasoning-group {
   display: flex;
   flex-direction: column;

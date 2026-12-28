@@ -311,9 +311,9 @@
   // media/src/panel/lib/panel-state.js
   var require_panel_state = __commonJS({
     "media/src/panel/lib/panel-state.js"(exports, module) {
-      var panelState22 = {};
+      var panelState23 = {};
       if (typeof module !== "undefined" && module.exports) {
-        module.exports = { panelState: panelState22 };
+        module.exports = { panelState: panelState23 };
       }
     }
   });
@@ -1551,6 +1551,8 @@
     ".todo-dock",
     ".todo-dock-panel",
     ".todo-plan-list",
+    ".spec-dock",
+    ".spec-dock-panel",
     ".settings-prompt-body",
     ".tool-group-body",
     ".agent-chats",
@@ -1568,6 +1570,7 @@
     ".tool-group-body",
     ".todo-dock-panel",
     ".todo-plan-list",
+    ".spec-dock-panel",
     ".settings-prompt-body",
     ".agent-chats",
     ".proposed-plan-body",
@@ -1658,7 +1661,7 @@
       return;
     }
     if (el.matches(
-      ".todo-dock, .composer-plan-actions, .composer-scm-actions, .message-queue, .attach-preview, .selection-preview, .agent-status"
+      ".todo-dock, .spec-dock, .composer-plan-actions, .composer-scm-actions, .message-queue, .attach-preview, .selection-preview, .agent-status"
     )) {
       play(el, {
         opacity: [0, 1],
@@ -15624,8 +15627,339 @@ ${text}`;
   }
   __name(renderPreviewMarkdown, "renderPreviewMarkdown");
 
-  // media/src/panel/09-timeline-tools.js
+  // media/src/panel/15d-spec-progress.js
   var import_panel_state14 = __toESM(require_panel_state());
+  var SPEC_RING_CIRCUMFERENCE = 2 * Math.PI * 7.5;
+  var specDockEl = null;
+  var specDockOpen = false;
+  var specDockSyncQueued = false;
+  var specPhaseOpen = /* @__PURE__ */ new Map();
+  function ensureSpecDock() {
+    if (specDockEl) {
+      return specDockEl;
+    }
+    if (!composerEl || !composerEl.parentNode) {
+      return null;
+    }
+    specDockEl = document.createElement("div");
+    specDockEl.id = "specDock";
+    specDockEl.className = "spec-dock";
+    specDockEl.hidden = true;
+    const todoDock = document.getElementById("todoDock");
+    const anchor = todoDock && todoDock.parentNode === composerEl.parentNode ? todoDock : composerEl;
+    composerEl.parentNode.insertBefore(specDockEl, anchor);
+    specDockEl.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) {
+        return;
+      }
+      if (target.closest(".spec-dock-head")) {
+        specDockOpen = !specDockOpen;
+        syncSpecDock();
+        return;
+      }
+      const phaseBtn = target.closest(".spec-phase-head");
+      if (phaseBtn) {
+        const phaseKey = phaseBtn.getAttribute("data-spec-phase") || "";
+        const wasOpen = phaseBtn.getAttribute("aria-expanded") === "true";
+        specPhaseOpen.set(phaseKey, !wasOpen);
+        syncSpecDock();
+        return;
+      }
+      const taskRow = target.closest(".spec-task");
+      if (taskRow) {
+        const path = taskRow.getAttribute("data-spec-path") || "";
+        const line = Number(taskRow.getAttribute("data-spec-line") || "0");
+        if (path) {
+          host.postMessage(
+            line > 0 ? { type: "openFile", path, line } : { type: "openFile", path }
+          );
+        }
+      }
+    });
+    return specDockEl;
+  }
+  __name(ensureSpecDock, "ensureSpecDock");
+  function findLatestSpecStep() {
+    const nodes = messagesEl.querySelectorAll(".agent-step-spec");
+    for (let i = nodes.length - 1; i >= 0; i -= 1) {
+      const node = (
+        /** @type {any} */
+        nodes[i]
+      );
+      const snapshot = node.__harborSpecProgress;
+      if (snapshot && Array.isArray(snapshot.phases) && Number(snapshot.total) > 0) {
+        return {
+          el: node,
+          snapshot,
+          status: String(node.dataset.status || "running")
+        };
+      }
+    }
+    return null;
+  }
+  __name(findLatestSpecStep, "findLatestSpecStep");
+  function specDockState(found) {
+    const { el, snapshot, status } = found;
+    if (status === "error") {
+      return "failed";
+    }
+    const done = Number(snapshot.done) || 0;
+    const total = Number(snapshot.total) || 0;
+    if (total > 0 && done >= total) {
+      return "done";
+    }
+    const turns = messagesEl.querySelectorAll(".chat-turn");
+    const lastTurn = turns.length ? turns[turns.length - 1] : null;
+    const ownTurn = el.closest ? el.closest(".chat-turn") : null;
+    const working = Boolean(
+      import_panel_state14.panelState.busy && lastTurn && ownTurn && ownTurn === lastTurn
+    );
+    return working ? "running" : "stale";
+  }
+  __name(specDockState, "specDockState");
+  function findCurrentSpecTask(snapshot) {
+    const flat = [];
+    for (const phase of snapshot.phases || []) {
+      for (const task of phase.tasks || []) {
+        flat.push(task);
+      }
+    }
+    return flat.find((task) => task.status === "in_progress") || flat.find((task) => task.status !== "done") || null;
+  }
+  __name(findCurrentSpecTask, "findCurrentSpecTask");
+  function hideSpecDock() {
+    if (!specDockEl) {
+      return;
+    }
+    specDockEl.hidden = true;
+    specDockEl.innerHTML = "";
+    specDockEl.__harborSpecSig = "";
+    specDockEl.__harborSpecDone = void 0;
+  }
+  __name(hideSpecDock, "hideSpecDock");
+  function specStatusPill(icon, text, extraClass) {
+    const el = document.createElement("span");
+    el.className = `spec-dock-status${extraClass || ""}`;
+    el.innerHTML = `<span class="material-symbols-outlined spec-dock-status-icon" aria-hidden="true">${icon}</span><span class="spec-dock-status-text"></span>`;
+    el.querySelector(".spec-dock-status-text").textContent = text;
+    return el;
+  }
+  __name(specStatusPill, "specStatusPill");
+  function buildSpecPanel(snapshot) {
+    const panel = document.createElement("div");
+    panel.className = "spec-dock-panel";
+    panel.hidden = !specDockOpen;
+    const phases = Array.isArray(snapshot.phases) ? snapshot.phases : [];
+    for (const phase of phases) {
+      const tasks = Array.isArray(phase.tasks) ? phase.tasks : [];
+      if (!tasks.length) {
+        continue;
+      }
+      let phaseDone = 0;
+      for (const task of tasks) {
+        if (String(task.status || "") === "done") {
+          phaseDone += 1;
+        }
+      }
+      const allDone = phaseDone === tasks.length;
+      const phaseName = String(phase.name || "");
+      const phaseKey = phaseName || "tasks";
+      const expanded = specPhaseOpen.has(phaseKey) ? Boolean(specPhaseOpen.get(phaseKey)) : !allDone;
+      const phaseEl = document.createElement("div");
+      phaseEl.className = "spec-phase";
+      phaseEl.dataset.done = allDone ? "1" : "0";
+      const head = document.createElement("button");
+      head.type = "button";
+      head.className = "spec-phase-head";
+      head.dataset.specPhase = phaseKey;
+      head.setAttribute("aria-expanded", expanded ? "true" : "false");
+      head.innerHTML = `<span class="material-symbols-outlined spec-phase-chevron" aria-hidden="true">${expanded ? "expand_more" : "chevron_right"}</span><span class="spec-phase-name"></span><span class="spec-phase-count"></span><span class="spec-phase-bar"><i></i></span>`;
+      const nameEl = head.querySelector(".spec-phase-name");
+      if (nameEl) {
+        nameEl.textContent = phaseName || t("specProgressTasks");
+      }
+      const countEl = head.querySelector(".spec-phase-count");
+      if (countEl) {
+        countEl.textContent = `${phaseDone}/${tasks.length}`;
+      }
+      const barEl = (
+        /** @type {HTMLElement} */
+        head.querySelector(".spec-phase-bar > i")
+      );
+      if (barEl) {
+        barEl.style.width = `${Math.round(phaseDone / tasks.length * 100)}%`;
+      }
+      phaseEl.appendChild(head);
+      if (expanded) {
+        for (const task of tasks) {
+          const status = String(task.status || "pending");
+          const row = document.createElement("button");
+          row.type = "button";
+          row.className = "spec-task";
+          row.dataset.status = status;
+          if (snapshot.tasksPath) {
+            row.dataset.specPath = String(snapshot.tasksPath);
+          }
+          if (typeof task.line === "number" && task.line > 0) {
+            row.dataset.specLine = String(task.line);
+          }
+          row.title = t("specProgressOpenTask");
+          const icon = status === "done" ? "check" : status === "in_progress" ? "progress_activity" : "schedule";
+          row.innerHTML = `<span class="material-symbols-outlined spec-task-icon" aria-hidden="true">${icon}</span><span class="spec-task-id"></span><span class="spec-task-title"></span>`;
+          const idEl = row.querySelector(".spec-task-id");
+          if (idEl) {
+            idEl.textContent = String(task.id || "");
+          }
+          const titleEl = row.querySelector(".spec-task-title");
+          if (titleEl) {
+            titleEl.textContent = String(task.title || "");
+          }
+          phaseEl.appendChild(row);
+        }
+      }
+      panel.appendChild(phaseEl);
+    }
+    return panel;
+  }
+  __name(buildSpecPanel, "buildSpecPanel");
+  function specDockSignature(dock) {
+    const found = findLatestSpecStep();
+    if (!found) {
+      return "";
+    }
+    const { snapshot, status } = found;
+    const state2 = specDockState(found);
+    const current = findCurrentSpecTask(snapshot);
+    return JSON.stringify([
+      specDockOpen,
+      UI_LANG,
+      state2,
+      status,
+      String(snapshot.specId || snapshot.slug || ""),
+      Number(snapshot.done) || 0,
+      Number(snapshot.total) || 0,
+      snapshot.updatedAt || 0,
+      current ? [String(current.id || ""), String(current.title || "")] : null,
+      [...specPhaseOpen.entries()],
+      (snapshot.phases || []).map((phase) => [
+        String(phase.name || ""),
+        (phase.tasks || []).map((task) => [String(task.id || ""), String(task.status || "")])
+      ])
+    ]);
+  }
+  __name(specDockSignature, "specDockSignature");
+  function syncSpecDock() {
+    const dock = ensureSpecDock();
+    if (!dock) {
+      return;
+    }
+    const found = findLatestSpecStep();
+    if (!found) {
+      hideSpecDock();
+      return;
+    }
+    const { snapshot } = found;
+    const state2 = specDockState(found);
+    const label = String(snapshot.specId || snapshot.slug || "");
+    const total = Math.max(0, Number(snapshot.total) || 0);
+    const done = Math.min(total, Math.max(0, Number(snapshot.done) || 0));
+    const pct = total ? Math.round(done / total * 100) : 0;
+    const current = findCurrentSpecTask(snapshot);
+    const signature = specDockSignature(dock);
+    if (dock.__harborSpecSig === signature && !dock.hidden) {
+      return;
+    }
+    const prevDone = dock.__harborSpecDone;
+    dock.__harborSpecSig = signature;
+    dock.__harborSpecDone = done;
+    const panel = buildSpecPanel(snapshot);
+    const head = document.createElement("button");
+    head.type = "button";
+    head.className = "spec-dock-head";
+    head.setAttribute("aria-expanded", specDockOpen ? "true" : "false");
+    head.title = snapshot.tasksPath ? `${label} \xB7 ${snapshot.tasksPath}` : label;
+    head.innerHTML = `<svg class="spec-ring" viewBox="0 0 20 20" aria-hidden="true"><circle class="spec-ring-track" cx="10" cy="10" r="7.5"></circle><circle class="spec-ring-val" cx="10" cy="10" r="7.5"></circle></svg><span class="spec-dock-label"></span><span class="spec-dock-counter"></span><span class="material-symbols-outlined spec-dock-chevron" aria-hidden="true">${specDockOpen ? "expand_more" : "expand_less"}</span>`;
+    const labelEl = head.querySelector(".spec-dock-label");
+    if (labelEl) {
+      labelEl.textContent = label;
+    }
+    const counterEl = head.querySelector(".spec-dock-counter");
+    if (counterEl) {
+      counterEl.textContent = `${done}/${total} \xB7 ${pct}%`;
+    }
+    const ringVal = head.querySelector(".spec-ring-val");
+    if (ringVal) {
+      ringVal.setAttribute(
+        "stroke-dasharray",
+        SPEC_RING_CIRCUMFERENCE.toFixed(2)
+      );
+      ringVal.setAttribute(
+        "stroke-dashoffset",
+        (SPEC_RING_CIRCUMFERENCE * (1 - pct / 100)).toFixed(2)
+      );
+    }
+    const row = document.createElement("div");
+    row.className = "spec-dock-row";
+    row.appendChild(head);
+    if (state2 === "done") {
+      row.appendChild(specStatusPill("check_circle", t("specProgressDone"), " is-done"));
+    } else if (state2 === "failed") {
+      row.appendChild(specStatusPill("error", t("specProgressFailed"), " spec-dock-stale is-error"));
+    } else if (state2 === "stale") {
+      row.appendChild(specStatusPill("pause_circle", t("specProgressIncomplete"), " spec-dock-stale"));
+    } else if (current) {
+      const currentEl = document.createElement("span");
+      currentEl.className = "spec-dock-current";
+      currentEl.title = `${String(current.id || "")} \u2014 ${String(current.title || "")}`;
+      currentEl.innerHTML = `<span class="material-symbols-outlined spec-dock-current-icon" aria-hidden="true">progress_activity</span><span class="spec-dock-current-id"></span><span class="spec-dock-current-text"></span>`;
+      const curId = currentEl.querySelector(".spec-dock-current-id");
+      if (curId) {
+        curId.textContent = String(current.id || "");
+      }
+      const curText = currentEl.querySelector(".spec-dock-current-text");
+      if (curText) {
+        curText.textContent = String(current.title || "");
+      }
+      row.appendChild(currentEl);
+    }
+    dock.innerHTML = "";
+    dock.appendChild(panel);
+    dock.appendChild(row);
+    dock.dataset.state = state2;
+    dock.classList.toggle("is-open", specDockOpen);
+    dock.hidden = false;
+    if (typeof prevDone === "number" && done > prevDone) {
+      pulseElement(head);
+    }
+  }
+  __name(syncSpecDock, "syncSpecDock");
+  function queueSpecDockSync() {
+    if (specDockSyncQueued) {
+      return;
+    }
+    specDockSyncQueued = true;
+    requestAnimationFrame(() => {
+      specDockSyncQueued = false;
+      syncSpecDock();
+    });
+  }
+  __name(queueSpecDockSync, "queueSpecDockSync");
+  function initSpecProgressDock() {
+    if (typeof MutationObserver !== "undefined" && messagesEl) {
+      new MutationObserver(queueSpecDockSync).observe(messagesEl, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["data-status"]
+      });
+    }
+    queueSpecDockSync();
+  }
+  __name(initSpecProgressDock, "initSpecProgressDock");
+
+  // media/src/panel/09-timeline-tools.js
+  var import_panel_state15 = __toESM(require_panel_state());
   var import_markdown_prep12 = __toESM(require_markdown_prep());
   var import_narration_steps = __toESM(require_narration_steps());
   var TOOL_NAME_ALIASES = {
@@ -16269,10 +16603,10 @@ ${text}`;
     sealToolGroups();
     markFailedToolGroups();
     if (msg) {
-      const last = import_panel_state14.panelState.uiMessagesCache[import_panel_state14.panelState.uiMessagesCache.length - 1];
+      const last = import_panel_state15.panelState.uiMessagesCache[import_panel_state15.panelState.uiMessagesCache.length - 1];
       const same = last && last.role === "error" && String(last.text || "") === msg && String(last.detail || "") === full;
       if (!same) {
-        import_panel_state14.panelState.uiMessagesCache.push({
+        import_panel_state15.panelState.uiMessagesCache.push({
           role: "error",
           text: msg,
           ...full ? { detail: full } : {}
@@ -16280,7 +16614,7 @@ ${text}`;
         appendMessage(
           "error",
           msg,
-          import_panel_state14.panelState.uiMessagesCache.length - 1,
+          import_panel_state15.panelState.uiMessagesCache.length - 1,
           -1,
           void 0,
           true,
@@ -16302,8 +16636,8 @@ ${text}`;
       group.classList.remove("is-run-working");
       updateToolGroupSummary(group);
     }
-    if (import_panel_state14.panelState.lastRunDurationMs > 0 && import_panel_state14.panelState.lastRunDurationChatId === String(import_panel_state14.panelState.activeChatId || "")) {
-      applyRunDurationToTimeline(import_panel_state14.panelState.lastRunDurationMs, import_panel_state14.panelState.lastTtftMs, import_panel_state14.panelState.lastRunOutputTokens);
+    if (import_panel_state15.panelState.lastRunDurationMs > 0 && import_panel_state15.panelState.lastRunDurationChatId === String(import_panel_state15.panelState.activeChatId || "")) {
+      applyRunDurationToTimeline(import_panel_state15.panelState.lastRunDurationMs, import_panel_state15.panelState.lastTtftMs, import_panel_state15.panelState.lastRunOutputTokens);
     }
   }
   __name(finalizeRunningTimelines, "finalizeRunningTimelines");
@@ -16323,7 +16657,7 @@ ${text}`;
       }
       group.dataset.sealed = "1";
       dropRawToolRows(group);
-      if (import_panel_state14.panelState.busy && !restoringChatScroll) {
+      if (import_panel_state15.panelState.busy && !restoringChatScroll) {
         const turn = group.closest(".chat-turn");
         if (!currentChatTurnEl || !turn || turn === currentChatTurnEl) {
           group.classList.add("is-run-working");
@@ -16622,12 +16956,12 @@ ${text}`;
   }
   __name(upsertReasoning, "upsertReasoning");
   function clearStoppedRunArtifacts() {
-    if (import_panel_state14.panelState.streamingEl) {
-      const wrap = import_panel_state14.panelState.streamingEl.closest(".msg-wrap-assistant");
-      (wrap || import_panel_state14.panelState.streamingEl).remove();
-      import_panel_state14.panelState.streamingEl = null;
+    if (import_panel_state15.panelState.streamingEl) {
+      const wrap = import_panel_state15.panelState.streamingEl.closest(".msg-wrap-assistant");
+      (wrap || import_panel_state15.panelState.streamingEl).remove();
+      import_panel_state15.panelState.streamingEl = null;
     }
-    import_panel_state14.panelState.streamingRenderScheduled = false;
+    import_panel_state15.panelState.streamingRenderScheduled = false;
     const turn = currentChatTurnEl && messagesEl.contains(currentChatTurnEl) ? currentChatTurnEl : null;
     if (turn) {
       for (const group of turn.querySelectorAll(".tool-group")) {
@@ -16648,8 +16982,8 @@ ${text}`;
         group.remove();
       }
     }
-    while (import_panel_state14.panelState.uiMessagesCache.length && import_panel_state14.panelState.uiMessagesCache[import_panel_state14.panelState.uiMessagesCache.length - 1]?.role === "tool") {
-      import_panel_state14.panelState.uiMessagesCache.pop();
+    while (import_panel_state15.panelState.uiMessagesCache.length && import_panel_state15.panelState.uiMessagesCache[import_panel_state15.panelState.uiMessagesCache.length - 1]?.role === "tool") {
+      import_panel_state15.panelState.uiMessagesCache.pop();
     }
     cancelRunningTodoPlans();
   }
@@ -17042,7 +17376,7 @@ ${text}`;
         ".tool-group.agent-timeline.is-run-working[data-sealed]"
       )
     ];
-    if (!reopenable.length && import_panel_state14.panelState.busy && !(opts && opts.freshRun)) {
+    if (!reopenable.length && import_panel_state15.panelState.busy && !(opts && opts.freshRun)) {
       const undated = [
         ...scope.querySelectorAll(
           ".tool-group.agent-timeline[data-sealed]:not([data-run-duration-ms])"
@@ -17225,6 +17559,30 @@ ${text}`;
     }
     if (step.kind === "tool" && GENERATED_ARTIFACT_TOOLS.includes(step.name) && !GENERATED_STEP_IDS.includes(step.stepId)) {
       return null;
+    }
+    if (step.kind === "spec") {
+      const turnScope = currentChatTurnEl && messagesEl.contains(currentChatTurnEl) ? currentChatTurnEl : messagesEl;
+      const specSel = `.agent-step-spec[data-step-id="${String(step.stepId).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"]`;
+      let specEl = turnScope.querySelector(specSel);
+      const progress = step.specProgress;
+      if (!progress || !Number(progress.total)) {
+        if (specEl) {
+          specEl.remove();
+        }
+        queueSpecDockSync();
+        return null;
+      }
+      if (!specEl) {
+        specEl = document.createElement("div");
+        specEl.className = "msg tool agent-step agent-step-spec";
+        specEl.dataset.stepId = step.stepId;
+        ensureChatTurn().appendChild(specEl);
+      }
+      specEl.dataset.stepKind = "spec";
+      specEl.dataset.status = step.status || "running";
+      specEl.__harborSpecProgress = progress;
+      queueSpecDockSync();
+      return specEl;
     }
     if (step.kind === "todo") {
       const turnScope = currentChatTurnEl && messagesEl.contains(currentChatTurnEl) ? currentChatTurnEl : messagesEl;
@@ -17497,7 +17855,7 @@ ${text}`;
             event.stopPropagation();
             host.postMessage({
               type: "cancelSubagent",
-              chatId: import_panel_state14.panelState.activeChatId || "",
+              chatId: import_panel_state15.panelState.activeChatId || "",
               agentId: String(step.agentId)
             });
           });
@@ -17529,7 +17887,7 @@ ${text}`;
           event.stopPropagation();
           host.postMessage({
             type: "compareCheckpoint",
-            chatId: import_panel_state14.panelState.activeChatId || "",
+            chatId: import_panel_state15.panelState.activeChatId || "",
             checkpointRunCount: Number(step.checkpointRunCount) || void 0
           });
         };
@@ -17541,7 +17899,7 @@ ${text}`;
         }
         host.postMessage({
           type: "restoreCheckpoint",
-          chatId: import_panel_state14.panelState.activeChatId || "",
+          chatId: import_panel_state15.panelState.activeChatId || "",
           checkpointRunCount: Number(step.checkpointRunCount) || void 0
         });
       };
@@ -18211,7 +18569,7 @@ ${text}`;
   __name(init09TimelineTools, "init09TimelineTools");
 
   // media/src/panel/17-message-render.js
-  var import_panel_state15 = __toESM(require_panel_state());
+  var import_panel_state16 = __toESM(require_panel_state());
   var import_markdown_prep13 = __toESM(require_markdown_prep());
   var restoringChatScroll = false;
   var copyToastEl = null;
@@ -18354,7 +18712,7 @@ ${text}`;
     state2.body.innerHTML = renderInlineMarkdown(state2.raw.slice(0, len));
     decorateStreamTail(state2.body);
     decorateStreamEdge(state2.body);
-    if (import_panel_state15.panelState.stickToBottom) {
+    if (import_panel_state16.panelState.stickToBottom) {
       scrollToBottom();
     }
   }
@@ -18614,7 +18972,7 @@ ${text}`;
       el.dataset.index = String(index);
     }
     if (role === "user") {
-      const cachedMode = typeof index === "number" ? String(import_panel_state15.panelState.uiMessagesCache[index]?.mode || "").trim() : "";
+      const cachedMode = typeof index === "number" ? String(import_panel_state16.panelState.uiMessagesCache[index]?.mode || "").trim() : "";
       if (cachedMode) {
         applyModeAccentToElement(el, cachedMode);
       }
@@ -18624,24 +18982,24 @@ ${text}`;
     el.appendChild(body);
     setMessageContent(el, role, text);
     if (role === "user") {
-      const isEditing = index === import_panel_state15.panelState.editingUserIndex;
-      const msgAttachments = isEditing ? import_panel_state15.panelState.editingAttachments : Array.isArray(attachments) ? attachments : [];
+      const isEditing = index === import_panel_state16.panelState.editingUserIndex;
+      const msgAttachments = isEditing ? import_panel_state16.panelState.editingAttachments : Array.isArray(attachments) ? attachments : [];
       if (isEditing) {
         el.classList.add("is-editing");
-        const editModeId = normalizeAgentModeUi(import_panel_state15.panelState.editingModeId || import_panel_state15.panelState.agentMode);
+        const editModeId = normalizeAgentModeUi(import_panel_state16.panelState.editingModeId || import_panel_state16.panelState.agentMode);
         const editModeLabel = modeDisplayName(editModeId);
         const editModelFull = modelDisplayName(
-          import_panel_state15.panelState.editingModelId || selectedModelId
+          import_panel_state16.panelState.editingModelId || selectedModelId
         );
         const editModelLabel = shortModelChip(editModelFull);
         const editReasonSupported = modelSupportsReasoning(
-          import_panel_state15.panelState.editingModelId || selectedModelId
+          import_panel_state16.panelState.editingModelId || selectedModelId
         );
         const editReasonLabel = editReasonSupported ? reasonLevelLabel(
           clampReasonLevel(
-            import_panel_state15.panelState.editingReasoningEffort,
-            import_panel_state15.panelState.editingModelId || selectedModelId
-          ) || defaultReasonForModel(import_panel_state15.panelState.editingModelId || selectedModelId)
+            import_panel_state16.panelState.editingReasoningEffort,
+            import_panel_state16.panelState.editingModelId || selectedModelId
+          ) || defaultReasonForModel(import_panel_state16.panelState.editingModelId || selectedModelId)
         ) : "";
         body.innerHTML = `<div class="msg-edit-composer">` + (msgAttachments.length ? renderMessageAttachments(msgAttachments) : "") + `<textarea class="msg-edit-input" data-index="${index}" rows="3" aria-label="${t("editMessage")}"></textarea><div class="msg-edit-footer"><div class="msg-edit-footer-left"><div class="composer-plus msg-edit-plus"><button type="button" class="icon-btn msg-edit-plus-btn" aria-haspopup="menu" aria-expanded="false" title="${t("add")}" aria-label="${t("add")}"><span class="material-symbols-outlined" aria-hidden="true">add</span></button><div class="composer-plus-menu msg-edit-plus-menu" role="menu" hidden><button type="button" class="composer-plus-item" data-action="file" role="menuitem"><span class="material-symbols-outlined" aria-hidden="true">attach_file</span><span>${(0, import_markdown_prep13.escapeHtml)(t("file"))}</span></button></div></div><div class="model-picker mode-picker msg-edit-mode-picker" data-mode="${(0, import_markdown_prep13.escapeHtml)(
           editModeId
@@ -18669,7 +19027,7 @@ ${text}`;
           body.querySelector(".msg-edit-input")
         );
         if (input) {
-          input.value = import_panel_state15.panelState.editingUserText;
+          input.value = import_panel_state16.panelState.editingUserText;
         }
         if (msgAttachments.length) {
           refreshEditingAttachmentsPreview();
@@ -18831,11 +19189,11 @@ ${text}`;
   function renderMessages(list, scrollMode = "bottom", restoredScrollTop) {
     restoringChatScroll = true;
     beginMotionBatch();
-    import_panel_state15.panelState.streamingEl = null;
-    import_panel_state15.panelState.streamingRenderScheduled = false;
+    import_panel_state16.panelState.streamingEl = null;
+    import_panel_state16.panelState.streamingRenderScheduled = false;
     messagesEl.innerHTML = "";
     resetChatTurns();
-    import_panel_state15.panelState.uiMessagesCache = Array.isArray(list) ? list : [];
+    import_panel_state16.panelState.uiMessagesCache = Array.isArray(list) ? list : [];
     if (!Array.isArray(list)) {
       endMotionBatch();
       restoringChatScroll = false;
@@ -18900,7 +19258,7 @@ ${text}`;
   __name(renderMessages, "renderMessages");
 
   // media/src/panel/07-composer-dom.js
-  var import_panel_state16 = __toESM(require_panel_state());
+  var import_panel_state17 = __toESM(require_panel_state());
   var import_markdown_prep14 = __toESM(require_markdown_prep());
   var mentionOpen = false;
   var mentionItems = [];
@@ -18954,7 +19312,7 @@ ${text}`;
       return;
     }
     const mentionHtml = pendingMentions.map(renderComposerMentionChip).join("");
-    if (!import_panel_state16.panelState.pendingAttachments.length && !mentionHtml) {
+    if (!import_panel_state17.panelState.pendingAttachments.length && !mentionHtml) {
       attachPreviewEl.hidden = true;
       attachPreviewEl.innerHTML = "";
       updateSendButton();
@@ -18962,7 +19320,7 @@ ${text}`;
       return;
     }
     attachPreviewEl.hidden = false;
-    attachPreviewEl.innerHTML = mentionHtml + import_panel_state16.panelState.pendingAttachments.map((att) => {
+    attachPreviewEl.innerHTML = mentionHtml + import_panel_state17.panelState.pendingAttachments.map((att) => {
       const full = String(att.path || att.name || "file");
       const title = (0, import_markdown_prep14.escapeHtml)(full);
       const src = attachmentPreviewSrc(att);
@@ -19280,7 +19638,7 @@ ${text}`;
       textarea.focus();
       textarea.setSelectionRange(caret2, caret2);
       if (textarea.classList.contains("msg-edit-input")) {
-        import_panel_state16.panelState.editingUserText = next2;
+        import_panel_state17.panelState.editingUserText = next2;
       }
       autoResizePrompt();
       persistDraftPrompt();
@@ -19307,7 +19665,7 @@ ${text}`;
     textarea.focus();
     textarea.setSelectionRange(caret, caret);
     if (textarea.classList.contains("msg-edit-input")) {
-      import_panel_state16.panelState.editingUserText = next;
+      import_panel_state17.panelState.editingUserText = next;
     }
     closeMentionMenu();
   }
@@ -19677,7 +20035,7 @@ ${text}`;
     const withPath = [];
     const withoutPath = [];
     for (const file of files) {
-      if (import_panel_state16.panelState.pendingAttachments.length + withPath.length + withoutPath.length >= MAX_PENDING_ATTACHMENTS) {
+      if (import_panel_state17.panelState.pendingAttachments.length + withPath.length + withoutPath.length >= MAX_PENDING_ATTACHMENTS) {
         break;
       }
       if (file && file.path) {
@@ -19697,7 +20055,7 @@ ${text}`;
     }
     const parsed = [];
     for (const file of withoutPath) {
-      if (import_panel_state16.panelState.pendingAttachments.length + parsed.length >= MAX_PENDING_ATTACHMENTS) {
+      if (import_panel_state17.panelState.pendingAttachments.length + parsed.length >= MAX_PENDING_ATTACHMENTS) {
         break;
       }
       try {
@@ -19719,7 +20077,7 @@ ${text}`;
   __name(init07ComposerDom, "init07ComposerDom");
 
   // media/src/panel/08-scroll-and-turns.js
-  var import_panel_state17 = __toESM(require_panel_state());
+  var import_panel_state18 = __toESM(require_panel_state());
   var import_markdown_prep15 = __toESM(require_markdown_prep());
   var agentStatusEl = null;
   var agentStatusState = { text: "", hidden: true, phase: "", modelLabel: "" };
@@ -19758,10 +20116,10 @@ ${text}`;
   __name(applyScrollToBottom, "applyScrollToBottom");
   function scrollToBottom(options) {
     const force = Boolean(options && options.force);
-    if (!force && !import_panel_state17.panelState.stickToBottom) {
+    if (!force && !import_panel_state18.panelState.stickToBottom) {
       return;
     }
-    import_panel_state17.panelState.stickToBottom = true;
+    import_panel_state18.panelState.stickToBottom = true;
     applyScrollToBottom();
     if (scrollBottomRaf) {
       return;
@@ -19776,7 +20134,7 @@ ${text}`;
   }
   __name(scrollToBottom, "scrollToBottom");
   function pinChatToBottom() {
-    import_panel_state17.panelState.stickToBottom = true;
+    import_panel_state18.panelState.stickToBottom = true;
     scrollToBottom({ force: true });
   }
   __name(pinChatToBottom, "pinChatToBottom");
@@ -19796,8 +20154,8 @@ ${text}`;
       return;
     }
     const value = promptEl.value || "";
-    if (import_panel_state17.panelState.activeChatId) {
-      draftPromptSlots()[import_panel_state17.panelState.activeChatId] = value;
+    if (import_panel_state18.panelState.activeChatId) {
+      draftPromptSlots()[import_panel_state18.panelState.activeChatId] = value;
     } else {
       state.draftPrompt = value;
     }
@@ -19828,8 +20186,8 @@ ${text}`;
       return;
     }
     let draft = "";
-    if (import_panel_state17.panelState.activeChatId) {
-      const own = draftPromptSlots()[import_panel_state17.panelState.activeChatId];
+    if (import_panel_state18.panelState.activeChatId) {
+      const own = draftPromptSlots()[import_panel_state18.panelState.activeChatId];
       draft = typeof own === "string" ? own : "";
     } else if (typeof state.draftPrompt === "string") {
       draft = state.draftPrompt;
@@ -19857,8 +20215,8 @@ ${text}`;
   }
   __name(applyDraftPromptForChat, "applyDraftPromptForChat");
   function clearDraftPrompt() {
-    if (import_panel_state17.panelState.activeChatId) {
-      delete draftPromptSlots()[import_panel_state17.panelState.activeChatId];
+    if (import_panel_state18.panelState.activeChatId) {
+      delete draftPromptSlots()[import_panel_state18.panelState.activeChatId];
     }
     state.draftPrompt = "";
     persistUiState();
@@ -19882,7 +20240,7 @@ ${text}`;
   function restoreChatScroll(scrollTop) {
     if (typeof scrollTop === "number" && Number.isFinite(scrollTop)) {
       messagesEl.scrollTop = scrollTop;
-      import_panel_state17.panelState.stickToBottom = isNearBottom();
+      import_panel_state18.panelState.stickToBottom = isNearBottom();
     } else {
       scrollToBottom({ force: true });
     }
@@ -19949,7 +20307,7 @@ ${text}`;
   }
   __name(shouldSuppressStatusPhase, "shouldSuppressStatusPhase");
   function setAgentStatus(text, hidden, phase, modelLabel2) {
-    const suppressPhase = !hidden && (import_panel_state17.panelState.busy || isAgentTimelineBusy() || shouldSuppressStatusPhase(phase || ""));
+    const suppressPhase = !hidden && (import_panel_state18.panelState.busy || isAgentTimelineBusy() || shouldSuppressStatusPhase(phase || ""));
     if (suppressPhase) {
       applyAgentStatusState(text, false, phase, modelLabel2);
       if (agentStatusEl) {
@@ -20006,7 +20364,7 @@ ${text}`;
     if (agentStatusState.hidden) {
       return;
     }
-    if (import_panel_state17.panelState.busy || isAgentTimelineBusy() || shouldSuppressStatusPhase(agentStatusState.phase || "")) {
+    if (import_panel_state18.panelState.busy || isAgentTimelineBusy() || shouldSuppressStatusPhase(agentStatusState.phase || "")) {
       if (agentStatusEl) {
         agentStatusEl.hidden = true;
       }
@@ -20023,11 +20381,11 @@ ${text}`;
   }
   __name(setCanRegenerate, "setCanRegenerate");
   function focusEditingInput() {
-    if (!Number.isInteger(import_panel_state17.panelState.editingUserIndex)) {
+    if (!Number.isInteger(import_panel_state18.panelState.editingUserIndex)) {
       return;
     }
     const input = messagesEl.querySelector(
-      `.msg-edit-input[data-index="${import_panel_state17.panelState.editingUserIndex}"]`
+      `.msg-edit-input[data-index="${import_panel_state18.panelState.editingUserIndex}"]`
     );
     if (!(input instanceof HTMLTextAreaElement)) {
       return;
@@ -20040,8 +20398,8 @@ ${text}`;
   }
   __name(focusEditingInput, "focusEditingInput");
   function startEditingUserMessage(index) {
-    const item = import_panel_state17.panelState.uiMessagesCache[index];
-    if (!item || item.role !== "user" || import_panel_state17.panelState.busy) {
+    const item = import_panel_state18.panelState.uiMessagesCache[index];
+    if (!item || item.role !== "user" || import_panel_state18.panelState.busy) {
       return;
     }
     const preservedScrollTop = messagesEl.scrollTop;
@@ -20050,14 +20408,14 @@ ${text}`;
     closeEditModeMenu();
     closeEditPlusMenu();
     closeEditReasonMenu();
-    import_panel_state17.panelState.pickAttachmentsForEdit = false;
-    import_panel_state17.panelState.editingUserIndex = index;
-    import_panel_state17.panelState.editingUserText = String(item.text || "");
-    import_panel_state17.panelState.editingModelId = selectedModelId || models[0]?.id || "";
-    import_panel_state17.panelState.editingModeId = normalizeAgentModeUi(item.mode || import_panel_state17.panelState.agentMode || "agent");
-    import_panel_state17.panelState.editingReasoningEffort = modelSupportsReasoning(import_panel_state17.panelState.editingModelId) ? clampReasonLevel(selectedReasoningEffort, import_panel_state17.panelState.editingModelId) || defaultReasonForModel(import_panel_state17.panelState.editingModelId) : "";
-    import_panel_state17.panelState.editingAttachments = Array.isArray(item.attachments) ? item.attachments.slice() : [];
-    const uiMessagesCache = import_panel_state17.panelState.uiMessagesCache;
+    import_panel_state18.panelState.pickAttachmentsForEdit = false;
+    import_panel_state18.panelState.editingUserIndex = index;
+    import_panel_state18.panelState.editingUserText = String(item.text || "");
+    import_panel_state18.panelState.editingModelId = selectedModelId || models[0]?.id || "";
+    import_panel_state18.panelState.editingModeId = normalizeAgentModeUi(item.mode || import_panel_state18.panelState.agentMode || "agent");
+    import_panel_state18.panelState.editingReasoningEffort = modelSupportsReasoning(import_panel_state18.panelState.editingModelId) ? clampReasonLevel(selectedReasoningEffort, import_panel_state18.panelState.editingModelId) || defaultReasonForModel(import_panel_state18.panelState.editingModelId) : "";
+    import_panel_state18.panelState.editingAttachments = Array.isArray(item.attachments) ? item.attachments.slice() : [];
+    const uiMessagesCache = import_panel_state18.panelState.uiMessagesCache;
     renderMessages(uiMessagesCache, "restore", preservedScrollTop);
     const editComposer = messagesEl.querySelector(
       ".msg.user.is-editing .msg-edit-composer"
@@ -20073,14 +20431,14 @@ ${text}`;
     closeEditModeMenu();
     closeEditPlusMenu();
     closeEditReasonMenu();
-    import_panel_state17.panelState.pickAttachmentsForEdit = false;
-    import_panel_state17.panelState.editingUserIndex = null;
-    import_panel_state17.panelState.editingUserText = "";
-    import_panel_state17.panelState.editingModelId = "";
-    import_panel_state17.panelState.editingModeId = "";
-    import_panel_state17.panelState.editingReasoningEffort = "";
-    import_panel_state17.panelState.editingAttachments = [];
-    const uiMessagesCache = import_panel_state17.panelState.uiMessagesCache;
+    import_panel_state18.panelState.pickAttachmentsForEdit = false;
+    import_panel_state18.panelState.editingUserIndex = null;
+    import_panel_state18.panelState.editingUserText = "";
+    import_panel_state18.panelState.editingModelId = "";
+    import_panel_state18.panelState.editingModeId = "";
+    import_panel_state18.panelState.editingReasoningEffort = "";
+    import_panel_state18.panelState.editingAttachments = [];
+    const uiMessagesCache = import_panel_state18.panelState.uiMessagesCache;
     const composer = messagesEl.querySelector(".msg.user.is-editing .msg-edit-composer");
     const rerender = /* @__PURE__ */ __name(() => renderMessages(uiMessagesCache, "restore", preservedScrollTop), "rerender");
     if (composer) {
@@ -20091,71 +20449,71 @@ ${text}`;
   }
   __name(cancelEditingUserMessage, "cancelEditingUserMessage");
   function submitEditedUserMessage() {
-    if (!Number.isInteger(import_panel_state17.panelState.editingUserIndex)) {
+    if (!Number.isInteger(import_panel_state18.panelState.editingUserIndex)) {
       return;
     }
-    if (import_panel_state17.panelState.busy) {
+    if (import_panel_state18.panelState.busy) {
       showCopyToast(
         UI_LANG === "ru" ? "\u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u043E\u043A\u043E\u043D\u0447\u0430\u043D\u0438\u044F \u0442\u0435\u043A\u0443\u0449\u0435\u0433\u043E \u0445\u043E\u0434\u0430 \u0438\u043B\u0438 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0435\u0433\u043E." : "Wait for the current turn to finish, or stop it."
       );
       return;
     }
     const input = messagesEl.querySelector(
-      `.msg-edit-input[data-index="${import_panel_state17.panelState.editingUserIndex}"]`
+      `.msg-edit-input[data-index="${import_panel_state18.panelState.editingUserIndex}"]`
     );
     if (input instanceof HTMLTextAreaElement) {
-      import_panel_state17.panelState.editingUserText = input.value;
+      import_panel_state18.panelState.editingUserText = input.value;
     }
-    const nextText = import_panel_state17.panelState.editingUserText.trim();
-    const attachments = import_panel_state17.panelState.editingAttachments.slice();
+    const nextText = import_panel_state18.panelState.editingUserText.trim();
+    const attachments = import_panel_state18.panelState.editingAttachments.slice();
     if (!nextText && !attachments.length) {
       showCopyToast(
         UI_LANG === "ru" ? "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0442\u0435\u043A\u0441\u0442 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F." : "Enter a message."
       );
       return;
     }
-    const model = import_panel_state17.panelState.editingModelId || selectedModelId || models[0]?.id || "";
-    const mode = normalizeAgentModeUi(import_panel_state17.panelState.editingModeId || import_panel_state17.panelState.agentMode);
+    const model = import_panel_state18.panelState.editingModelId || selectedModelId || models[0]?.id || "";
+    const mode = normalizeAgentModeUi(import_panel_state18.panelState.editingModeId || import_panel_state18.panelState.agentMode);
     if (model && model !== selectedModelId) {
       setSelectedModel(model, true);
     }
-    if (mode && mode !== import_panel_state17.panelState.agentMode) {
+    if (mode && mode !== import_panel_state18.panelState.agentMode) {
       setAgentMode(mode, { close: true, notify: true, focus: false });
     }
     closeEditModelMenu();
     closeEditModeMenu();
     closeEditPlusMenu();
     closeEditReasonMenu();
-    import_panel_state17.panelState.pickAttachmentsForEdit = false;
-    import_panel_state17.panelState.harborEditSaveAt = Date.now();
-    import_panel_state17.panelState.stickToBottom = true;
+    import_panel_state18.panelState.pickAttachmentsForEdit = false;
+    import_panel_state18.panelState.harborEditSaveAt = Date.now();
+    import_panel_state18.panelState.stickToBottom = true;
     let userOrdinal = 0;
-    for (let i = 0; i < import_panel_state17.panelState.editingUserIndex; i++) {
-      if (import_panel_state17.panelState.uiMessagesCache[i]?.role === "user") {
+    for (let i = 0; i < import_panel_state18.panelState.editingUserIndex; i++) {
+      if (import_panel_state18.panelState.uiMessagesCache[i]?.role === "user") {
         userOrdinal += 1;
       }
     }
     setBusy(true, { restartRun: true });
     host.postMessage({
       type: "editUserMessage",
-      index: import_panel_state17.panelState.editingUserIndex,
+      index: import_panel_state18.panelState.editingUserIndex,
       userOrdinal,
       text: nextText,
       model,
       agentMode: mode,
-      reasoningEffort: import_panel_state17.panelState.editingReasoningEffort || selectedReasoningEffort || void 0,
+      reasoningEffort: import_panel_state18.panelState.editingReasoningEffort || selectedReasoningEffort || void 0,
       attachments: attachments.map(attachmentPayload)
     });
-    import_panel_state17.panelState.editingUserIndex = null;
-    import_panel_state17.panelState.editingUserText = "";
-    import_panel_state17.panelState.editingModelId = "";
-    import_panel_state17.panelState.editingModeId = "";
-    import_panel_state17.panelState.editingReasoningEffort = "";
-    import_panel_state17.panelState.editingAttachments = [];
+    import_panel_state18.panelState.editingUserIndex = null;
+    import_panel_state18.panelState.editingUserText = "";
+    import_panel_state18.panelState.editingModelId = "";
+    import_panel_state18.panelState.editingModeId = "";
+    import_panel_state18.panelState.editingReasoningEffort = "";
+    import_panel_state18.panelState.editingAttachments = [];
   }
   __name(submitEditedUserMessage, "submitEditedUserMessage");
   function dropStaleEditComposer() {
-    if (Number.isInteger(import_panel_state17.panelState.editingUserIndex) || !messagesEl) {
+    if (Number.isInteger(import_panel_state18.panelState.editingUserIndex) || !messagesEl) {
       return;
     }
     const composer = messagesEl.querySelector(".msg-edit-composer");
@@ -20164,7 +20522,7 @@ ${text}`;
     }
     const scrollTop = messagesEl.scrollTop;
     animateOut(composer, () => {
-      renderMessages(import_panel_state17.panelState.uiMessagesCache, "restore", scrollTop);
+      renderMessages(import_panel_state18.panelState.uiMessagesCache, "restore", scrollTop);
     });
   }
   __name(dropStaleEditComposer, "dropStaleEditComposer");
@@ -20193,7 +20551,7 @@ ${text}`;
     }
     event.preventDefault();
     event.stopPropagation();
-    if (Date.now() - import_panel_state17.panelState.harborEditSaveAt < 450) {
+    if (Date.now() - import_panel_state18.panelState.harborEditSaveAt < 450) {
       return true;
     }
     submitEditedUserMessage();
@@ -20206,7 +20564,7 @@ ${text}`;
   }
   __name(modelDisplayName, "modelDisplayName");
   function modeDisplayName(id) {
-    const modes = import_panel_state17.panelState.chatModes.length ? import_panel_state17.panelState.chatModes : DEFAULT_CHAT_MODES;
+    const modes = import_panel_state18.panelState.chatModes.length ? import_panel_state18.panelState.chatModes : DEFAULT_CHAT_MODES;
     const wanted = String(id || "").trim();
     const raw = modes.find((m) => m.id === wanted) || modes.find((m) => m.id === "agent") || modes[0];
     if (!raw) {
@@ -20231,7 +20589,7 @@ ${text}`;
     for (const model of models) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "model-option" + (model.id === import_panel_state17.panelState.editingModelId ? " is-active" : "");
+      btn.className = "model-option" + (model.id === import_panel_state18.panelState.editingModelId ? " is-active" : "");
       btn.setAttribute("role", "option");
       btn.setAttribute("data-model-id", model.id);
       btn.dataset.id = model.id;
@@ -20239,7 +20597,7 @@ ${text}`;
       label.className = "model-option-label";
       label.textContent = model.label || model.id;
       btn.appendChild(label);
-      if (model.id === import_panel_state17.panelState.editingModelId) {
+      if (model.id === import_panel_state18.panelState.editingModelId) {
         const check = document.createElement("span");
         check.className = "model-check";
         check.innerHTML = CHECK_ICON;
@@ -20431,7 +20789,7 @@ ${text}`;
     if (!picker) {
       return;
     }
-    if (import_panel_state17.panelState.busy) {
+    if (import_panel_state18.panelState.busy) {
       showCopyToast(
         UI_LANG === "ru" ? "\u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u043E\u043A\u043E\u043D\u0447\u0430\u043D\u0438\u044F \u0442\u0435\u043A\u0443\u0449\u0435\u0433\u043E \u0445\u043E\u0434\u0430 \u0438\u043B\u0438 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0435\u0433\u043E." : "Wait for the current turn to finish, or stop it."
       );
@@ -20467,16 +20825,16 @@ ${text}`;
       closeEditModelMenu();
       return;
     }
-    import_panel_state17.panelState.editingModelId = next;
-    if (modelSupportsReasoning(import_panel_state17.panelState.editingModelId)) {
-      import_panel_state17.panelState.editingReasoningEffort = clampReasonLevel(import_panel_state17.panelState.editingReasoningEffort, import_panel_state17.panelState.editingModelId) || defaultReasonForModel(import_panel_state17.panelState.editingModelId);
+    import_panel_state18.panelState.editingModelId = next;
+    if (modelSupportsReasoning(import_panel_state18.panelState.editingModelId)) {
+      import_panel_state18.panelState.editingReasoningEffort = clampReasonLevel(import_panel_state18.panelState.editingReasoningEffort, import_panel_state18.panelState.editingModelId) || defaultReasonForModel(import_panel_state18.panelState.editingModelId);
     } else {
-      import_panel_state17.panelState.editingReasoningEffort = "";
+      import_panel_state18.panelState.editingReasoningEffort = "";
     }
     const picker = getEditModelPicker();
     const label = picker ? picker.querySelector(".msg-edit-model-label") : null;
     const trigger = picker ? picker.querySelector(".msg-edit-model-trigger") : null;
-    const full = modelDisplayName(import_panel_state17.panelState.editingModelId);
+    const full = modelDisplayName(import_panel_state18.panelState.editingModelId);
     if (label) {
       label.textContent = shortModelChip(full);
     }
@@ -20526,7 +20884,7 @@ ${text}`;
       return;
     }
     menuEl.innerHTML = "";
-    const modes = import_panel_state17.panelState.chatModes.length ? import_panel_state17.panelState.chatModes : DEFAULT_CHAT_MODES;
+    const modes = import_panel_state18.panelState.chatModes.length ? import_panel_state18.panelState.chatModes : DEFAULT_CHAT_MODES;
     if (!modes.length) {
       const empty = document.createElement("div");
       empty.className = "model-option is-empty";
@@ -20534,7 +20892,7 @@ ${text}`;
       menuEl.appendChild(empty);
       return;
     }
-    const activeId = normalizeAgentModeUi(import_panel_state17.panelState.editingModeId || import_panel_state17.panelState.agentMode);
+    const activeId = normalizeAgentModeUi(import_panel_state18.panelState.editingModeId || import_panel_state18.panelState.agentMode);
     for (const sourceMode of modes) {
       const mode = localizeModeMeta(sourceMode);
       const btn = document.createElement("button");
@@ -20587,7 +20945,7 @@ ${text}`;
     if (!picker) {
       return;
     }
-    if (import_panel_state17.panelState.busy) {
+    if (import_panel_state18.panelState.busy) {
       showCopyToast(
         UI_LANG === "ru" ? "\u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u043E\u043A\u043E\u043D\u0447\u0430\u043D\u0438\u044F \u0442\u0435\u043A\u0443\u0449\u0435\u0433\u043E \u0445\u043E\u0434\u0430 \u0438\u043B\u0438 \u043E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435 \u0435\u0433\u043E." : "Wait for the current turn to finish, or stop it."
       );
@@ -20620,18 +20978,18 @@ ${text}`;
   __name(toggleEditModeMenu, "toggleEditModeMenu");
   function selectEditingMode(id) {
     const next = normalizeAgentModeUi(id);
-    import_panel_state17.panelState.editingModeId = next;
+    import_panel_state18.panelState.editingModeId = next;
     const picker = getEditModePicker();
     const label = picker ? picker.querySelector(".msg-edit-mode-label") : null;
     if (label) {
-      label.textContent = modeDisplayName(import_panel_state17.panelState.editingModeId);
+      label.textContent = modeDisplayName(import_panel_state18.panelState.editingModeId);
     }
     if (picker) {
-      applyModeAccentToElement(picker, import_panel_state17.panelState.editingModeId);
+      applyModeAccentToElement(picker, import_panel_state18.panelState.editingModeId);
     }
     const editComposer = messagesEl ? messagesEl.querySelector(".msg-edit-composer") : null;
     if (editComposer) {
-      applyModeAccentToElement(editComposer, import_panel_state17.panelState.editingModeId);
+      applyModeAccentToElement(editComposer, import_panel_state18.panelState.editingModeId);
     }
     closeEditModeMenu();
   }
@@ -20735,14 +21093,14 @@ ${text}`;
       return;
     }
     const supported = modelSupportsReasoning(
-      import_panel_state17.panelState.editingModelId || selectedModelId
+      import_panel_state18.panelState.editingModelId || selectedModelId
     );
     picker.hidden = !supported;
     if (!supported) {
       closeEditReasonMenu();
       return;
     }
-    const level = clampReasonLevel(import_panel_state17.panelState.editingReasoningEffort, import_panel_state17.panelState.editingModelId || selectedModelId) || defaultReasonForModel(import_panel_state17.panelState.editingModelId || selectedModelId);
+    const level = clampReasonLevel(import_panel_state18.panelState.editingReasoningEffort, import_panel_state18.panelState.editingModelId || selectedModelId) || defaultReasonForModel(import_panel_state18.panelState.editingModelId || selectedModelId);
     const label = picker.querySelector(".msg-edit-reason-label");
     const trigger = picker.querySelector(".msg-edit-reason-trigger");
     if (label) {
@@ -20758,8 +21116,8 @@ ${text}`;
       return;
     }
     menuEl.innerHTML = "";
-    const editModelId = import_panel_state17.panelState.editingModelId || selectedModelId;
-    const activeLevel = clampReasonLevel(import_panel_state17.panelState.editingReasoningEffort, editModelId);
+    const editModelId = import_panel_state18.panelState.editingModelId || selectedModelId;
+    const activeLevel = clampReasonLevel(import_panel_state18.panelState.editingReasoningEffort, editModelId);
     for (const level of reasonLevelsForModel(editModelId)) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -20833,13 +21191,13 @@ ${text}`;
   __name(toggleEditReasonMenu, "toggleEditReasonMenu");
   function selectEditingReasoningEffort(id) {
     const next = normalizeReasonLevel(id);
-    if (!modelSupportsReasoning(import_panel_state17.panelState.editingModelId || selectedModelId)) {
-      import_panel_state17.panelState.editingReasoningEffort = "";
+    if (!modelSupportsReasoning(import_panel_state18.panelState.editingModelId || selectedModelId)) {
+      import_panel_state18.panelState.editingReasoningEffort = "";
       updateEditReasonPickerUI();
       closeEditReasonMenu();
       return;
     }
-    import_panel_state17.panelState.editingReasoningEffort = next || defaultReasonForModel(import_panel_state17.panelState.editingModelId || selectedModelId);
+    import_panel_state18.panelState.editingReasoningEffort = next || defaultReasonForModel(import_panel_state18.panelState.editingModelId || selectedModelId);
     updateEditReasonPickerUI();
     closeEditReasonMenu();
   }
@@ -20855,7 +21213,7 @@ ${text}`;
     let container = composer.querySelector(
       ".msg-attachments.msg-edit-attach-preview"
     );
-    if (!import_panel_state17.panelState.editingAttachments.length) {
+    if (!import_panel_state18.panelState.editingAttachments.length) {
       if (container) {
         container.remove();
       }
@@ -20871,7 +21229,7 @@ ${text}`;
         composer.prepend(container);
       }
     }
-    container.innerHTML = import_panel_state17.panelState.editingAttachments.map((att) => {
+    container.innerHTML = import_panel_state18.panelState.editingAttachments.map((att) => {
       const full = String(att.path || att.name || "file");
       const title = (0, import_markdown_prep15.escapeHtml)(full);
       const src = attachmentPreviewSrc(att);
@@ -20893,15 +21251,15 @@ ${text}`;
     }
     let changed = false;
     for (const item of list) {
-      if (import_panel_state17.panelState.editingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
+      if (import_panel_state18.panelState.editingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
         break;
       }
       const id = item.id || `local_${Date.now()}_${cryptoToken(7)}`;
-      if (import_panel_state17.panelState.editingAttachments.some((a) => a.id === id)) {
+      if (import_panel_state18.panelState.editingAttachments.some((a) => a.id === id)) {
         continue;
       }
       const kind = attachmentLooksLikeImage(item) ? "image" : item.kind || "file";
-      import_panel_state17.panelState.editingAttachments.push({
+      import_panel_state18.panelState.editingAttachments.push({
         id,
         kind,
         name: item.name || "file",
@@ -20920,9 +21278,9 @@ ${text}`;
   }
   __name(mergeEditingAttachments, "mergeEditingAttachments");
   function removeEditingAttachment(id) {
-    const before = import_panel_state17.panelState.editingAttachments.length;
-    import_panel_state17.panelState.editingAttachments = import_panel_state17.panelState.editingAttachments.filter((a) => a.id !== id);
-    if (import_panel_state17.panelState.editingAttachments.length !== before) {
+    const before = import_panel_state18.panelState.editingAttachments.length;
+    import_panel_state18.panelState.editingAttachments = import_panel_state18.panelState.editingAttachments.filter((a) => a.id !== id);
+    if (import_panel_state18.panelState.editingAttachments.length !== before) {
       refreshEditingAttachmentsPreview();
     }
   }
@@ -20950,7 +21308,7 @@ ${text}`;
     const action = item.getAttribute("data-action");
     closeEditPlusMenu();
     if (action === "file") {
-      import_panel_state17.panelState.pickAttachmentsForEdit = true;
+      import_panel_state18.panelState.pickAttachmentsForEdit = true;
       host.postMessage({ type: "pickAttachments" });
     }
     return true;
@@ -21149,7 +21507,7 @@ ${text}`;
       `Context: ${tip.replace(/\n/g, " \xB7 ")}`
     );
     contextRingEl.hidden = false;
-    if (import_panel_state17.panelState.stickToBottom) {
+    if (import_panel_state18.panelState.stickToBottom) {
       scrollToBottom();
     }
   }
@@ -21187,7 +21545,7 @@ ${text}`;
   __name(buildContextRingTip, "buildContextRingTip");
 
   // media/src/panel/06-jetbrains-polyfills.js
-  var import_panel_state18 = __toESM(require_panel_state());
+  var import_panel_state19 = __toESM(require_panel_state());
   var harborEditPickerOpenedAt = 0;
   function harborHostAvailable() {
     return Boolean(
@@ -21931,7 +22289,7 @@ ${text}`;
         if (!messagesEl || !messagesEl.contains(el)) {
           return false;
         }
-        import_panel_state18.panelState.harborEditSaveAt = Date.now();
+        import_panel_state19.panelState.harborEditSaveAt = Date.now();
         submitEditedUserMessage();
         return true;
       }
@@ -21946,12 +22304,12 @@ ${text}`;
         if (!messagesEl || !messagesEl.contains(el) || !canRegenerate) {
           return false;
         }
-        import_panel_state18.panelState.harborEditSaveAt = Date.now();
+        import_panel_state19.panelState.harborEditSaveAt = Date.now();
         pinChatToBottom();
         setBusy(true, { restartRun: true });
         host.postMessage({
           type: "regenerate",
-          agentMode: import_panel_state18.panelState.agentMode,
+          agentMode: import_panel_state19.panelState.agentMode,
           reasoningEffort: selectedReasoningEffort || void 0
         });
         return true;
@@ -21964,7 +22322,7 @@ ${text}`;
         if (!Number.isInteger(index) || index < 0) {
           return false;
         }
-        import_panel_state18.panelState.harborEditSaveAt = Date.now();
+        import_panel_state19.panelState.harborEditSaveAt = Date.now();
         host.postMessage({ type: "branchFromMessage", messageIndex: index });
         return true;
       }
@@ -22049,7 +22407,7 @@ ${text}`;
   __name(init06JetbrainsPolyfills, "init06JetbrainsPolyfills");
 
   // media/src/panel/05-composer-core.js
-  var import_panel_state19 = __toESM(require_panel_state());
+  var import_panel_state20 = __toESM(require_panel_state());
   var import_markdown_prep16 = __toESM(require_markdown_prep());
   var pendingSelections = [];
   var pendingMentions = [];
@@ -22172,15 +22530,15 @@ ${text}`;
       return;
     }
     for (const item of list) {
-      if (import_panel_state19.panelState.pendingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
+      if (import_panel_state20.panelState.pendingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
         break;
       }
       const id = item.id || `local_${Date.now()}_${cryptoToken(7)}`;
-      if (import_panel_state19.panelState.pendingAttachments.some((a) => a.id === id)) {
+      if (import_panel_state20.panelState.pendingAttachments.some((a) => a.id === id)) {
         continue;
       }
       const kind = attachmentLooksLikeImage(item) ? "image" : item.kind || "file";
-      import_panel_state19.panelState.pendingAttachments.push({
+      import_panel_state20.panelState.pendingAttachments.push({
         id,
         kind,
         name: item.name || "file",
@@ -22198,18 +22556,18 @@ ${text}`;
   }
   __name(mergePendingAttachments, "mergePendingAttachments");
   function removePendingAttachment(id) {
-    import_panel_state19.panelState.pendingAttachments = import_panel_state19.panelState.pendingAttachments.filter((a) => a.id !== id);
+    import_panel_state20.panelState.pendingAttachments = import_panel_state20.panelState.pendingAttachments.filter((a) => a.id !== id);
     renderAttachPreview();
   }
   __name(removePendingAttachment, "removePendingAttachment");
   function clearPendingAttachments() {
-    import_panel_state19.panelState.pendingAttachments = [];
+    import_panel_state20.panelState.pendingAttachments = [];
     renderAttachPreview();
   }
   __name(clearPendingAttachments, "clearPendingAttachments");
   function composerHasContent() {
     return Boolean(
-      String(promptEl.value || "").trim() || import_panel_state19.panelState.pendingAttachments.length || pendingSelections.length || pendingMentions.length
+      String(promptEl.value || "").trim() || import_panel_state20.panelState.pendingAttachments.length || pendingSelections.length || pendingMentions.length
     );
   }
   __name(composerHasContent, "composerHasContent");
@@ -22229,7 +22587,7 @@ ${text}`;
   }
   __name(getQueueForChat, "getQueueForChat");
   function getActiveQueue() {
-    return getQueueForChat(import_panel_state19.panelState.activeChatId);
+    return getQueueForChat(import_panel_state20.panelState.activeChatId);
   }
   __name(getActiveQueue, "getActiveQueue");
   function clearMessageQueue(chatId) {
@@ -22238,7 +22596,7 @@ ${text}`;
       return;
     }
     messageQueues.delete(id);
-    if (id === import_panel_state19.panelState.activeChatId) {
+    if (id === import_panel_state20.panelState.activeChatId) {
       renderMessageQueue();
     }
   }
@@ -22321,8 +22679,8 @@ ${text}`;
     if (next.length === queue.length) {
       return;
     }
-    if (import_panel_state19.panelState.activeChatId) {
-      messageQueues.set(import_panel_state19.panelState.activeChatId, next);
+    if (import_panel_state20.panelState.activeChatId) {
+      messageQueues.set(import_panel_state20.panelState.activeChatId, next);
     }
     renderMessageQueue();
   }
@@ -22334,18 +22692,18 @@ ${text}`;
       return false;
     }
     const [item] = queue.splice(index, 1);
-    if (import_panel_state19.panelState.activeChatId) {
-      messageQueues.set(import_panel_state19.panelState.activeChatId, queue);
+    if (import_panel_state20.panelState.activeChatId) {
+      messageQueues.set(import_panel_state20.panelState.activeChatId, queue);
     }
     renderMessageQueue();
     if (!item) {
       return false;
     }
-    if (import_panel_state19.panelState.busy) {
+    if (import_panel_state20.panelState.busy) {
       clearStoppedRunArtifacts();
       sealToolGroups();
-      if (import_panel_state19.panelState.activeChatId) {
-        clearAskQuestionCard(import_panel_state19.panelState.activeChatId);
+      if (import_panel_state20.panelState.activeChatId) {
+        clearAskQuestionCard(import_panel_state20.panelState.activeChatId);
       }
     }
     dispatchQueuedSend(item);
@@ -22359,8 +22717,8 @@ ${text}`;
       return;
     }
     const [item] = queue.splice(index, 1);
-    if (import_panel_state19.panelState.activeChatId) {
-      messageQueues.set(import_panel_state19.panelState.activeChatId, queue);
+    if (import_panel_state20.panelState.activeChatId) {
+      messageQueues.set(import_panel_state20.panelState.activeChatId, queue);
     }
     renderMessageQueue();
     promptEl.value = String(item.text || "");
@@ -22387,7 +22745,7 @@ ${text}`;
     reasoningEffort,
     tddMode
   }) {
-    if (!import_panel_state19.panelState.activeChatId) {
+    if (!import_panel_state20.panelState.activeChatId) {
       return false;
     }
     const queue = getActiveQueue();
@@ -22404,7 +22762,7 @@ ${text}`;
       reasoningEffort: reasoningEffort || void 0,
       tddMode: tddMode === true
     });
-    messageQueues.set(import_panel_state19.panelState.activeChatId, queue);
+    messageQueues.set(import_panel_state20.panelState.activeChatId, queue);
     renderMessageQueue();
     return true;
   }
@@ -22415,26 +22773,26 @@ ${text}`;
     if (!text && !attachments.length) {
       return;
     }
-    const modeForSend = normalizeAgentModeUi(item.mode || import_panel_state19.panelState.agentMode);
-    import_panel_state19.panelState.editingUserIndex = null;
-    import_panel_state19.panelState.editingUserText = "";
-    import_panel_state19.panelState.editingModelId = "";
-    import_panel_state19.panelState.editingModeId = "";
-    import_panel_state19.panelState.editingAttachments = [];
-    import_panel_state19.panelState.stickToBottom = true;
-    import_panel_state19.panelState.uiMessagesCache.push({
+    const modeForSend = normalizeAgentModeUi(item.mode || import_panel_state20.panelState.agentMode);
+    import_panel_state20.panelState.editingUserIndex = null;
+    import_panel_state20.panelState.editingUserText = "";
+    import_panel_state20.panelState.editingModelId = "";
+    import_panel_state20.panelState.editingModeId = "";
+    import_panel_state20.panelState.editingAttachments = [];
+    import_panel_state20.panelState.stickToBottom = true;
+    import_panel_state20.panelState.uiMessagesCache.push({
       role: "user",
       text,
       attachments,
       mode: modeForSend
     });
-    appendMessage("user", text, import_panel_state19.panelState.uiMessagesCache.length - 1, -1, attachments);
+    appendMessage("user", text, import_panel_state20.panelState.uiMessagesCache.length - 1, -1, attachments);
     setBusy(true, { restartRun: true });
     cancelQueueDrainFallback();
     const clientSendId = `qs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    import_panel_state19.panelState.pendingQueuedSend = {
+    import_panel_state20.panelState.pendingQueuedSend = {
       id: clientSendId,
-      chatId: String(import_panel_state19.panelState.activeChatId || ""),
+      chatId: String(import_panel_state20.panelState.activeChatId || ""),
       at: Date.now()
     };
     host.postMessage({
@@ -22450,18 +22808,18 @@ ${text}`;
   }
   __name(dispatchQueuedSend, "dispatchQueuedSend");
   function awaitingQueuedSendAck() {
-    if (!import_panel_state19.panelState.pendingQueuedSend) {
+    if (!import_panel_state20.panelState.pendingQueuedSend) {
       return false;
     }
-    if (Date.now() - import_panel_state19.panelState.pendingQueuedSend.at > PENDING_QUEUED_SEND_TTL_MS || import_panel_state19.panelState.pendingQueuedSend.chatId !== String(import_panel_state19.panelState.activeChatId || "")) {
-      import_panel_state19.panelState.pendingQueuedSend = null;
+    if (Date.now() - import_panel_state20.panelState.pendingQueuedSend.at > PENDING_QUEUED_SEND_TTL_MS || import_panel_state20.panelState.pendingQueuedSend.chatId !== String(import_panel_state20.panelState.activeChatId || "")) {
+      import_panel_state20.panelState.pendingQueuedSend = null;
       return false;
     }
     return true;
   }
   __name(awaitingQueuedSendAck, "awaitingQueuedSendAck");
   function tryDrainQueue() {
-    if (import_panel_state19.panelState.busy || drainingQueue || awaitingQueuedSendAck()) {
+    if (import_panel_state20.panelState.busy || drainingQueue || awaitingQueuedSendAck()) {
       return;
     }
     const queue = getActiveQueue();
@@ -22471,8 +22829,8 @@ ${text}`;
     drainingQueue = true;
     try {
       const item = queue.shift();
-      if (import_panel_state19.panelState.activeChatId) {
-        messageQueues.set(import_panel_state19.panelState.activeChatId, queue);
+      if (import_panel_state20.panelState.activeChatId) {
+        messageQueues.set(import_panel_state20.panelState.activeChatId, queue);
       }
       renderMessageQueue();
       if (item) {
@@ -22484,12 +22842,12 @@ ${text}`;
   }
   __name(tryDrainQueue, "tryDrainQueue");
   function activePromptSuggestionText() {
-    return import_panel_state19.panelState.activeChatId && promptSuggestions.get(import_panel_state19.panelState.activeChatId) || "";
+    return import_panel_state20.panelState.activeChatId && promptSuggestions.get(import_panel_state20.panelState.activeChatId) || "";
   }
   __name(activePromptSuggestionText, "activePromptSuggestionText");
   function promptSuggestionVisible() {
     return Boolean(
-      import_panel_state19.panelState.promptSuggestionsEnabled && activePromptSuggestionText() && !import_panel_state19.panelState.busy && promptEl && !String(promptEl.value || "") && !import_panel_state19.panelState.pendingAttachments.length
+      import_panel_state20.panelState.promptSuggestionsEnabled && activePromptSuggestionText() && !import_panel_state20.panelState.busy && promptEl && !String(promptEl.value || "") && !import_panel_state20.panelState.pendingAttachments.length
     );
   }
   __name(promptSuggestionVisible, "promptSuggestionVisible");
@@ -22498,14 +22856,14 @@ ${text}`;
       return;
     }
     const visible = promptSuggestionVisible();
-    const next = visible ? `${activePromptSuggestionText()}   \u21E5 Tab` : import_panel_state19.panelState.promptBasePlaceholder || promptEl.placeholder;
+    const next = visible ? `${activePromptSuggestionText()}   \u21E5 Tab` : import_panel_state20.panelState.promptBasePlaceholder || promptEl.placeholder;
     if (promptEl.placeholder !== next) {
       promptEl.placeholder = next;
     }
   }
   __name(refreshPromptSuggestion, "refreshPromptSuggestion");
   function setPromptBasePlaceholder(text) {
-    import_panel_state19.panelState.promptBasePlaceholder = String(text || "");
+    import_panel_state20.panelState.promptBasePlaceholder = String(text || "");
     refreshPromptSuggestion();
   }
   __name(setPromptBasePlaceholder, "setPromptBasePlaceholder");
@@ -22523,8 +22881,8 @@ ${text}`;
   }
   __name(setPromptSuggestion, "setPromptSuggestion");
   function requestPromptSuggestionIfMissing() {
-    const chatId = import_panel_state19.panelState.activeChatId;
-    if (!chatId || !import_panel_state19.panelState.promptSuggestionsEnabled || import_panel_state19.panelState.busy || promptSuggestions.has(chatId) || promptSuggestionRequested.has(chatId)) {
+    const chatId = import_panel_state20.panelState.activeChatId;
+    if (!chatId || !import_panel_state20.panelState.promptSuggestionsEnabled || import_panel_state20.panelState.busy || promptSuggestions.has(chatId) || promptSuggestionRequested.has(chatId)) {
       return;
     }
     promptSuggestionRequested.add(chatId);
@@ -22535,7 +22893,7 @@ ${text}`;
     if (chatId === null) {
       promptSuggestions.clear();
     } else {
-      promptSuggestions.delete(chatId === void 0 ? import_panel_state19.panelState.activeChatId : chatId);
+      promptSuggestions.delete(chatId === void 0 ? import_panel_state20.panelState.activeChatId : chatId);
     }
     refreshPromptSuggestion();
   }
@@ -22545,7 +22903,7 @@ ${text}`;
       return false;
     }
     const text = activePromptSuggestionText();
-    promptSuggestions.delete(import_panel_state19.panelState.activeChatId);
+    promptSuggestions.delete(import_panel_state20.panelState.activeChatId);
     promptEl.value = text;
     promptEl.setSelectionRange(text.length, text.length);
     promptEl.dispatchEvent(new Event("input", { bubbles: true }));
@@ -22559,7 +22917,7 @@ ${text}`;
     }
     const prevMode = sendBtn.dataset.mode || "";
     sendBtn.classList.remove("is-stop", "is-queue");
-    if (!import_panel_state19.panelState.busy) {
+    if (!import_panel_state20.panelState.busy) {
       sendBtn.dataset.mode = "send";
       sendBtn.title = t("send");
       sendBtn.setAttribute("aria-label", t("send"));
@@ -22869,7 +23227,7 @@ ${text}`;
   __name(buildMessageWithSelections, "buildMessageWithSelections");
 
   // media/src/panel/04-i18n-apply.js
-  var import_panel_state20 = __toESM(require_panel_state());
+  var import_panel_state21 = __toESM(require_panel_state());
   var RESTORE_ICON = '<span class="material-symbols-outlined" aria-hidden="true">unarchive</span>';
   var DELETE_ICON = '<span class="material-symbols-outlined" aria-hidden="true">delete</span>';
   var DELETE_SWEEP_ICON = '<span class="material-symbols-outlined" aria-hidden="true">delete_sweep</span>';
@@ -23354,7 +23712,7 @@ ${text}`;
     if (settingsFigmaPatHelpBtn) {
       settingsFigmaPatHelpBtn.textContent = t("figmaOpenTokenHelp");
     }
-    renderFigmaStatus(import_panel_state20.panelState.figmaStatus);
+    renderFigmaStatus(import_panel_state21.panelState.figmaStatus);
     if (settingsCommitNote) {
       settingsCommitNote.textContent = t("commitMessagesNote");
     }
@@ -23523,35 +23881,35 @@ ${text}`;
   }
   __name(buildSlashInitPrompt, "buildSlashInitPrompt");
   function init04I18nApply() {
-    import_panel_state20.panelState.pendingHighlightIndex = null;
-    import_panel_state20.panelState.pendingOpenSearch = null;
-    import_panel_state20.panelState.stickToBottom = true;
+    import_panel_state21.panelState.pendingHighlightIndex = null;
+    import_panel_state21.panelState.pendingOpenSearch = null;
+    import_panel_state21.panelState.stickToBottom = true;
     localizeStaticUi();
-    import_panel_state20.panelState.busy = false;
-    import_panel_state20.panelState.uiMessagesCache = [];
-    import_panel_state20.panelState.pendingAttachments = [];
-    import_panel_state20.panelState.pendingQueuedSend = null;
-    import_panel_state20.panelState.editingUserIndex = null;
-    import_panel_state20.panelState.editingUserText = "";
-    import_panel_state20.panelState.editingModelId = "";
-    import_panel_state20.panelState.editingModeId = "";
-    import_panel_state20.panelState.editingReasoningEffort = "";
-    import_panel_state20.panelState.editingAttachments = [];
-    import_panel_state20.panelState.pickAttachmentsForEdit = false;
-    import_panel_state20.panelState.harborEditSaveAt = 0;
-    import_panel_state20.panelState.agentMode = "auto";
-    import_panel_state20.panelState.chatModes = [];
-    import_panel_state20.panelState.streamingEl = null;
-    import_panel_state20.panelState.streamingRenderScheduled = false;
-    import_panel_state20.panelState.lastRunDurationMs = 0;
-    import_panel_state20.panelState.lastTtftMs = 0;
-    import_panel_state20.panelState.lastRunOutputTokens = 0;
-    import_panel_state20.panelState.lastRunDurationChatId = "";
+    import_panel_state21.panelState.busy = false;
+    import_panel_state21.panelState.uiMessagesCache = [];
+    import_panel_state21.panelState.pendingAttachments = [];
+    import_panel_state21.panelState.pendingQueuedSend = null;
+    import_panel_state21.panelState.editingUserIndex = null;
+    import_panel_state21.panelState.editingUserText = "";
+    import_panel_state21.panelState.editingModelId = "";
+    import_panel_state21.panelState.editingModeId = "";
+    import_panel_state21.panelState.editingReasoningEffort = "";
+    import_panel_state21.panelState.editingAttachments = [];
+    import_panel_state21.panelState.pickAttachmentsForEdit = false;
+    import_panel_state21.panelState.harborEditSaveAt = 0;
+    import_panel_state21.panelState.agentMode = "auto";
+    import_panel_state21.panelState.chatModes = [];
+    import_panel_state21.panelState.streamingEl = null;
+    import_panel_state21.panelState.streamingRenderScheduled = false;
+    import_panel_state21.panelState.lastRunDurationMs = 0;
+    import_panel_state21.panelState.lastTtftMs = 0;
+    import_panel_state21.panelState.lastRunOutputTokens = 0;
+    import_panel_state21.panelState.lastRunDurationChatId = "";
   }
   __name(init04I18nApply, "init04I18nApply");
 
   // media/src/panel/01-bootstrap-i18n.js
-  var import_panel_state21 = __toESM(require_panel_state());
+  var import_panel_state22 = __toESM(require_panel_state());
   var import_i18n_plural = __toESM(require_i18n_plural());
   var host = typeof globalThis !== "undefined" && globalThis.__harborHost || acquireVsCodeApi();
   function cryptoToken(len) {
@@ -23812,6 +24170,11 @@ ${text}`;
       todoPlanStepDone: "done",
       todoPlanStepInProgress: "in progress",
       todoPlanStepPending: "pending",
+      specProgressTasks: "Tasks",
+      specProgressDone: "Spec complete",
+      specProgressIncomplete: "not finished",
+      specProgressFailed: "spec error",
+      specProgressOpenTask: "Open task in tasks.md",
       cancelledByUser: "Cancelled by user",
       selectionHints: "Selection hints",
       selectionHintsNote: "Action chip over selected code.",
@@ -24487,6 +24850,11 @@ ${text}`;
       todoPlanStepDone: "\u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u043E",
       todoPlanStepInProgress: "\u0432\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F",
       todoPlanStepPending: "\u0432 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
+      specProgressTasks: "\u0417\u0430\u0434\u0430\u0447\u0438",
+      specProgressDone: "\u0421\u043F\u0435\u043A\u0430 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0430",
+      specProgressIncomplete: "\u043D\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E",
+      specProgressFailed: "\u043E\u0448\u0438\u0431\u043A\u0430 \u0441\u043F\u0435\u043A\u0438",
+      specProgressOpenTask: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0437\u0430\u0434\u0430\u0447\u0443 \u0432 tasks.md",
       cancelledByUser: "\u041E\u0442\u043C\u0435\u043D\u0435\u043D\u043E \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u0435\u043C",
       selectionHints: "\u041F\u043E\u0434\u0441\u043A\u0430\u0437\u043A\u0438 \u043F\u0440\u0438 \u0432\u044B\u0434\u0435\u043B\u0435\u043D\u0438\u0438 \u043A\u043E\u0434\u0430",
       selectionHintsNote: "\u0427\u0438\u043F \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0439 \u043D\u0430\u0434 \u0432\u044B\u0434\u0435\u043B\u0435\u043D\u043D\u044B\u043C \u043A\u043E\u0434\u043E\u043C.",
@@ -25003,7 +25371,7 @@ ${text}`;
     try {
       if (typeof applySelectedMode === "function") {
         applySelectedMode(
-          typeof import_panel_state21.panelState.agentMode === "string" && import_panel_state21.panelState.agentMode ? import_panel_state21.panelState.agentMode : "agent",
+          typeof import_panel_state22.panelState.agentMode === "string" && import_panel_state22.panelState.agentMode ? import_panel_state22.panelState.agentMode : "agent",
           { notify: false }
         );
       }
@@ -25068,6 +25436,7 @@ ${text}`;
   init13SettingsPersistModes();
   init14AgentsArchive();
   initGitPanel();
+  initSpecProgressDock();
   init18PickersAndSend();
   init19ClipboardBindings();
   init20MessageRouter();
@@ -25075,7 +25444,7 @@ ${text}`;
   init22ContextPopover();
 
   // <stdin>
-  var import_panel_state22 = __toESM(require_panel_state());
+  var import_panel_state23 = __toESM(require_panel_state());
   var import_feed_time2 = __toESM(require_feed_time());
   var import_markdown_prep17 = __toESM(require_markdown_prep());
   var import_narration_steps2 = __toESM(require_narration_steps());

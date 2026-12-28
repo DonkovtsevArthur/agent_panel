@@ -8,6 +8,7 @@
   import { runStartedAt, sendNextStepPrompt, setIdleAndDrain } from "./18-pickers-and-send.js";
   import { narrationTodoStepNumber, stripNarrationStepPrefix } from "./lib/narration-steps.js";
   import { pulseElement } from "./lib/motion.js";
+  import { queueSpecDockSync } from "./15d-spec-progress.js";
   /**
    * Map legacy tool names to current tool names so labels stay correct even
    * if a stale bundle is loaded. Keys are old Harbor names; values are the
@@ -2000,6 +2001,37 @@
       !GENERATED_STEP_IDS.includes(step.stepId)
     ) {
       return null;
+    }
+
+    // Spec progress (update_spec_progress) — hidden data holder inside the
+    // turn; the visible ring widget above the composer is rendered by
+    // 15d-spec-progress.js from this node (snapshot survives reloads).
+    if (step.kind === "spec") {
+      const turnScope =
+        currentChatTurnEl && messagesEl.contains(currentChatTurnEl)
+          ? currentChatTurnEl
+          : messagesEl;
+      const specSel = `.agent-step-spec[data-step-id="${String(step.stepId).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"]`;
+      let specEl = turnScope.querySelector(specSel);
+      const progress = step.specProgress;
+      if (!progress || !Number(progress.total)) {
+        if (specEl) {
+          specEl.remove();
+        }
+        queueSpecDockSync();
+        return null;
+      }
+      if (!specEl) {
+        specEl = document.createElement("div");
+        specEl.className = "msg tool agent-step agent-step-spec";
+        specEl.dataset.stepId = step.stepId;
+        ensureChatTurn().appendChild(specEl);
+      }
+      specEl.dataset.stepKind = "spec";
+      specEl.dataset.status = step.status || "running";
+      specEl.__harborSpecProgress = progress;
+      queueSpecDockSync();
+      return specEl;
     }
 
     // Plan card (update_todo) lives OUTSIDE the collapsed tool group — it must

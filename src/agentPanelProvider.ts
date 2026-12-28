@@ -56,6 +56,7 @@ import { isBuiltinCommitMessagePrompt, isBuiltinSystemPrompt, resolveUiLanguage 
 import { abbreviatedPathSuffix, escapeGlobPattern, trimTrailingPathPunctuation } from "./abbreviatedPath";
 import { previewText } from "./agentSteps";
 import { TODO_STEP_ID, TODO_TOOL } from "./todoTool";
+import { SPEC_PROGRESS_STEP_ID } from "./specProgressTool";
 import { readModelTokenLimits } from "./modelTokenLimits";
 import { runAgentTurn } from "./agentLoop";
 import type { AgentPhase } from "./agentLoop";
@@ -2155,7 +2156,29 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     if (todoIx >= 0) {
       runUiMessages.splice(todoIx, 1);
     }
+    // Spec progress survives Stop: the widget above the composer keeps the
+    // last known progress (shown as «not finished») instead of vanishing.
+    const specIx = runUiMessages.findIndex(
+      (m) =>
+        m.role === "tool" &&
+        m.step?.kind === "spec" &&
+        m.step.stepId === SPEC_PROGRESS_STEP_ID
+    );
+    const specBefore = specIx >= 0 ? runUiMessages[specIx] : undefined;
+    if (specIx >= 0) {
+      runUiMessages.splice(specIx, 1);
+    }
     runUiMessages.splice(runTransientStart);
+    if (specBefore?.step) {
+      runUiMessages.push(specBefore);
+      if (this.isActiveChat(chatId)) {
+        this.postChat({
+          type: "step",
+          chatId,
+          ...specBefore.step,
+        });
+      }
+    }
 
     // onAssistant is gated on !aborted, so Stop never delivered the finale
     // bubble — surface the reason here from the AbortSignal / history.
@@ -4884,6 +4907,35 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
                 runUiMessages[todoIx] = todoUiMsg;
               } else {
                 runUiMessages.push(todoUiMsg);
+              }
+              syncRunChat();
+            } else if (event.kind === "spec") {
+              // Spec progress widget (update_spec_progress) — upsert by the
+              // stable stepId so repeated calls update one snapshot.
+              const specUiMsg: import("./sessionStore").UiMessage = {
+                role: "tool",
+                text: `⚙ spec ${event.argsPreview || ""}`.trim(),
+                step: {
+                  stepId: event.stepId,
+                  kind: "spec",
+                  name: event.name,
+                  status: event.status,
+                  argsPreview: event.argsPreview,
+                  ...(event.resultPreview
+                    ? { resultPreview: event.resultPreview }
+                    : {}),
+                  ...(event.specProgress
+                    ? { specProgress: event.specProgress }
+                    : {}),
+                },
+              };
+              const specIx = runUiMessages.findIndex(
+                (m) => m.role === "tool" && m.step?.stepId === event.stepId
+              );
+              if (specIx >= 0) {
+                runUiMessages[specIx] = specUiMsg;
+              } else {
+                runUiMessages.push(specUiMsg);
               }
               syncRunChat();
             } else if (event.kind === "text") {

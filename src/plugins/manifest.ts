@@ -753,6 +753,7 @@ const BUILTIN_TOOL_NAMES = new Set([
   "run_commands",
   "ask_question",
   "update_todo",
+  "update_spec_progress",
   "verify_edits",
   "spawn_agent",
   "inspect_images",

@@ -515,6 +515,33 @@ export function harborTodoRulesForLanguage(
   ].join("\n");
 }
 
+/**
+ * Session rules for update_spec_progress — the model maintains the visible
+ * spec-progress widget above the composer while working on an SDD spec.
+ * Root Agent/Plan sessions only.
+ */
+export function harborSpecProgressRulesForLanguage(
+  lang: UiLanguage,
+  modeId?: string
+): string {
+  if (lang === "ru") {
+    return [
+      "# update_spec_progress — прогресс спеки SDD",
+      "Когда работаешь по спеке из docs/sdd/<slug>/ (spec.md + tasks.md) — поддерживай прогресс виджета над композером инструментом update_spec_progress.",
+      "При старте: spec — slug папки (worktree-sessions), SDD-ID из tasks.md (SDD-WT-001) или путь к tasks.md; tasks — [{id, status: 'in_progress'}] по задачам из tasks.md (ID точно как в файле, например T-2.4).",
+      "После каждой завершённой задачи — следующий вызов с изменениями: finished 'done', следующая 'in_progress'. Статусы объединяются с предыдущими — передавать все задачи не нужно.",
+      "Финал — все задачи 'done'. Если задача не относится к спеке — инструмент не вызывай.",
+    ].join("\n");
+  }
+  return [
+    "# update_spec_progress — SDD spec progress",
+    "When working on a spec under docs/sdd/<slug>/ (spec.md + tasks.md), maintain the spec-progress widget above the composer with update_spec_progress.",
+    "On start: `spec` is the folder slug (worktree-sessions), the SDD-ID from tasks.md (SDD-WT-001), or a path to tasks.md; `tasks` carries [{id, status: 'in_progress'}] for entries from tasks.md (IDs exactly as written there, e.g. T-2.4).",
+    "After each finished task, call it again with the changes: finished one 'done', next one 'in_progress'. Statuses merge with the previous call — no need to list every task.",
+    "Finale — every task 'done'. Skip the tool when the task is unrelated to a spec.",
+  ].join("\n");
+}
+
 /** Built-in / legacy defaults — treat as «not customized» so UI language can swap them. */
 export function isBuiltinSystemPrompt(value: string): boolean {
   const text = String(value || "").trim();

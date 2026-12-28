@@ -8,6 +8,10 @@
  * in runtime/piTurnRunner.ts).
  */
 import { createTodoTool, type TodoToolBoardContext } from "./todoTool";
+import {
+  createSpecProgressTool,
+  type SpecProgressToolContext,
+} from "./specProgressTool";
 import { createVerifyEditsTool, noteTurnEditedPath } from "./verifyEditsTool";
 import { createHttpTool } from "./httpTool";
 import { createRememberTool } from "./projectMemory";
@@ -101,6 +105,9 @@ export type HarborPiExtraToolsInput = {
   enableRemember?: boolean;
   /** Shared owner-scoped task board context for update_todo. */
   todoBoard?: TodoToolBoardContext;
+  /** SDD spec progress widget: only the root agent in Agent/Plan. */
+  enableSpecProgress?: boolean;
+  specProgress?: SpecProgressToolContext;
   plannerModelId: string;
 };
 
@@ -123,6 +130,9 @@ export function harborPiExtraTools(input: HarborPiExtraToolsInput): unknown[] {
   const tools: unknown[] = [
     ...(input.enableTodo
       ? [createTodoTool(createPiTool, input.todoBoard)]
+      : []),
+    ...(input.enableSpecProgress && input.specProgress
+      ? [createSpecProgressTool(createPiTool, input.specProgress)]
       : []),
     createVerifyEditsTool(createPiTool),
     ...(input.enableSuggestSteps

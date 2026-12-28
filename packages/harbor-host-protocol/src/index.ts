@@ -775,6 +775,35 @@ export interface TodoStepItem {
   owner?: string;
 }
 
+/** Task status reported by `update_spec_progress`. */
+export type SpecTaskStatus = "pending" | "in_progress" | "done";
+
+/** One task of an SDD spec (`docs/sdd/<slug>/tasks.md`). */
+export interface SpecProgressTask {
+  id: string;
+  title: string;
+  status: SpecTaskStatus;
+  /** 1-based line in tasks.md (click opens the file there). */
+  line?: number;
+}
+
+export interface SpecPhaseProgress {
+  name: string;
+  tasks: SpecProgressTask[];
+}
+
+/** Full SDD spec progress snapshot rendered by the composer spec widget. */
+export interface SpecProgressSnapshot {
+  specId?: string;
+  slug: string;
+  title?: string;
+  tasksPath?: string;
+  phases: SpecPhaseProgress[];
+  done: number;
+  total: number;
+  updatedAt?: number;
+}
+
 /** One `suggest_next_steps` item — a button under the assistant message. */
 export interface NextStepItem {
   /** Button caption (plain text, no markdown). */
@@ -827,6 +856,7 @@ export interface UiMessageStep {
     | "thinking"
     | "text"
     | "todo"
+    | "spec"
     | "reflection";
   toolCallId?: string;
   name?: string;
@@ -840,6 +870,8 @@ export interface UiMessageStep {
   checkpointRunCount?: number;
   /** `update_todo` plan items rendered as a progress card. */
   steps?: TodoStepItem[];
+  /** `update_spec_progress` snapshot for the composer spec widget. */
+  specProgress?: SpecProgressSnapshot;
   /** `suggest_next_steps` buttons rendered under the assistant message. */
   nextSteps?: NextStepItem[];
   /** Full turn duration (ms), stamped by the host on the last tool step. */

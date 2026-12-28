@@ -34,4 +34,9 @@ export type {
   // shapes a UiMessageStep stands on (tool cards / `update_todo` plan card)
   TodoStepItem,
   ToolStepMetrics,
+  // SDD spec progress widget (`update_spec_progress`)
+  SpecTaskStatus,
+  SpecProgressTask,
+  SpecPhaseProgress,
+  SpecProgressSnapshot,
 } from "../../../../packages/harbor-host-protocol/src/index";

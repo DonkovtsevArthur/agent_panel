@@ -2,6 +2,15 @@
  * Структурированные шаги хода агента (последовательность в стиле Zed).
  */
 
+import type { SpecProgressSnapshot } from "./sddSpec";
+
+export type {
+  SpecPhaseProgress,
+  SpecProgressSnapshot,
+  SpecProgressTask,
+  SpecTaskStatus,
+} from "./sddSpec";
+
 export type AgentStepKind =
   | "thinking"
   | "text"
@@ -10,6 +19,7 @@ export type AgentStepKind =
   | "checkpoint"
   | "retry"
   | "todo"
+  | "spec"
   | "reflection";
 
 export type AgentToolStepStatus = "queued" | "running" | "done" | "error";
@@ -35,6 +45,8 @@ export interface AgentStepEvent {
   checkpointRunCount?: number;
   /** Пункты плана `update_todo`, отображаемые как карточка прогресса. */
   steps?: TodoStepItem[];
+  /** Прогресс спеки SDD (`update_spec_progress`) для виджета над композером. */
+  specProgress?: SpecProgressSnapshot;
   /** Подсказки `suggest_next_steps`, отображаемые как кнопки под ответом. */
   nextSteps?: NextStepItem[];
   /**

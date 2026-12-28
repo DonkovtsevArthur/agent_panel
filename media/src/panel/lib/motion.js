@@ -531,6 +531,8 @@
     ".todo-dock",
     ".todo-dock-panel",
     ".todo-plan-list",
+    ".spec-dock",
+    ".spec-dock-panel",
     ".settings-prompt-body",
     ".tool-group-body",
     ".agent-chats",
@@ -549,6 +551,7 @@
     ".tool-group-body",
     ".todo-dock-panel",
     ".todo-plan-list",
+    ".spec-dock-panel",
     ".settings-prompt-body",
     ".agent-chats",
     ".proposed-plan-body",
@@ -656,7 +659,7 @@
     }
     if (
       el.matches(
-        ".todo-dock, .composer-plan-actions, .composer-scm-actions, .message-queue, .attach-preview, .selection-preview, .agent-status"
+        ".todo-dock, .spec-dock, .composer-plan-actions, .composer-scm-actions, .message-queue, .attach-preview, .selection-preview, .agent-status"
       )
     ) {
       play(el, {

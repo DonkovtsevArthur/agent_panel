@@ -46,6 +46,7 @@ import {
   harborOutputTokenRulesForLanguage,
   harborReasoningLanguageRulesForLanguage,
   harborSubagentsRulesForLanguage,
+  harborSpecProgressRulesForLanguage,
   harborTodoRulesForLanguage,
   harborVerifyRulesForLanguage,
   harborVisionInspectRulesForLanguage,
@@ -104,6 +105,7 @@ import {
 } from "../fetchWebTool";
 import { createPiTool } from "../piTools";
 import { TODO_TOOL } from "../todoTool";
+import { SPEC_PROGRESS_TOOL } from "../specProgressTool";
 import { SUGGEST_NEXT_STEPS_TOOL } from "../suggestNextStepsTool";
 import { GEN_IMAGES_TOOL } from "../generateImagesTool";
 import { RENDER_ARTIFACT_TOOL } from "../renderArtifactTool";
@@ -1187,6 +1189,8 @@ function buildPiAppendPrompt(
     maxDepth: subagentMaxDepth,
   });
   const enableTodoTool = harborModeId !== "ask";
+  // SDD spec progress widget: root Agent/Plan sessions only (never children).
+  const enableSpecProgressRules = spawnDepth === 0 && harborModeId !== "ask";
   const verifyRulesEnabled =
     harborModeId !== "ask" && harborModeId !== "plan" && !readonlyMode;
   const tddRulesEnabled = Boolean(options.tddMode) && modeDef.tools === "agent";
@@ -1225,6 +1229,10 @@ function buildPiAppendPrompt(
       : "",
     // update_todo plan card — Agent/Plan only (see enableTodoTool).
     enableTodoTool ? harborTodoRulesForLanguage(lang, harborModeId) : "",
+    // update_spec_progress — SDD spec progress widget (root Agent/Plan only).
+    enableSpecProgressRules
+      ? harborSpecProgressRulesForLanguage(lang, harborModeId)
+      : "",
     resolveModelNeedsVisionHelper(options.model)
       ? harborVisionInspectRulesForLanguage(lang)
       : "",
@@ -1887,6 +1895,9 @@ async function createLiveSession(
   const enableVerifyEdits = childProfile
     ? childProfile.enableVerifyEdits
     : harborModeId !== "ask" && harborModeId !== "plan" && !readonlyMode;
+  // SDD spec progress widget — root agent only (children never report spec).
+  const enableSpecProgress =
+    !childProfile && spawnDepth === 0 && harborModeId !== "ask";
   // suggest_next_steps buttons (PI-Desktop parity): Agent only — never in
   // Plan / Ask or any read-only policy; never in spawned children.
   const enableSuggestSteps = childProfile
@@ -1923,12 +1934,26 @@ async function createLiveSession(
       }
     },
   };
+  const specProgressContext = enableSpecProgress
+    ? {
+        cwd,
+        emit: (event: AgentStepEvent) => {
+          try {
+            options.callbacks.onStep?.(event);
+          } catch {
+            /* UI callback must never break the tool call */
+          }
+        },
+      }
+    : undefined;
   const extraTools = harborPiExtraTools({
     cwd,
     memoryRoot: () => cwd,
     allowedHosts: config.http?.allowedHosts,
     allowRenameSymbol: !readonlyMode,
     enableTodo: enableTodoTool,
+    enableSpecProgress,
+    ...(specProgressContext ? { specProgress: specProgressContext } : {}),
     enableSuggestSteps,
     enableArtifacts,
     enableRemember,
@@ -1948,6 +1973,7 @@ async function createLiveSession(
     ...coreToolNames,
     ...(enableAskQuestion ? [ASK_QUESTION_TOOL] : []),
     ...(enableTodoTool ? [TODO_TOOL] : []),
+    ...(enableSpecProgress ? [SPEC_PROGRESS_TOOL] : []),
     ...(enableVerifyEdits ? [VERIFY_EDITS_TOOL] : []),
     ...(enableSuggestSteps ? [SUGGEST_NEXT_STEPS_TOOL] : []),
     ...(enableArtifacts ? [RENDER_ARTIFACT_TOOL] : []),
@@ -1967,6 +1993,7 @@ async function createLiveSession(
       ...loadoutOptionalNames,
       ...extraToolNames,
       ...(enableTodoTool ? [TODO_TOOL] : []),
+      ...(enableSpecProgress ? [SPEC_PROGRESS_TOOL] : []),
       ...(enableVerifyEdits ? [VERIFY_EDITS_TOOL] : []),
       ...(enableSuggestSteps ? [SUGGEST_NEXT_STEPS_TOOL] : []),
       ...(enableArtifacts ? [RENDER_ARTIFACT_TOOL] : []),

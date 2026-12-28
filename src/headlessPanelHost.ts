@@ -188,6 +188,7 @@ import { parseArgsInput, parseEnvLines } from "./mcpBundle";
 import type { FigmaStatusPayload } from "./mcpBundle";
 import type { McpServerRuntimeStatus } from "./mcpBundle";
 import { TODO_STEP_ID, TODO_TOOL } from "./todoTool";
+import { SPEC_PROGRESS_STEP_ID } from "./specProgressTool";
 import { sweepPiCheckpoints } from "./piCheckpoints";
 
 type ProviderConnState = "unknown" | "connecting" | "connected" | "error";
@@ -2986,9 +2987,30 @@ export class HeadlessPanelHost {
     if (todoIx >= 0) {
       uiMessages.splice(todoIx, 1);
     }
+    // Spec progress survives Stop (last known progress -> «not finished»).
+    const specIx = uiMessages.findIndex(
+      (m) =>
+        m.role === "tool" &&
+        m.step?.kind === "spec" &&
+        m.step.stepId === SPEC_PROGRESS_STEP_ID
+    );
+    const specBefore = specIx >= 0 ? uiMessages[specIx] : undefined;
+    if (specIx >= 0) {
+      uiMessages.splice(specIx, 1);
+    }
 
     // Drop all transient (in-progress) tool rows produced by this turn.
     uiMessages.splice(transientStart);
+    if (specBefore?.step) {
+      uiMessages.push(specBefore);
+      if (this.store.activeChatId === chatId) {
+        this.post({
+          type: "step",
+          chatId,
+          ...specBefore.step,
+        });
+      }
+    }
 
     // onAssistant is gated on !aborted — surface the stop reason here.
     const lang = resolveUiLanguage(getConfig().language);
@@ -3566,6 +3588,32 @@ export class HeadlessPanelHost {
                 runUiMessages[todoIx] = todoUiMsg;
               } else {
                 runUiMessages.push(todoUiMsg);
+              }
+            } else if (event.stepId && event.kind === "spec") {
+              const specUiMsg = {
+                role: "tool" as const,
+                text: `⚙ spec ${event.argsPreview || ""}`.trim(),
+                step: {
+                  stepId: event.stepId,
+                  kind: "spec" as const,
+                  name: event.name,
+                  status: event.status,
+                  argsPreview: event.argsPreview,
+                  ...(event.resultPreview
+                    ? { resultPreview: event.resultPreview }
+                    : {}),
+                  ...(event.specProgress
+                    ? { specProgress: event.specProgress }
+                    : {}),
+                },
+              };
+              const specIx = runUiMessages.findIndex(
+                (m) => m.role === "tool" && m.step?.stepId === event.stepId
+              );
+              if (specIx >= 0) {
+                runUiMessages[specIx] = specUiMsg;
+              } else {
+                runUiMessages.push(specUiMsg);
               }
             }
             postToRun({
