@@ -261,28 +261,6 @@ function main(): void {
   // `ask_question` renders as an interactive card inside the webview.
   const pendingAskQuestions = new Map<string, Record<string, unknown>>();
   const scheduledRuns = new Map<string, { aborted: boolean; chatId: string }>();
-  setAskQuestionHook(async (request) => {
-    const requestId = `ask-${Date.now()}-${randomUUID().replace(/-/g, "").slice(0, 8)}`;
-    const chatId = String(request.chatId || "");
-    const payload = {
-      type: "askQuestion",
-      requestId,
-      ...(chatId ? { chatId } : {}),
-      question: request.question,
-      options: request.options,
-    };
-    pendingAskQuestions.set(requestId, payload);
-    writeNotification("hostToWebview", payload);
-    try {
-      return await waitForAskQuestionAnswer(
-        requestId,
-        ASK_QUESTION_TIMEOUT_MS,
-        chatId
-      );
-    } finally {
-      pendingAskQuestions.delete(requestId);
-    }
-  });
   // code_nav / rename_symbol: ask the Kotlin host (PSI) instead of the
   // headless vscode stub, whose executeCommand is a no-op. Host answers with
   // the `ide.response` method (see HarborCodeNav.kt).
@@ -334,6 +312,32 @@ function main(): void {
         writeNotification("hostToWebview", payload);
       }
     },
+  });
+
+  // `ask_question` card + yellow "waiting for answer" status in the chat list.
+  setAskQuestionHook(async (request) => {
+    const requestId = `ask-${Date.now()}-${randomUUID().replace(/-/g, "").slice(0, 8)}`;
+    const chatId = String(request.chatId || "");
+    const payload = {
+      type: "askQuestion",
+      requestId,
+      ...(chatId ? { chatId } : {}),
+      question: request.question,
+      options: request.options,
+    };
+    pendingAskQuestions.set(requestId, payload);
+    panel.markAskQuestionPending(chatId, true);
+    writeNotification("hostToWebview", payload);
+    try {
+      return await waitForAskQuestionAnswer(
+        requestId,
+        ASK_QUESTION_TIMEOUT_MS,
+        chatId
+      );
+    } finally {
+      pendingAskQuestions.delete(requestId);
+      panel.markAskQuestionPending(chatId, false);
+    }
   });
 
   const core = startSidecar({

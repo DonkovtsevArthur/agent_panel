@@ -28,6 +28,7 @@ import type { AgentStepEvent } from "./agentSteps";
 import type { ContextBreakdown } from "./contextBreakdown";
 import {
   cancelChatSubagent,
+  cancelChatSubagents,
   discardChatSession,
   discardChatSessions,
   onActiveChatChanged,
@@ -292,6 +293,8 @@ export class HeadlessPanelHost {
   >();
   /** Per-chat run indicator for the agents rail loader (cube). */
   private readonly chatRunState = new Map<string, ChatRunState>();
+  /** Chats with an unanswered `ask_question` (yellow rail status). */
+  private readonly chatQuestionPending = new Set<string>();
   /** «+N −M» незакоммиченных правок агента в списке агентов. */
   private readonly pendingDiff = new AgentPendingDiffTracker(
     () => this.store,
@@ -854,12 +857,19 @@ export class HeadlessPanelHost {
         }
         return { ok: true };
       }
+      case "cancelSubagents": {
+        const cancelChatId =
+          String(msg.chatId || "").trim() || this.store.activeChatId || "";
+        cancelChatSubagents(cancelChatId);
+        return { ok: true };
+      }
       case "restoreCheckpoint": {
         const chatId = String(msg.chatId || this.store.activeChatId || "");
         const runCount = Number(msg.checkpointRunCount);
         const result = await restoreChatCheckpoint(chatId, {
           checkpointRunCount:
             Number.isFinite(runCount) && runCount > 0 ? runCount : undefined,
+          cwd: this.chatWorkspaceRoot(chatId),
         });
         if (result.ok) {
           const edited = this.store.chats[chatId]?.lastAgentEditedPaths || [];
@@ -2115,12 +2125,36 @@ export class HeadlessPanelHost {
     return this.chatRunState.delete(chatId);
   }
 
-  private runStateForAgent(agentId: string): ChatRunState | "" {
+  /**
+   * Chat is waiting for an `ask_question` answer — the rail shows it yellow.
+   * `pending: false` clears the mark when the question is answered / dismissed.
+   */
+  markAskQuestionPending(chatId: string | undefined, pending: boolean): void {
+    const id = String(chatId || "");
+    if (!id) {
+      return;
+    }
+    const had = this.chatQuestionPending.has(id);
+    if (pending) {
+      this.chatQuestionPending.add(id);
+    } else {
+      this.chatQuestionPending.delete(id);
+    }
+    if (had !== pending) {
+      this.postAgentsList();
+    }
+  }
+
+  private runStateForAgent(agentId: string): ChatRunState | "question" | "" {
     const agent = this.store.agents.find((item) => item.id === agentId);
     if (!agent) {
       return "";
     }
-    const states = getAgentChatIds(agent)
+    const chatIds = getAgentChatIds(agent);
+    if (chatIds.some((id) => this.chatQuestionPending.has(id))) {
+      return "question";
+    }
+    const states = chatIds
       .map((id) => this.chatRunState.get(id))
       .filter((state): state is ChatRunState => Boolean(state));
     if (states.includes("running")) {

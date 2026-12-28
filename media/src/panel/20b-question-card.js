@@ -112,7 +112,9 @@
       `<div class="question-card-answer" hidden></div>` +
       `<div class="question-card-input-row">` +
       `<input type="text" class="question-card-input" autocomplete="off" spellcheck="false" />` +
-      `<button type="button" class="question-card-send primary"></button>` +
+      `<button type="button" class="question-card-send primary">` +
+      `<span class="material-symbols-outlined icon-send" aria-hidden="true">arrow_upward</span>` +
+      `</button>` +
       `</div>`;
 
     el.querySelector(".question-card-dismiss")?.addEventListener("click", () => {
@@ -307,7 +309,9 @@
       el.querySelector(".question-card-send")
     );
     if (send) {
-      send.textContent = t("questionCardSend");
+      const sendLabel = t("questionCardSend");
+      send.title = sendLabel;
+      send.setAttribute("aria-label", sendLabel);
     }
   }
 

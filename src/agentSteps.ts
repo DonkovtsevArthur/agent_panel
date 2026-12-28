@@ -78,6 +78,8 @@ export interface AgentStepEvent {
   agentName?: string;
   agentRole?: string;
   agentDepth?: number;
+  /** Model label the child runs on (same model as its parent). */
+  agentModel?: string;
   /** Child usage summary attached to the spawn card (not root context). */
   agentUsage?: { outputTokens?: number; durationMs?: number };
 }

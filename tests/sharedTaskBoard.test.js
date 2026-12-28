@@ -159,6 +159,37 @@ test("update_todo uses the shared board: merged events and foreign owner error",
   assert.equal(todoStepIdForOwner(undefined), TODO_STEP_ID);
 });
 
+test("cancelSubagents protocol and both hosts are wired", () => {
+  const protocol = fs.readFileSync(
+    path.join(__dirname, "..", "packages/harbor-host-protocol/src/index.ts"),
+    "utf8"
+  );
+  assert.match(protocol, /type: "cancelSubagents"/);
+  const provider = fs.readFileSync(
+    path.join(__dirname, "..", "src/agentPanelProvider.ts"),
+    "utf8"
+  );
+  const headless = fs.readFileSync(
+    path.join(__dirname, "..", "src/headlessPanelHost.ts"),
+    "utf8"
+  );
+  for (const src of [provider, headless]) {
+    assert.match(src, /case "cancelSubagents"/);
+    assert.match(src, /cancelChatSubagents\(/);
+  }
+  const facade = fs.readFileSync(
+    path.join(__dirname, "..", "src/runtime/chatSessions.ts"),
+    "utf8"
+  );
+  assert.match(facade, /export function cancelChatSubagents\(/);
+  assert.match(facade, /subagentCoordinator\.abortAll\(/);
+  const panel = fs.readFileSync(
+    path.join(__dirname, "..", "media/src/panel/09-timeline-tools.js"),
+    "utf8"
+  );
+  assert.match(panel, /type: "cancelSubagents"/);
+});
+
 test("cancelSubagent protocol and both hosts are wired", () => {
   const protocol = fs.readFileSync(
     path.join(__dirname, "..", "packages/harbor-host-protocol/src/index.ts"),

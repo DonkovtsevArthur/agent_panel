@@ -73,6 +73,7 @@ import {
 import { buildHarborSettingsPayloadCore } from "./settingsPayload";
 import {
   cancelChatSubagent,
+  cancelChatSubagents,
   discardAllChatSessions,
   discardChatSession,
   discardChatSessions,
@@ -515,6 +516,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       };
       this.pendingAskQuestions.set(requestId, payload);
       this.postChat(payload);
+      this.postAgentsList();
       try {
         return await waitForAskQuestionAnswer(
           requestId,
@@ -523,6 +525,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         );
       } finally {
         this.pendingAskQuestions.delete(requestId);
+        this.postAgentsList();
       }
     });
   }
@@ -1872,14 +1875,31 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     return this.chatRunState.delete(chatId);
   }
 
+  /** Chat has an unanswered `ask_question` card (yellow list status). */
+  private hasPendingAskQuestion(chatId: string): boolean {
+    if (!chatId) {
+      return false;
+    }
+    for (const payload of this.pendingAskQuestions.values()) {
+      if (payload.type === "askQuestion" && payload.chatId === chatId) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private runStateForAgent(
     agentId: string
-  ): "running" | "success" | "error" | "" {
+  ): "running" | "question" | "success" | "error" | "" {
     const agent = this.store.agents.find((item) => item.id === agentId);
     if (!agent) {
       return "";
     }
-    const states = getAgentChatIds(agent)
+    const chatIds = getAgentChatIds(agent);
+    if (chatIds.some((chatId) => this.hasPendingAskQuestion(chatId))) {
+      return "question";
+    }
+    const states = chatIds
       .map((chatId) => this.chatRunState.get(chatId))
       .filter(
         (state): state is "running" | "success" | "error" => Boolean(state)
@@ -3816,6 +3836,13 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         if (agentId) {
           cancelChatSubagent(cancelChatId, agentId);
         }
+        break;
+      }
+      case "cancelSubagents": {
+        const cancelChatId = String(
+          message.chatId || this.store.activeChatId || ""
+        );
+        cancelChatSubagents(cancelChatId);
         break;
       }
       case "restoreCheckpoint": {

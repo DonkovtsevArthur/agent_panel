@@ -795,6 +795,7 @@
       group.classList.remove("is-run-working");
       updateToolGroupSummary(group);
     }
+    refreshAllSubagentOrchestration();
     // Host `runDuration` may arrive after finalize hid the time (no step
     // stamp yet) — paint it so «выполнено · … · 18,6 с» is not lost.
     if (
@@ -875,6 +876,7 @@
     }
     // Merge leftover duplicate timelines / identical Thinking in the same turn.
     collapseTurnThinkingDuplicates();
+    refreshAllSubagentOrchestration();
   }
 
   function normalizeThinkingKey(text) {
@@ -1229,6 +1231,9 @@
       for (const group of turn.querySelectorAll(".tool-group")) {
         group.remove();
       }
+      for (const card of turn.querySelectorAll(".subagent-orchestration")) {
+        card.remove();
+      }
       for (const group of turn.querySelectorAll(".reasoning-group")) {
         group.remove();
       }
@@ -1502,6 +1507,7 @@
       return;
     }
     paintLiveStopwatch(group);
+    updateSubagentOrchestrationElapsed();
   }
 
   /**
@@ -1977,6 +1983,367 @@
     return el;
   }
 
+  // ── Sub-agent orchestration card ─────────────────────────────────────────
+  // Aggregated «Subagents working» card of a turn: the main agent node plus
+  // one card per spawned sub-agent (role/name, model, status, step count,
+  // per-agent Stop) and a «Stop all» action cancelling every active child.
+  // Derived purely from the step DOM already in the turn (spawn_agent cards
+  // + nested child steps), so it survives reload / history restore.
+  const subagentStartedAtByKey = new Map();
+
+  function spawnTaskFromPreview(argsPreview) {
+    const raw = String(argsPreview || "").trim();
+    if (!raw) {
+      return "";
+    }
+    try {
+      const args = JSON.parse(raw);
+      const task = String(
+        args.task || args.prompt || args.systemPrompt || ""
+      ).trim();
+      if (task) {
+        return task;
+      }
+    } catch {
+      const m = raw.match(/"task"\s*:\s*"((?:\\.|[^"\\])*)/);
+      if (m) {
+        return m[1].replace(/\\"/g, '"').trim();
+      }
+    }
+    return "";
+  }
+
+  function shortSubagentText(text, max = 72) {
+    const s = String(text || "").replace(/\s+/g, " ").trim();
+    return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+  }
+
+  function subagentStatusKeyOf(el) {
+    const status = String(el.dataset.status || "");
+    if (status === "running") {
+      return "running";
+    }
+    if (!status || status === "queued" || status === "pending") {
+      return "queued";
+    }
+    if (status === "done") {
+      return "done";
+    }
+    const preview = String(el.dataset.resultPreview || "");
+    if (/отменён|cancelled/i.test(preview)) {
+      return "cancelled";
+    }
+    return "error";
+  }
+
+  function spawnStepsInTurn(turn) {
+    if (!turn) {
+      return [];
+    }
+    return [
+      ...turn.querySelectorAll(
+        '.agent-step[data-step-kind="tool"][data-tool-name="spawn_agent"]'
+      ),
+    ];
+  }
+
+  function collectSubagentModels(turn) {
+    const spawns = spawnStepsInTurn(turn);
+    const stepCounts = new Map();
+    for (const child of turn.querySelectorAll(
+      ".agent-step[data-parent-tool-call-id][data-agent-id]"
+    )) {
+      const id = String(child.dataset.agentId || "");
+      if (!id) {
+        continue;
+      }
+      stepCounts.set(id, (stepCounts.get(id) || 0) + 1);
+    }
+    const now = Date.now();
+    const agents = spawns.map((el, index) => {
+      const agentId = String(el.dataset.agentId || el.dataset.stepId || "");
+      const stepKey = `${agentId}|${String(el.dataset.stepId || index)}`;
+      const statusKey = subagentStatusKeyOf(el);
+      const active = statusKey === "running" || statusKey === "queued";
+      let startedAt = subagentStartedAtByKey.get(stepKey);
+      if (active && !startedAt) {
+        startedAt = now;
+        subagentStartedAtByKey.set(stepKey, startedAt);
+      }
+      const doneMs = Number(el.dataset.durationMs);
+      let elapsedMs = 0;
+      if (active && startedAt) {
+        elapsedMs = Math.max(0, now - startedAt);
+      } else if (Number.isFinite(doneMs) && doneMs > 0) {
+        elapsedMs = doneMs;
+      } else if (startedAt) {
+        elapsedMs = Math.max(0, now - startedAt);
+      }
+      return {
+        index,
+        agentId,
+        name: String(el.dataset.agentName || ""),
+        role: String(el.dataset.agentRole || ""),
+        model: String(el.dataset.agentModel || ""),
+        task: shortSubagentText(spawnTaskFromPreview(el.dataset.argsPreview)),
+        statusKey,
+        active,
+        stepCount: stepCounts.get(agentId) || 0,
+        elapsedMs,
+        startedAt: startedAt || 0,
+      };
+    });
+    const total = agents.length;
+    const finished = agents.filter((a) => !a.active).length;
+    const activeCount = total - finished;
+    let overallMs = 0;
+    if (activeCount > 0) {
+      const starts = agents
+        .filter((a) => a.active && a.startedAt > 0)
+        .map((a) => a.startedAt);
+      if (starts.length) {
+        overallMs = Math.max(0, now - Math.min(...starts));
+      }
+    } else if (total > 0) {
+      overallMs = agents.reduce((max, a) => Math.max(max, a.elapsedMs), 0);
+    }
+    return { agents, total, finished, activeCount, overallMs };
+  }
+
+  function subagentStatusLabel(statusKey) {
+    switch (statusKey) {
+      case "running":
+        return t("subagentsStatusRunning");
+      case "queued":
+        return t("subagentsStatusQueued");
+      case "done":
+        return t("subagentsStatusDone");
+      case "cancelled":
+        return t("subagentsStatusCancelled");
+      default:
+        return t("subagentsStatusError");
+    }
+  }
+
+  function renderSubagentCardHtml(a) {
+    const icon = a.active
+      ? "progress_activity"
+      : a.statusKey === "error"
+        ? "error"
+        : a.statusKey === "cancelled"
+          ? "block"
+          : "check_circle";
+    const title = a.role || a.name || t("toolHumanSpawn", "");
+    const badge = a.role && a.name && a.name !== a.role ? a.name : "";
+    const duration =
+      a.elapsedMs > 0
+        ? `<span class="subagent-card-duration" data-subagent-idx="${a.index}"> · ${escapeHtml(
+            formatRunDuration(a.elapsedMs)
+          )}</span>`
+        : `<span class="subagent-card-duration" data-subagent-idx="${a.index}"></span>`;
+    return (
+      `<div class="subagent-card" data-agent-id="${escapeHtml(a.agentId)}" data-status="${escapeHtml(a.statusKey)}">` +
+      `<div class="subagent-card-head">` +
+      `<span class="material-symbols-outlined subagent-card-icon${
+        a.active ? " is-spinning" : ""
+      }" aria-hidden="true">${icon}</span>` +
+      `<span class="subagent-card-title">${escapeHtml(title)}</span>` +
+      (badge
+        ? `<span class="subagent-card-badge">${escapeHtml(badge)}</span>`
+        : "") +
+      (a.model
+        ? `<span class="subagent-card-model">${escapeHtml(a.model)}</span>`
+        : "") +
+      `<span class="subagent-card-status">${escapeHtml(
+        subagentStatusLabel(a.statusKey)
+      )}${duration}</span>` +
+      `</div>` +
+      (a.task
+        ? `<div class="subagent-card-task">${escapeHtml(a.task)}</div>`
+        : "") +
+      `<div class="subagent-card-foot">` +
+      `<span class="subagent-card-steps">${escapeHtml(
+        t("subagentsSteps", a.stepCount)
+      )}</span>` +
+      (a.active
+        ? `<button type="button" class="subagent-card-stop" data-agent-id="${escapeHtml(
+            a.agentId
+          )}">${escapeHtml(t("stopSubagent"))}</button>`
+        : "") +
+      `</div>` +
+      `</div>`
+    );
+  }
+
+  function renderSubagentOrchestration(turn) {
+    if (!turn) {
+      return;
+    }
+    const spawns = spawnStepsInTurn(turn);
+    let card = null;
+    for (const child of [...turn.children]) {
+      if (
+        child.classList &&
+        child.classList.contains("subagent-orchestration")
+      ) {
+        card = child;
+        break;
+      }
+    }
+    if (!spawns.length) {
+      if (card) {
+        card.remove();
+      }
+      return;
+    }
+    const { agents, total, finished, activeCount, overallMs } =
+      collectSubagentModels(turn);
+    if (!card) {
+      card = document.createElement("div");
+      card.className = "subagent-orchestration";
+      const group = spawns[0].closest(".tool-group");
+      if (group && group.parentElement === turn) {
+        turn.insertBefore(card, group);
+      } else {
+        turn.appendChild(card);
+      }
+    }
+    const collapsed = card.dataset.collapsed === "1";
+    const title = activeCount > 0 ? t("subagentsWorking") : t("subagentsIdleTitle");
+    const meta = `${t("subagentsCount", total)} · ${t(
+      "subagentsFinished",
+      finished,
+      total
+    )}`;
+    const overall =
+      overallMs > 0
+        ? `<span class="subagent-orchestration-elapsed" data-subagent-overall> · ${escapeHtml(
+            formatRunDuration(overallMs)
+          )}</span>`
+        : `<span class="subagent-orchestration-elapsed" data-subagent-overall></span>`;
+    card.innerHTML =
+      `<div class="subagent-orchestration-head">` +
+      `<button type="button" class="subagent-orchestration-toggle" aria-expanded="${
+        collapsed ? "false" : "true"
+      }">` +
+      `<span class="material-symbols-outlined subagent-orchestration-icon" aria-hidden="true">account_tree</span>` +
+      `<span class="subagent-orchestration-title">${escapeHtml(title)}</span>` +
+      `<span class="subagent-orchestration-meta">${escapeHtml(meta)}${overall}</span>` +
+      `<span class="material-symbols-outlined subagent-orchestration-chevron" aria-hidden="true">${
+        collapsed ? "expand_more" : "expand_less"
+      }</span>` +
+      `</button>` +
+      (activeCount > 0
+        ? `<button type="button" class="subagent-orchestration-stop-all">` +
+          `<span class="material-symbols-outlined" aria-hidden="true">stop_circle</span>` +
+          `<span>${escapeHtml(t("stopAllSubagents"))}</span>` +
+          `</button>`
+        : "") +
+      `</div>` +
+      `<div class="subagent-orchestration-body">` +
+      `<div class="subagent-orchestration-main">` +
+      `<span class="material-symbols-outlined" aria-hidden="true">smart_toy</span>` +
+      `<div class="subagent-orchestration-main-text">` +
+      `<div class="subagent-card-title">${escapeHtml(t("subagentsMainAgent"))}</div>` +
+      `<div class="subagent-card-sub">${escapeHtml(
+        t("subagentsCoordinating", total)
+      )}</div>` +
+      `</div>` +
+      `</div>` +
+      `<div class="subagent-orchestration-children">` +
+      agents.map(renderSubagentCardHtml).join("") +
+      `</div>` +
+      `</div>`;
+    card.dataset.agentCount = String(total);
+    card.dataset.activeCount = String(activeCount);
+    card.classList.toggle("is-collapsed", collapsed);
+    const toggle = card.querySelector(".subagent-orchestration-toggle");
+    if (toggle) {
+      toggle.addEventListener("click", () => {
+        const next = card.dataset.collapsed === "1" ? "0" : "1";
+        card.dataset.collapsed = next;
+        card.classList.toggle("is-collapsed", next === "1");
+        toggle.setAttribute("aria-expanded", next === "0" ? "true" : "false");
+        const chevron = card.querySelector(".subagent-orchestration-chevron");
+        if (chevron) {
+          chevron.textContent = next === "1" ? "expand_more" : "expand_less";
+        }
+      });
+    }
+    const stopAll = card.querySelector(".subagent-orchestration-stop-all");
+    if (stopAll) {
+      stopAll.addEventListener("click", (event) => {
+        event.stopPropagation();
+        host.postMessage({
+          type: "cancelSubagents",
+          chatId: panelState.activeChatId || "",
+        });
+      });
+    }
+    for (const btn of card.querySelectorAll(".subagent-card-stop")) {
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const agentId = String(btn.dataset.agentId || "").trim();
+        if (!agentId) {
+          return;
+        }
+        host.postMessage({
+          type: "cancelSubagent",
+          chatId: panelState.activeChatId || "",
+          agentId,
+        });
+      });
+    }
+  }
+
+  function refreshSubagentOrchestrationFor(el) {
+    if (!el) {
+      return;
+    }
+    const turn =
+      el.closest(".chat-turn") ||
+      (currentChatTurnEl && messagesEl.contains(currentChatTurnEl)
+        ? currentChatTurnEl
+        : null);
+    if (turn) {
+      renderSubagentOrchestration(turn);
+    }
+  }
+
+  function refreshAllSubagentOrchestration() {
+    for (const turn of messagesEl.querySelectorAll(".chat-turn")) {
+      renderSubagentOrchestration(turn);
+    }
+  }
+
+  /** Live tick: refresh only the elapsed labels of the open orchestration card. */
+  function updateSubagentOrchestrationElapsed() {
+    const turn =
+      currentChatTurnEl && messagesEl.contains(currentChatTurnEl)
+        ? currentChatTurnEl
+        : null;
+    if (!turn) {
+      return;
+    }
+    const card = turn.querySelector(".subagent-orchestration");
+    if (!card) {
+      return;
+    }
+    const { agents, overallMs } = collectSubagentModels(turn);
+    for (const a of agents) {
+      const el = card.querySelector(`[data-subagent-idx="${a.index}"]`);
+      if (el) {
+        el.textContent =
+          a.elapsedMs > 0 ? ` · ${formatRunDuration(a.elapsedMs)}` : "";
+      }
+    }
+    const totalEl = card.querySelector("[data-subagent-overall]");
+    if (totalEl) {
+      totalEl.textContent =
+        overallMs > 0 ? ` · ${formatRunDuration(overallMs)}` : "";
+    }
+  }
+
   export function upsertAgentStep(step) {
     if (!step || !step.stepId) {
       return null;
@@ -2196,6 +2563,12 @@
     if (typeof step.agentDepth === "number") {
       el.dataset.agentDepth = String(step.agentDepth);
     }
+    if (step.agentModel) {
+      el.dataset.agentModel = String(step.agentModel);
+    }
+    if (step.kind === "tool") {
+      el.dataset.argsPreview = String(step.argsPreview || "");
+    }
     if (step.metrics) {
       try {
         el.dataset.metrics = JSON.stringify(step.metrics);
@@ -2375,6 +2748,14 @@
           });
           labelEl.appendChild(cancelBtn);
         }
+      }
+      if (
+        step.name === "spawn_agent" ||
+        String(step.name || "").startsWith("subagent_") ||
+        step.parentToolCallId ||
+        step.agentId
+      ) {
+        refreshSubagentOrchestrationFor(el);
       }
       // Комментарий модели («Нашёл версию, правлю…») остаётся
       // самостоятельной строкой ленты ПЕРЕД инструментом — хронологичный

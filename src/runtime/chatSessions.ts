@@ -82,6 +82,12 @@ export function cancelChatSubagent(
   return subagentCoordinator.abort(id, String(agentId || "").trim());
 }
 
+/** Cancel every active/queued sub-agent of a chat (panel «Stop all»). */
+export function cancelChatSubagents(chatId: string | undefined): void {
+  const id = String(chatId || "").trim() || "default";
+  subagentCoordinator.abortAll(id);
+}
+
 /** Keep the live session (chat is viewed or about to run). */
 export function retainChatSession(chatId: string | undefined): void {
   retainPiChatSession(chatId);

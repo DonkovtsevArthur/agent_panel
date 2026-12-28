@@ -2,7 +2,7 @@
   import { panelState } from "./lib/panel-state.js";
   import { agentsListEl, agentsScreen, archiveListEl, chatAgentNameEl, deleteAllArchiveBtn, openArchiveBtn } from "./02-dom-refs.js";
   import { DELETE_ICON, RESTORE_ICON } from "./04-i18n-apply.js";
-  import { modeDisplayName } from "./08-scroll-and-turns.js";
+  import { modeDisplayName, modelDisplayName } from "./08-scroll-and-turns.js";
   import { setAgentsRailOpen, workspaceNarrow } from "./10-navigation-search.js";
   import { escapeHtml } from "./lib/markdown-prep.js";
   import { animateStaggerIn } from "./lib/motion.js";
@@ -167,10 +167,16 @@
 
   /**
    * Colored dot status in the chat list (same in Desktop, VS Code and
-   * JetBrains): running — pulsing in the mode accent, success — green,
-   * error — red.
+   * JetBrains): running — pulsing in the mode accent, waiting for an
+   * `ask_question` answer — yellow, success — green, error — red.
    */
   function agentStatusHtml(a) {
+    if (a.runState === "question") {
+      return (
+        `<span class="agent-list-status is-question" role="img" aria-label="${escapeHtml(t("agentRunQuestion"))}" title="${escapeHtml(t("agentRunQuestion"))}">` +
+        `<span class="agent-run-dot"></span></span>`
+      );
+    }
     if (a.runState === "running") {
       const mode = String(a.runMode || "").trim();
       const modeAttr = mode ? ` data-mode="${escapeHtml(mode)}"` : "";
@@ -200,7 +206,7 @@
     return `<span class="agent-list-status" aria-hidden="true"></span>`;
   }
 
-  /** Строка мета: «Работает», «Ошибка», «+87 −3». */
+  /** Строка мета: «Работает», «Ждёт ответа», «Ошибка», «+87 −3». */
   function fillAgentMeta(metaEl, a) {
     metaEl.replaceChildren();
     const parts = [];
@@ -212,7 +218,9 @@
       span.textContent = text;
       parts.push(span);
     };
-    if (a.runState === "running") {
+    if (a.runState === "question") {
+      add(t("agentRunQuestion"), "agent-meta-question");
+    } else if (a.runState === "running") {
       add(t("agentRunRunning"), "agent-meta-running");
     } else if (a.runState === "error") {
       add(t("agentRunErrorShort"), "agent-meta-error");
@@ -244,11 +252,247 @@
     return hay.includes(query);
   }
 
+  /**
+   * Карточка при наведении на чат в списке (как нативный тултип, только
+   * свой элемент): название, режим, статус, модель, папка проекта и время
+   * обновления. Свой элемент вместо `title` — одинаково в VS Code, WebStorm
+   * (JCEF) и Desktop.
+   */
+  let agentHoverEl = null;
+  let agentHoverRow = null;
+  let agentHoverShowTimer = 0;
+  let agentHoverBound = false;
+  const AGENT_HOVER_SHOW_DELAY_MS = 320;
+
+  function agentHoverStatus(a) {
+    if (a.runState === "running") {
+      return { label: t("agentRunRunning"), state: "running" };
+    }
+    if (a.runState === "question") {
+      return { label: t("agentRunQuestion"), state: "question" };
+    }
+    if (a.runState === "error") {
+      return { label: t("agentRunError"), state: "error" };
+    }
+    if (a.empty) {
+      return { label: t("chatInfoNew"), state: "new" };
+    }
+    return { label: t("chatInfoCompleted"), state: "completed" };
+  }
+
+  function agentHoverDate(ts) {
+    const n = Number(ts) || 0;
+    if (n <= 0) {
+      return "";
+    }
+    const locale = UI_LANG === "ru" ? "ru-RU" : "en-US";
+    try {
+      return new Date(n).toLocaleString(locale, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return "";
+    }
+  }
+
+  function ensureAgentHoverEl() {
+    if (agentHoverEl && agentHoverEl.isConnected) {
+      return agentHoverEl;
+    }
+    agentHoverEl = document.createElement("div");
+    agentHoverEl.className = "agent-hover-card";
+    agentHoverEl.hidden = true;
+    agentHoverEl.setAttribute("role", "tooltip");
+    agentHoverEl.innerHTML =
+      `<div class="agent-hover-title"></div>` +
+      `<div class="agent-hover-badges">` +
+      `<span class="agent-mode-badge agent-hover-mode"></span>` +
+      `<span class="agent-hover-status">` +
+      `<span class="agent-hover-status-dot" aria-hidden="true"></span>` +
+      `<span class="agent-hover-status-label"></span>` +
+      `</span>` +
+      `</div>` +
+      `<div class="agent-hover-line agent-hover-model"></div>` +
+      `<div class="agent-hover-line agent-hover-folder">` +
+      `<span class="material-symbols-outlined" aria-hidden="true">folder</span>` +
+      `<span class="agent-hover-folder-text"></span>` +
+      `</div>` +
+      `<div class="agent-hover-line agent-hover-updated">` +
+      `<span class="material-symbols-outlined" aria-hidden="true">schedule</span>` +
+      `<span class="agent-hover-updated-text"></span>` +
+      `</div>`;
+    document.body.appendChild(agentHoverEl);
+    return agentHoverEl;
+  }
+
+  function fillAgentHoverCard(a) {
+    const card = ensureAgentHoverEl();
+    card.querySelector(".agent-hover-title").textContent = a.name || t("agent");
+    const badge = card.querySelector(".agent-hover-mode");
+    const mode = a.mode || "agent";
+    badge.setAttribute("data-mode", mode);
+    badge.textContent = modeDisplayName(mode);
+    const status = agentHoverStatus(a);
+    const statusEl = card.querySelector(".agent-hover-status");
+    statusEl.setAttribute("data-state", status.state);
+    statusEl.querySelector(".agent-hover-status-label").textContent =
+      status.label;
+    const modelEl = card.querySelector(".agent-hover-model");
+    const rawModel = String(a.model || "").trim();
+    modelEl.textContent =
+      rawModel && rawModel !== "—"
+        ? a.modelIsLabel
+          ? rawModel
+          : modelDisplayName(rawModel)
+        : "";
+    modelEl.hidden = !modelEl.textContent;
+    const folderEl = card.querySelector(".agent-hover-folder");
+    const folder = String(a.folder || "").trim();
+    folderEl.querySelector(".agent-hover-folder-text").textContent = folder;
+    folderEl.title = folder ? `${t("chatInfoFolder")}: ${folder}` : "";
+    folderEl.hidden = !folder;
+    const updatedEl = card.querySelector(".agent-hover-updated");
+    const updatedText = card.querySelector(".agent-hover-updated-text");
+    const dateStr = agentHoverDate(a.ts);
+    updatedText.textContent = dateStr
+      ? `${t("chatInfoUpdated")} ${dateStr}`
+      : a.time || "";
+    updatedEl.hidden = !updatedText.textContent;
+    return card;
+  }
+
+  function positionAgentHover(card, anchor) {
+    const rect = anchor.getBoundingClientRect();
+    const margin = 8;
+    const cardRect = card.getBoundingClientRect();
+    let left = rect.right + margin;
+    if (left + cardRect.width > window.innerWidth - margin) {
+      left = Math.max(margin, window.innerWidth - cardRect.width - margin);
+    }
+    let top = rect.top;
+    if (top + cardRect.height > window.innerHeight - margin) {
+      top = Math.max(margin, window.innerHeight - cardRect.height - margin);
+    }
+    card.style.left = `${Math.round(left)}px`;
+    card.style.top = `${Math.round(top)}px`;
+  }
+
+  function showAgentHover(row, info) {
+    if (!info || !row || !row.isConnected) {
+      hideAgentHover();
+      return;
+    }
+    const anchor = row.querySelector(".agent-row-wrap") || row;
+    const card = fillAgentHoverCard(info);
+    agentHoverRow = row;
+    card.hidden = false;
+    positionAgentHover(card, anchor);
+  }
+
+  function hideAgentHover() {
+    clearTimeout(agentHoverShowTimer);
+    agentHoverShowTimer = 0;
+    agentHoverRow = null;
+    if (agentHoverEl) {
+      agentHoverEl.hidden = true;
+    }
+  }
+
+  function scheduleAgentHover(row, info) {
+    clearTimeout(agentHoverShowTimer);
+    agentHoverShowTimer = setTimeout(() => {
+      agentHoverShowTimer = 0;
+      showAgentHover(row, info);
+    }, AGENT_HOVER_SHOW_DELAY_MS);
+  }
+
+  /**
+   * Данные для карточки строки списка: у общего списка панели — запись из
+   * `agentsData`, у строк дерева проектов Desktop — JSON в `data-hover-info`
+   * (там список чатов неактивного проекта рисует сам Desktop).
+   */
+  function agentHoverInfo(row) {
+    const id = row.getAttribute("data-agent") || "";
+    if (id) {
+      const a = agentsData.find((item) => item.id === id);
+      if (a) {
+        return { ...a, modelIsLabel: true };
+      }
+    }
+    const raw = row.getAttribute("data-hover-info") || "";
+    if (!raw) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function agentHoverRowFromEvent(event) {
+    return /** @type {HTMLElement | null} */ (
+      event.target?.closest?.(".agent-block") || null
+    );
+  }
+
+  function bindAgentHover() {
+    if (agentHoverBound || !agentsScreen) {
+      return;
+    }
+    agentHoverBound = true;
+    // Делегирование на весь экран списка: в него входят и общий #agentsList,
+    // и дерево проектов Desktop с его собственными строками чатов.
+    agentsScreen.addEventListener("mouseover", (event) => {
+      const row = agentHoverRowFromEvent(event);
+      if (!row || !agentsScreen.contains(row) || row === agentHoverRow) {
+        return;
+      }
+      const info = agentHoverInfo(row);
+      if (!info) {
+        hideAgentHover();
+        return;
+      }
+      scheduleAgentHover(row, info);
+    });
+    agentsScreen.addEventListener("mouseout", (event) => {
+      const row = agentHoverRowFromEvent(event);
+      if (!row) {
+        return;
+      }
+      const next = /** @type {Node | null} */ (event.relatedTarget);
+      if (next && row.contains(next)) {
+        return;
+      }
+      hideAgentHover();
+    });
+    agentsScreen.addEventListener("focusin", (event) => {
+      const row = agentHoverRowFromEvent(event);
+      if (!row || row === agentHoverRow) {
+        return;
+      }
+      const info = agentHoverInfo(row);
+      if (info) {
+        scheduleAgentHover(row, info);
+      }
+    });
+    agentsScreen.addEventListener("focusout", () => hideAgentHover());
+    agentsScreen.addEventListener("click", () => hideAgentHover());
+    document.addEventListener("scroll", () => hideAgentHover(), true);
+    window.addEventListener("resize", () => hideAgentHover());
+  }
+
   function ensureAgentsChrome() {
     if (!agentsScreen || !agentsListEl) {
       return;
     }
     agentsListEl.classList.add("is-v2");
+    bindAgentHover();
     if (!agentsFilterEl) {
       const wrap = document.createElement("label");
       wrap.className = "agents-filter";
@@ -313,6 +557,7 @@
       syncActiveAgentHighlight();
       return;
     }
+    hideAgentHover();
     ensureAgentsChrome();
     // Harbor Desktop lists every chat of the project — its project tree and
     // the «Проект» menu must show the same rows. VS Code / JetBrains keep
@@ -362,6 +607,7 @@
       block.classList.toggle("is-active", Boolean(a.active));
       block.classList.toggle("is-unread", a.runState === "success");
       block.classList.toggle("is-running", a.runState === "running");
+      block.classList.toggle("is-question", a.runState === "question");
       const showBadge = a.mode && a.mode !== "agent" && a.mode !== "auto";
       block.innerHTML =
         `<div class="agent-row-wrap">` +
@@ -483,6 +729,7 @@
       closeAgentMenu();
       return;
     }
+    hideAgentHover();
     closeAgentMenu();
     if (!agentMenuEl) {
       agentMenuEl = document.createElement("div");
@@ -710,7 +957,7 @@
    * free of side effects, esbuild runs them in import-graph order.
    */
   export function init14AgentsArchive() {
-
+    bindAgentHover();
 
   document.addEventListener(
     "pointerdown",

@@ -216,6 +216,11 @@ export type WebviewToHost =
       chatId?: string;
       agentId: string;
     }
+  | {
+      /** Cancel every active/queued sub-agent of the chat («Stop all»). */
+      type: "cancelSubagents";
+      chatId?: string;
+    }
   // --- composer / send pipeline ---
   | { type: "requestClipboardImage" }
   | { type: "requestLivePlanStatus" }
@@ -941,6 +946,8 @@ export interface UiMessageStep {
   agentName?: string;
   agentRole?: string;
   agentDepth?: number;
+  /** Model label the child runs on (same model as its parent). */
+  agentModel?: string;
   /** Child usage summary attached to the spawn card (not root context). */
   agentUsage?: { outputTokens?: number; durationMs?: number };
 }

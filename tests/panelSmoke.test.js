@@ -267,6 +267,7 @@ test("agent rows keep the colored status badges (running / error / unread)", (t)
       },
       { id: "a2", name: "Failed", runState: "error", empty: false },
       { id: "a3", name: "Fresh", runState: "success", mode: "ask", empty: false },
+      { id: "a4", name: "Waiting", runState: "question", empty: false },
     ],
     archivedCount: 0,
     screen: "chat",
@@ -290,6 +291,15 @@ test("agent rows keep the colored status badges (running / error / unread)", (t)
   assert.ok(
     row("a1").querySelector(".agent-meta-running"),
     "blue «Работает» meta line missing"
+  );
+
+  // «Ждёт ответа» — yellow dot plus yellow meta line while an `ask_question` is open.
+  const waiting = row("a4").querySelector(".agent-list-status");
+  assert.ok(waiting.classList.contains("is-question"), "question badge missing");
+  assert.ok(waiting.querySelector(".agent-run-dot"), "question dot missing");
+  assert.ok(
+    row("a4").querySelector(".agent-meta-question"),
+    "yellow «Ждёт ответа» meta line missing"
   );
 
   // «Ошибка» — red dot plus the red meta line.
@@ -331,6 +341,7 @@ test("desktop shell shows colored run-status dots in the chat list", (t) => {
       { id: "a1", name: "Running", runState: "running", runMode: "plan", empty: false },
       { id: "a2", name: "Failed", runState: "error", empty: false },
       { id: "a3", name: "Done", runState: "success", empty: false },
+      { id: "a4", name: "Waiting", runState: "question", empty: false },
     ],
     archivedCount: 0,
     screen: "chat",
@@ -343,6 +354,10 @@ test("desktop shell shows colored run-status dots in the chat list", (t) => {
   assert.ok(running, "running status missing");
   assert.equal(running.dataset.mode, "plan", "running dot lost the mode accent");
   assert.ok(running.querySelector(".agent-run-dot"), "running dot missing");
+  assert.ok(
+    row("a4").querySelector(".agent-list-status.is-question .agent-run-dot"),
+    "question dot missing"
+  );
   assert.ok(
     row("a2").querySelector(".agent-list-status.is-error .agent-run-dot"),
     "error dot missing"
@@ -847,6 +862,104 @@ test("a host message drives the DOM: active sub-agent card offers cancel", (t) =
   assert.equal(cancel.agentId, "sub-7");
 });
 
+test("a host message drives the DOM: sub-agent orchestration card summarizes parallel agents", (t) => {
+  const { window, posted } = bootPanel(t);
+  const spawnStep = (n, task, status, extra = {}) => ({
+    role: "tool",
+    text: "⚙ spawn_agent(...)",
+    step: {
+      stepId: `tool:call-${n}`,
+      kind: "tool",
+      toolCallId: `call-${n}`,
+      name: "spawn_agent",
+      argsPreview: JSON.stringify({ task, role: "explorer" }),
+      status,
+      agentId: `sub-${n}`,
+      agentName: `explorer#${n}`,
+      agentRole: "explorer",
+      agentDepth: 1,
+      agentModel: "mimo-v2.6-pro max",
+      ...extra,
+    },
+  });
+  const childStep = (n, toolIndex) => ({
+    role: "tool",
+    text: "⚙ read_files(...)",
+    step: {
+      stepId: `subagent:sub-${n}:tool:t${toolIndex}`,
+      kind: "tool",
+      toolCallId: `t${toolIndex}`,
+      name: "read_files",
+      argsPreview: JSON.stringify({ files: [{ path: "src/a.ts" }] }),
+      status: "done",
+      parentToolCallId: `call-${n}`,
+      agentId: `sub-${n}`,
+      agentName: `explorer#${n}`,
+      agentRole: "explorer",
+      agentDepth: 1,
+    },
+  });
+  hostSays(window, {
+    type: "messagesReplaced",
+    uiMessages: [
+      { role: "user", text: "delegate three areas" },
+      spawnStep(1, "Агрегаты, возвраты, атрибуция — код", "running"),
+      childStep(1, 1),
+      childStep(1, 2),
+      spawnStep(2, "Матрица публикации, статусы, API", "running"),
+      childStep(2, 1),
+      spawnStep(3, "Фронт-контракты K1-K8 и моки", "done", {
+        durationMs: 2500,
+        resultPreview: "done",
+        agentUsage: { outputTokens: 12, durationMs: 2500 },
+      }),
+    ],
+    selectedModel: "m1",
+    canRegenerate: false,
+  });
+  const doc = window.document;
+  const card = doc.querySelector(".subagent-orchestration");
+  assert.ok(card, "orchestration card rendered");
+  assert.equal(card.dataset.agentCount, "3");
+  assert.equal(card.dataset.activeCount, "2");
+  const head = card.querySelector(".subagent-orchestration-head");
+  assert.ok(head.textContent.includes("Subagents working"));
+  assert.ok(head.textContent.includes("3 subagents"));
+  assert.ok(head.textContent.includes("1/3 finished"));
+  const main = card.querySelector(".subagent-orchestration-main");
+  assert.ok(main.textContent.includes("Main agent"));
+  assert.ok(main.textContent.includes("Coordinating 3 delegated tasks"));
+  const cards = [...card.querySelectorAll(".subagent-card")];
+  assert.equal(cards.length, 3);
+  const first = cards.find((el) => el.dataset.agentId === "sub-1");
+  assert.ok(first);
+  assert.ok(first.textContent.includes("explorer"));
+  assert.ok(first.textContent.includes("mimo-v2.6-pro max"));
+  assert.ok(first.textContent.includes("2 steps"));
+  assert.ok(first.textContent.includes("Агрегаты, возвраты, атрибуция — код"));
+  assert.ok(cards.find((el) => el.dataset.agentId === "sub-3").dataset.status === "done");
+  // Per-agent Stop posts cancelSubagent for that child.
+  const stop2 = card.querySelector('.subagent-card-stop[data-agent-id="sub-2"]');
+  assert.ok(stop2, "running child offers Stop");
+  stop2.click();
+  const cancelOne = posted.find(
+    (m) => m && m.type === "cancelSubagent" && m.agentId === "sub-2"
+  );
+  assert.ok(cancelOne, "cancelSubagent posted for sub-2");
+  // Stop all posts cancelSubagents for the chat.
+  const stopAll = card.querySelector(".subagent-orchestration-stop-all");
+  assert.ok(stopAll, "Stop all shown while children are running");
+  stopAll.click();
+  assert.ok(posted.some((m) => m && m.type === "cancelSubagents"));
+  // Collapse toggle hides the body without losing the header.
+  const toggle = card.querySelector(".subagent-orchestration-toggle");
+  toggle.click();
+  assert.ok(card.classList.contains("is-collapsed"));
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  toggle.click();
+  assert.ok(!card.classList.contains("is-collapsed"));
+});
+
 test("a host message drives the DOM: root and child plans render as separate cards", async (t) => {
   const { window, posted } = bootPanel(t);
   hostSays(window, {
@@ -985,6 +1098,10 @@ test("ask_question card renders options and posts click / text / dismiss answers
   const card = window.document.getElementById("questionCard");
   assert.ok(card, "question card is created");
   assert.equal(card.hidden, false, "question card is visible");
+  assert.ok(
+    card.querySelector(".question-card-send .icon-send"),
+    "send button shows the arrow icon"
+  );
   assert.match(
     card.querySelector(".question-card-question").textContent,
     /Что делаем\?/
@@ -1100,4 +1217,93 @@ test("the agents ⋯ menu opens and no screen keeps a leftover transform", async
     posted.some((m) => m && m.type === "archiveAgent" && m.agentId === "a1"),
     "archiving the row reaches the host"
   );
+});
+
+test("hovering a chat row shows the info card with mode, status, model, folder and date", async (t) => {
+  const { window } = bootPanel(t);
+  hostSays(window, {
+    type: "agentsList",
+    agents: [
+      {
+        id: "a1",
+        name: "Fix the build",
+        active: true,
+        empty: false,
+        ts: Date.UTC(2026, 11, 28, 17, 3),
+        model: "MiMo-V2.6-Pro",
+        mode: "plan",
+        runState: "",
+        folder: "dobroe_delo",
+      },
+    ],
+    archivedCount: 0,
+    screen: "agents",
+  });
+
+  const doc = window.document;
+  const row = doc.querySelector('#agentsList .agent-block[data-agent="a1"]');
+  assert.ok(row, "the chat row renders");
+  row.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true }));
+
+  // Карточка появляется с небольшой задержкой, чтобы не мелькать при
+  // прохождении курсора по списку.
+  assert.equal(doc.querySelector(".agent-hover-card"), null, "no card before the delay");
+  await new Promise((resolve) => setTimeout(resolve, 450));
+
+  const card = doc.querySelector(".agent-hover-card");
+  assert.ok(card, "hover card is created");
+  assert.equal(card.hidden, false, "hover card is visible");
+  assert.equal(card.querySelector(".agent-hover-title").textContent, "Fix the build");
+  assert.equal(card.querySelector(".agent-hover-mode").getAttribute("data-mode"), "plan");
+  assert.equal(
+    card.querySelector(".agent-hover-status").getAttribute("data-state"),
+    "completed"
+  );
+  assert.equal(card.querySelector(".agent-hover-status-label").textContent, "Completed");
+  assert.equal(card.querySelector(".agent-hover-model").textContent, "MiMo-V2.6-Pro");
+  assert.equal(card.querySelector(".agent-hover-folder-text").textContent, "dobroe_delo");
+  assert.match(
+    card.querySelector(".agent-hover-updated-text").textContent,
+    /Updated .*2026/
+  );
+
+  row.dispatchEvent(new window.MouseEvent("mouseout", { bubbles: true }));
+  assert.equal(card.hidden, true, "leaving the row hides the card");
+});
+
+test("hovering a Desktop project-tree chat row shows the info card from data-hover-info", async (t) => {
+  const { window } = bootPanel(t);
+  const doc = window.document;
+  const screen = doc.getElementById("agentsScreen");
+  const block = doc.createElement("div");
+  block.className = "agent-block";
+  block.dataset.chatId = "c9";
+  block.dataset.hoverInfo = JSON.stringify({
+    name: "Saved chat",
+    model: "",
+    mode: "ask",
+    runState: "",
+    empty: true,
+    folder: "dobroe_delo",
+    ts: Date.UTC(2026, 11, 28, 17, 3),
+  });
+  const wrap = doc.createElement("div");
+  wrap.className = "agent-row-wrap";
+  wrap.textContent = "Saved chat";
+  block.append(wrap);
+  screen.append(block);
+
+  wrap.dispatchEvent(new window.MouseEvent("mouseover", { bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  const card = doc.querySelector(".agent-hover-card");
+  assert.ok(card, "hover card is created for a Desktop tree row");
+  assert.equal(card.hidden, false, "hover card is visible");
+  assert.equal(card.querySelector(".agent-hover-title").textContent, "Saved chat");
+  assert.equal(card.querySelector(".agent-hover-mode").getAttribute("data-mode"), "ask");
+  assert.equal(card.querySelector(".agent-hover-status-label").textContent, "New chat");
+  assert.equal(card.querySelector(".agent-hover-model").hidden, true, "empty model line is hidden");
+  assert.equal(card.querySelector(".agent-hover-folder-text").textContent, "dobroe_delo");
+
+  wrap.dispatchEvent(new window.MouseEvent("mouseout", { bubbles: true }));
+  assert.equal(card.hidden, true, "leaving the row hides the card");
 });

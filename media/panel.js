@@ -877,6 +877,18 @@
   var settingsCheckpointsEnabled = document.getElementById(
     "settingsCheckpointsEnabled"
   );
+  var settingsWorktreeEnabled = document.getElementById(
+    "settingsWorktreeEnabled"
+  );
+  var settingsWorktreeDirectory = document.getElementById(
+    "settingsWorktreeDirectory"
+  );
+  var settingsWorktreeBaseBranch = document.getElementById(
+    "settingsWorktreeBaseBranch"
+  );
+  var settingsWorktreeBranchPrefix = document.getElementById(
+    "settingsWorktreeBranchPrefix"
+  );
   var settingsSelectionHintsEnabled = document.getElementById(
     "settingsSelectionHintsEnabled"
   );
@@ -2909,6 +2921,178 @@
     });
   }
   __name(initGitPanel, "initGitPanel");
+
+  // media/src/panel/15c-worktree.js
+  function wtEl(id) {
+    return (
+      /** @type {any} */
+      document.getElementById(id)
+    );
+  }
+  __name(wtEl, "wtEl");
+  var worktreeState = null;
+  var worktreeChatId = "";
+  function renderWorktreeChip() {
+    const root = wtEl("chatWorktree");
+    const nameEl = wtEl("chatWorktreeName");
+    if (!root || !nameEl) {
+      return;
+    }
+    const state2 = worktreeState;
+    if (!state2 || !state2.branch) {
+      root.hidden = true;
+      nameEl.textContent = "";
+      return;
+    }
+    const kind = String(state2.state || "ready");
+    nameEl.textContent = state2.branch;
+    root.hidden = false;
+    root.dataset.state = kind;
+    root.title = state2.error || state2.path || state2.branch;
+    const copyBtn = wtEl("worktreeCopyBtn");
+    const openBtn = wtEl("worktreeOpenBtn");
+    const mergeBtn = wtEl("worktreeMergeBtn");
+    const removeBtn = wtEl("worktreeRemoveBtn");
+    const usable = kind === "ready" || kind === "creating";
+    if (openBtn) {
+      openBtn.disabled = !usable;
+    }
+    if (mergeBtn) {
+      mergeBtn.disabled = kind !== "ready";
+    }
+    if (removeBtn) {
+      removeBtn.disabled = kind === "removed";
+    }
+    if (copyBtn) {
+      copyBtn.disabled = !state2.path;
+    }
+  }
+  __name(renderWorktreeChip, "renderWorktreeChip");
+  function applyWorktreeState(worktree, chatId) {
+    if (typeof chatId === "string") {
+      worktreeChatId = chatId;
+    }
+    worktreeState = worktree || null;
+    renderWorktreeChip();
+  }
+  __name(applyWorktreeState, "applyWorktreeState");
+  function applyWorktreeResult(msg) {
+    if (!msg) {
+      return;
+    }
+    if (msg.worktree !== void 0) {
+      applyWorktreeState(msg.worktree, msg.chatId);
+    }
+    const chatId = String(msg.chatId || worktreeChatId || "");
+    if (!msg.ok && msg.needsForce && msg.action === "remove") {
+      const confirmed = typeof window !== "undefined" && window.confirm(`${t("worktreeRemove")}
+
+${msg.message || ""}
+
+${t("worktreeRemoveDirtyConfirm")}`);
+      if (confirmed) {
+        host.postMessage({
+          type: "worktreeAction",
+          chatId,
+          action: "remove",
+          force: true
+        });
+      }
+      return;
+    }
+    if (msg.action === "copyPath" && msg.ok) {
+      const text = String(msg.message || "");
+      try {
+        if (navigator.clipboard && text) {
+          void navigator.clipboard.writeText(text);
+        }
+      } catch {
+      }
+      showCopyToast(text || t("worktreeCopied"));
+      return;
+    }
+    const firstLine = String(msg.message || "").split(/\r?\n/)[0];
+    if (!msg.ok) {
+      showCopyToast(
+        `${t("worktreeActionFailed")}: ${firstLine || ""}`
+      );
+      return;
+    }
+    if (firstLine) {
+      showCopyToast(firstLine);
+    }
+  }
+  __name(applyWorktreeResult, "applyWorktreeResult");
+  function initWorktreePanel() {
+    const root = wtEl("chatWorktree");
+    if (!root) {
+      return;
+    }
+    const copyBtn = wtEl("worktreeCopyBtn");
+    const openBtn = wtEl("worktreeOpenBtn");
+    const mergeBtn = wtEl("worktreeMergeBtn");
+    const removeBtn = wtEl("worktreeRemoveBtn");
+    const titleEl = root.querySelector(".chat-worktree-label");
+    if (titleEl) {
+      titleEl.textContent = t("worktreeLabel");
+    }
+    if (copyBtn) {
+      copyBtn.title = t("worktreeCopyPath");
+      copyBtn.setAttribute("aria-label", t("worktreeCopyPath"));
+      copyBtn.addEventListener("click", () => {
+        if (!worktreeState) return;
+        host.postMessage({
+          type: "worktreeAction",
+          chatId: worktreeChatId,
+          action: "copyPath"
+        });
+      });
+    }
+    if (openBtn) {
+      openBtn.title = t("worktreeOpenFolder");
+      openBtn.setAttribute("aria-label", t("worktreeOpenFolder"));
+      openBtn.addEventListener("click", () => {
+        host.postMessage({
+          type: "worktreeAction",
+          chatId: worktreeChatId,
+          action: "openFolder"
+        });
+      });
+    }
+    if (mergeBtn) {
+      mergeBtn.title = t("worktreeMerge");
+      mergeBtn.setAttribute("aria-label", t("worktreeMerge"));
+      mergeBtn.addEventListener("click", () => {
+        if (!worktreeState) return;
+        const base = worktreeState.baseRef || "HEAD";
+        const confirmed = typeof window !== "undefined" && window.confirm(t("worktreeMergeConfirm", base));
+        if (confirmed) {
+          host.postMessage({
+            type: "worktreeAction",
+            chatId: worktreeChatId,
+            action: "merge"
+          });
+        }
+      });
+    }
+    if (removeBtn) {
+      removeBtn.title = t("worktreeRemove");
+      removeBtn.setAttribute("aria-label", t("worktreeRemove"));
+      removeBtn.addEventListener("click", () => {
+        if (!worktreeState) return;
+        const confirmed = typeof window !== "undefined" && window.confirm(t("worktreeRemoveConfirm"));
+        if (confirmed) {
+          host.postMessage({
+            type: "worktreeAction",
+            chatId: worktreeChatId,
+            action: "remove"
+          });
+        }
+      });
+    }
+    renderWorktreeChip();
+  }
+  __name(initWorktreePanel, "initWorktreePanel");
 
   // media/src/panel/19-clipboard-bindings.js
   var import_panel_state2 = __toESM(require_panel_state());
@@ -5220,7 +5404,7 @@
     el.className = "question-card";
     el.hidden = true;
     el.setAttribute("role", "group");
-    el.innerHTML = `<div class="question-card-head"><span class="material-symbols-outlined question-card-icon" aria-hidden="true">help</span><div class="question-card-question"></div><button type="button" class="icon-btn question-card-dismiss"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div><div class="question-card-options"></div><div class="question-card-answer" hidden></div><div class="question-card-input-row"><input type="text" class="question-card-input" autocomplete="off" spellcheck="false" /><button type="button" class="question-card-send primary"></button></div>`;
+    el.innerHTML = `<div class="question-card-head"><span class="material-symbols-outlined question-card-icon" aria-hidden="true">help</span><div class="question-card-question"></div><button type="button" class="icon-btn question-card-dismiss"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div><div class="question-card-options"></div><div class="question-card-answer" hidden></div><div class="question-card-input-row"><input type="text" class="question-card-input" autocomplete="off" spellcheck="false" /><button type="button" class="question-card-send primary"><span class="material-symbols-outlined icon-send" aria-hidden="true">arrow_upward</span></button></div>`;
     el.querySelector(".question-card-dismiss")?.addEventListener("click", () => {
       submitAskQuestionAnswer(null);
     });
@@ -5404,7 +5588,9 @@
       el.querySelector(".question-card-send")
     );
     if (send) {
-      send.textContent = t("questionCardSend");
+      const sendLabel = t("questionCardSend");
+      send.title = sendLabel;
+      send.setAttribute("aria-label", sendLabel);
     }
   }
   __name(renderAskQuestionCard, "renderAskQuestionCard");
@@ -6329,6 +6515,7 @@
             notify: false
           });
           applyGitBranch(msg.gitBranch, msg.gitAvailable);
+          applyWorktreeState(msg.worktree, msg.chatId);
           import_panel_state5.panelState.editingUserIndex = null;
           import_panel_state5.panelState.editingUserText = "";
           import_panel_state5.panelState.editingModelId = "";
@@ -6538,6 +6725,7 @@
           break;
         case "showChat": {
           applyGitBranch(msg.gitBranch, msg.gitAvailable);
+          applyWorktreeState(msg.worktree, msg.chatId);
           const chatChanged = Boolean(msg.chatId) && msg.chatId !== import_panel_state5.panelState.activeChatId;
           const prevChatId = import_panel_state5.panelState.activeChatId;
           if (chatChanged) {
@@ -6853,6 +7041,14 @@
           break;
         case "gitOpResult":
           applyGitOpResult(msg);
+          break;
+        case "worktreeState":
+          if (!msg.chatId || msg.chatId === import_panel_state5.panelState.activeChatId) {
+            applyWorktreeState(msg.worktree, msg.chatId);
+          }
+          break;
+        case "worktreeResult":
+          applyWorktreeResult(msg);
           break;
         case "turnDelta":
         case "assistantDelta":
@@ -7297,6 +7493,9 @@
   }
   __name(agentTimeLabel, "agentTimeLabel");
   function agentStatusHtml(a) {
+    if (a.runState === "question") {
+      return `<span class="agent-list-status is-question" role="img" aria-label="${(0, import_markdown_prep6.escapeHtml)(t("agentRunQuestion"))}" title="${(0, import_markdown_prep6.escapeHtml)(t("agentRunQuestion"))}"><span class="agent-run-dot"></span></span>`;
+    }
     if (a.runState === "running") {
       const mode = String(a.runMode || "").trim();
       const modeAttr = mode ? ` data-mode="${(0, import_markdown_prep6.escapeHtml)(mode)}"` : "";
@@ -7325,7 +7524,9 @@
       span.textContent = text;
       parts.push(span);
     }, "add");
-    if (a.runState === "running") {
+    if (a.runState === "question") {
+      add(t("agentRunQuestion"), "agent-meta-question");
+    } else if (a.runState === "running") {
       add(t("agentRunRunning"), "agent-meta-running");
     } else if (a.runState === "error") {
       add(t("agentRunErrorShort"), "agent-meta-error");
@@ -7355,11 +7556,212 @@ ${a.preview || ""}`.toLowerCase();
     return hay.includes(query);
   }
   __name(agentMatchesFilter, "agentMatchesFilter");
+  var agentHoverEl = null;
+  var agentHoverRow = null;
+  var agentHoverShowTimer = 0;
+  var agentHoverBound = false;
+  var AGENT_HOVER_SHOW_DELAY_MS = 320;
+  function agentHoverStatus(a) {
+    if (a.runState === "running") {
+      return { label: t("agentRunRunning"), state: "running" };
+    }
+    if (a.runState === "question") {
+      return { label: t("agentRunQuestion"), state: "question" };
+    }
+    if (a.runState === "error") {
+      return { label: t("agentRunError"), state: "error" };
+    }
+    if (a.empty) {
+      return { label: t("chatInfoNew"), state: "new" };
+    }
+    return { label: t("chatInfoCompleted"), state: "completed" };
+  }
+  __name(agentHoverStatus, "agentHoverStatus");
+  function agentHoverDate(ts) {
+    const n = Number(ts) || 0;
+    if (n <= 0) {
+      return "";
+    }
+    const locale = UI_LANG === "ru" ? "ru-RU" : "en-US";
+    try {
+      return new Date(n).toLocaleString(locale, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+    } catch {
+      return "";
+    }
+  }
+  __name(agentHoverDate, "agentHoverDate");
+  function ensureAgentHoverEl() {
+    if (agentHoverEl && agentHoverEl.isConnected) {
+      return agentHoverEl;
+    }
+    agentHoverEl = document.createElement("div");
+    agentHoverEl.className = "agent-hover-card";
+    agentHoverEl.hidden = true;
+    agentHoverEl.setAttribute("role", "tooltip");
+    agentHoverEl.innerHTML = `<div class="agent-hover-title"></div><div class="agent-hover-badges"><span class="agent-mode-badge agent-hover-mode"></span><span class="agent-hover-status"><span class="agent-hover-status-dot" aria-hidden="true"></span><span class="agent-hover-status-label"></span></span></div><div class="agent-hover-line agent-hover-model"></div><div class="agent-hover-line agent-hover-folder"><span class="material-symbols-outlined" aria-hidden="true">folder</span><span class="agent-hover-folder-text"></span></div><div class="agent-hover-line agent-hover-updated"><span class="material-symbols-outlined" aria-hidden="true">schedule</span><span class="agent-hover-updated-text"></span></div>`;
+    document.body.appendChild(agentHoverEl);
+    return agentHoverEl;
+  }
+  __name(ensureAgentHoverEl, "ensureAgentHoverEl");
+  function fillAgentHoverCard(a) {
+    const card = ensureAgentHoverEl();
+    card.querySelector(".agent-hover-title").textContent = a.name || t("agent");
+    const badge = card.querySelector(".agent-hover-mode");
+    const mode = a.mode || "agent";
+    badge.setAttribute("data-mode", mode);
+    badge.textContent = modeDisplayName(mode);
+    const status = agentHoverStatus(a);
+    const statusEl = card.querySelector(".agent-hover-status");
+    statusEl.setAttribute("data-state", status.state);
+    statusEl.querySelector(".agent-hover-status-label").textContent = status.label;
+    const modelEl = card.querySelector(".agent-hover-model");
+    const rawModel = String(a.model || "").trim();
+    modelEl.textContent = rawModel && rawModel !== "\u2014" ? a.modelIsLabel ? rawModel : modelDisplayName(rawModel) : "";
+    modelEl.hidden = !modelEl.textContent;
+    const folderEl = card.querySelector(".agent-hover-folder");
+    const folder = String(a.folder || "").trim();
+    folderEl.querySelector(".agent-hover-folder-text").textContent = folder;
+    folderEl.title = folder ? `${t("chatInfoFolder")}: ${folder}` : "";
+    folderEl.hidden = !folder;
+    const updatedEl = card.querySelector(".agent-hover-updated");
+    const updatedText = card.querySelector(".agent-hover-updated-text");
+    const dateStr = agentHoverDate(a.ts);
+    updatedText.textContent = dateStr ? `${t("chatInfoUpdated")} ${dateStr}` : a.time || "";
+    updatedEl.hidden = !updatedText.textContent;
+    return card;
+  }
+  __name(fillAgentHoverCard, "fillAgentHoverCard");
+  function positionAgentHover(card, anchor) {
+    const rect = anchor.getBoundingClientRect();
+    const margin = 8;
+    const cardRect = card.getBoundingClientRect();
+    let left = rect.right + margin;
+    if (left + cardRect.width > window.innerWidth - margin) {
+      left = Math.max(margin, window.innerWidth - cardRect.width - margin);
+    }
+    let top = rect.top;
+    if (top + cardRect.height > window.innerHeight - margin) {
+      top = Math.max(margin, window.innerHeight - cardRect.height - margin);
+    }
+    card.style.left = `${Math.round(left)}px`;
+    card.style.top = `${Math.round(top)}px`;
+  }
+  __name(positionAgentHover, "positionAgentHover");
+  function showAgentHover(row, info) {
+    if (!info || !row || !row.isConnected) {
+      hideAgentHover();
+      return;
+    }
+    const anchor = row.querySelector(".agent-row-wrap") || row;
+    const card = fillAgentHoverCard(info);
+    agentHoverRow = row;
+    card.hidden = false;
+    positionAgentHover(card, anchor);
+  }
+  __name(showAgentHover, "showAgentHover");
+  function hideAgentHover() {
+    clearTimeout(agentHoverShowTimer);
+    agentHoverShowTimer = 0;
+    agentHoverRow = null;
+    if (agentHoverEl) {
+      agentHoverEl.hidden = true;
+    }
+  }
+  __name(hideAgentHover, "hideAgentHover");
+  function scheduleAgentHover(row, info) {
+    clearTimeout(agentHoverShowTimer);
+    agentHoverShowTimer = setTimeout(() => {
+      agentHoverShowTimer = 0;
+      showAgentHover(row, info);
+    }, AGENT_HOVER_SHOW_DELAY_MS);
+  }
+  __name(scheduleAgentHover, "scheduleAgentHover");
+  function agentHoverInfo(row) {
+    const id = row.getAttribute("data-agent") || "";
+    if (id) {
+      const a = agentsData.find((item) => item.id === id);
+      if (a) {
+        return { ...a, modelIsLabel: true };
+      }
+    }
+    const raw = row.getAttribute("data-hover-info") || "";
+    if (!raw) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  __name(agentHoverInfo, "agentHoverInfo");
+  function agentHoverRowFromEvent(event) {
+    return (
+      /** @type {HTMLElement | null} */
+      event.target?.closest?.(".agent-block") || null
+    );
+  }
+  __name(agentHoverRowFromEvent, "agentHoverRowFromEvent");
+  function bindAgentHover() {
+    if (agentHoverBound || !agentsScreen) {
+      return;
+    }
+    agentHoverBound = true;
+    agentsScreen.addEventListener("mouseover", (event) => {
+      const row = agentHoverRowFromEvent(event);
+      if (!row || !agentsScreen.contains(row) || row === agentHoverRow) {
+        return;
+      }
+      const info = agentHoverInfo(row);
+      if (!info) {
+        hideAgentHover();
+        return;
+      }
+      scheduleAgentHover(row, info);
+    });
+    agentsScreen.addEventListener("mouseout", (event) => {
+      const row = agentHoverRowFromEvent(event);
+      if (!row) {
+        return;
+      }
+      const next = (
+        /** @type {Node | null} */
+        event.relatedTarget
+      );
+      if (next && row.contains(next)) {
+        return;
+      }
+      hideAgentHover();
+    });
+    agentsScreen.addEventListener("focusin", (event) => {
+      const row = agentHoverRowFromEvent(event);
+      if (!row || row === agentHoverRow) {
+        return;
+      }
+      const info = agentHoverInfo(row);
+      if (info) {
+        scheduleAgentHover(row, info);
+      }
+    });
+    agentsScreen.addEventListener("focusout", () => hideAgentHover());
+    agentsScreen.addEventListener("click", () => hideAgentHover());
+    document.addEventListener("scroll", () => hideAgentHover(), true);
+    window.addEventListener("resize", () => hideAgentHover());
+  }
+  __name(bindAgentHover, "bindAgentHover");
   function ensureAgentsChrome() {
     if (!agentsScreen || !agentsListEl) {
       return;
     }
     agentsListEl.classList.add("is-v2");
+    bindAgentHover();
     if (!agentsFilterEl) {
       const wrap = document.createElement("label");
       wrap.className = "agents-filter";
@@ -7418,6 +7820,7 @@ ${a.preview || ""}`.toLowerCase();
       syncActiveAgentHighlight();
       return;
     }
+    hideAgentHover();
     ensureAgentsChrome();
     const showAllChats = document.documentElement.getAttribute("data-shell") === "desktop";
     const visible = showAllChats ? agentsData : agentsData.filter((a) => !a.empty || a.active);
@@ -7448,12 +7851,17 @@ ${a.preview || ""}`.toLowerCase();
       block.classList.toggle("is-active", Boolean(a.active));
       block.classList.toggle("is-unread", a.runState === "success");
       block.classList.toggle("is-running", a.runState === "running");
+      block.classList.toggle("is-question", a.runState === "question");
       const showBadge = a.mode && a.mode !== "agent" && a.mode !== "auto";
-      block.innerHTML = `<div class="agent-row-wrap"><div class="agent-row flat" role="button" tabindex="0" data-agent="${(0, import_markdown_prep6.escapeHtml)(a.id)}">` + agentStatusHtml(a) + `<div class="agent-text"><div class="agent-name-row"><div class="agent-name"></div>` + (showBadge ? `<span class="agent-mode-badge" data-mode="${(0, import_markdown_prep6.escapeHtml)(a.mode)}"></span>` : "") + `</div><div class="agent-meta"></div></div></div><button type="button" class="agent-more" data-agent-menu="${(0, import_markdown_prep6.escapeHtml)(a.id)}" title="${(0, import_markdown_prep6.escapeHtml)(t("agentMenu"))}" aria-label="${(0, import_markdown_prep6.escapeHtml)(t("agentMenu"))}" aria-haspopup="menu" aria-expanded="false">` + AGENT_MORE_ICON + `</button></div>`;
+      block.innerHTML = `<div class="agent-row-wrap"><div class="agent-row flat" role="button" tabindex="0" data-agent="${(0, import_markdown_prep6.escapeHtml)(a.id)}">` + agentStatusHtml(a) + `<div class="agent-text"><div class="agent-name-row"><div class="agent-name"></div>` + (showBadge ? `<span class="agent-mode-badge" data-mode="${(0, import_markdown_prep6.escapeHtml)(a.mode)}"></span>` : "") + (a.worktreeBranch ? `<span class="agent-worktree-badge" data-state="${(0, import_markdown_prep6.escapeHtml)(String(a.worktreeState || "ready"))}" title="${(0, import_markdown_prep6.escapeHtml)(String(a.worktreePath || ""))}"></span>` : "") + `</div><div class="agent-meta"></div></div></div><button type="button" class="agent-more" data-agent-menu="${(0, import_markdown_prep6.escapeHtml)(a.id)}" title="${(0, import_markdown_prep6.escapeHtml)(t("agentMenu"))}" aria-label="${(0, import_markdown_prep6.escapeHtml)(t("agentMenu"))}" aria-haspopup="menu" aria-expanded="false">` + AGENT_MORE_ICON + `</button></div>`;
       block.querySelector(".agent-name").textContent = a.name || t("agent");
       const badge = block.querySelector(".agent-mode-badge");
       if (badge) {
         badge.textContent = modeDisplayName(a.mode);
+      }
+      const worktreeBadge = block.querySelector(".agent-worktree-badge");
+      if (worktreeBadge) {
+        worktreeBadge.textContent = a.worktreeBranch || "";
       }
       fillAgentMeta(block.querySelector(".agent-meta"), a);
       if (a.active) {
@@ -7541,6 +7949,7 @@ ${a.preview || ""}`.toLowerCase();
       closeAgentMenu();
       return;
     }
+    hideAgentHover();
     closeAgentMenu();
     if (!agentMenuEl) {
       agentMenuEl = document.createElement("div");
@@ -7740,6 +8149,7 @@ ${a.preview || ""}`.toLowerCase();
   }
   __name(startAgentRename, "startAgentRename");
   function init14AgentsArchive() {
+    bindAgentHover();
     document.addEventListener(
       "pointerdown",
       (event) => {
@@ -9447,7 +9857,11 @@ ${a.preview || ""}`.toLowerCase();
         closePlusMenu();
         if (action === "file") {
           import_panel_state7.panelState.pickAttachmentsForEdit = false;
-          host.postMessage({ type: "pickAttachments" });
+          if (isDesktopShell()) {
+            pickDesktopFiles();
+          } else {
+            host.postMessage({ type: "pickAttachments" });
+          }
         }
       });
     }
@@ -9747,6 +10161,20 @@ ${a.preview || ""}`.toLowerCase();
       if (settingsCheckpointsEnabled) {
         settingsCheckpointsEnabled.checked = settings.checkpointsEnabled !== false;
       }
+      if (settingsWorktreeEnabled) {
+        settingsWorktreeEnabled.checked = settings.worktreeEnabled === true;
+      }
+      if (settingsWorktreeDirectory) {
+        settingsWorktreeDirectory.value = String(settings.worktreeDirectory || "");
+      }
+      if (settingsWorktreeBaseBranch) {
+        settingsWorktreeBaseBranch.value = String(settings.worktreeBaseBranch || "");
+      }
+      if (settingsWorktreeBranchPrefix) {
+        settingsWorktreeBranchPrefix.value = String(
+          settings.worktreeBranchPrefix || "harbor/"
+        );
+      }
       if (Array.isArray(settings.skillsExtraDirectories) || Array.isArray(settings.skillsDisabled)) {
         import_panel_state8.panelState.skillsCache = {
           ...import_panel_state8.panelState.skillsCache,
@@ -9863,6 +10291,10 @@ ${a.preview || ""}`.toLowerCase();
       ),
       turnContextFollowUps: settingsTurnContextFollowUps && (settingsTurnContextFollowUps.value === "slim" || settingsTurnContextFollowUps.value === "none") ? settingsTurnContextFollowUps.value : "full",
       checkpointsEnabled: settingsCheckpointsEnabled ? settingsCheckpointsEnabled.checked : true,
+      worktreeEnabled: settingsWorktreeEnabled ? settingsWorktreeEnabled.checked : false,
+      worktreeDirectory: settingsWorktreeDirectory ? String(settingsWorktreeDirectory.value || "").trim() : "",
+      worktreeBaseBranch: settingsWorktreeBaseBranch ? String(settingsWorktreeBaseBranch.value || "").trim() : "",
+      worktreeBranchPrefix: settingsWorktreeBranchPrefix ? String(settingsWorktreeBranchPrefix.value || "").trim() || "harbor/" : "harbor/",
       skillsEnabled: import_panel_state8.panelState.skillsCache.enabled !== false,
       skillsExtraDirectories: Array.isArray(import_panel_state8.panelState.skillsCache.directories) ? import_panel_state8.panelState.skillsCache.directories.filter((d) => d && d.removable).map((d) => d.path).filter(Boolean) : [],
       skillsDisabled: Array.isArray(import_panel_state8.panelState.skillsCache.skills) ? import_panel_state8.panelState.skillsCache.skills.filter((s) => s && s.disabled).map((s) => s.name).filter(Boolean) : [],
@@ -16636,6 +17068,7 @@ ${text}`;
       group.classList.remove("is-run-working");
       updateToolGroupSummary(group);
     }
+    refreshAllSubagentOrchestration();
     if (import_panel_state15.panelState.lastRunDurationMs > 0 && import_panel_state15.panelState.lastRunDurationChatId === String(import_panel_state15.panelState.activeChatId || "")) {
       applyRunDurationToTimeline(import_panel_state15.panelState.lastRunDurationMs, import_panel_state15.panelState.lastTtftMs, import_panel_state15.panelState.lastRunOutputTokens);
     }
@@ -16700,6 +17133,7 @@ ${text}`;
       updateReasoningGroupSummary(group);
     }
     collapseTurnThinkingDuplicates();
+    refreshAllSubagentOrchestration();
   }
   __name(sealToolGroups, "sealToolGroups");
   function normalizeThinkingKey(text) {
@@ -16967,6 +17401,9 @@ ${text}`;
       for (const group of turn.querySelectorAll(".tool-group")) {
         group.remove();
       }
+      for (const card of turn.querySelectorAll(".subagent-orchestration")) {
+        card.remove();
+      }
       for (const group of turn.querySelectorAll(".reasoning-group")) {
         group.remove();
       }
@@ -17167,6 +17604,7 @@ ${text}`;
       return;
     }
     paintLiveStopwatch(group);
+    updateSubagentOrchestrationElapsed();
   }
   __name(updateLiveStopwatch, "updateLiveStopwatch");
   function paintLiveStopwatch(group) {
@@ -17547,6 +17985,277 @@ ${text}`;
     return el;
   }
   __name(upsertTextBlockStep, "upsertTextBlockStep");
+  var subagentStartedAtByKey = /* @__PURE__ */ new Map();
+  function spawnTaskFromPreview(argsPreview) {
+    const raw = String(argsPreview || "").trim();
+    if (!raw) {
+      return "";
+    }
+    try {
+      const args = JSON.parse(raw);
+      const task = String(
+        args.task || args.prompt || args.systemPrompt || ""
+      ).trim();
+      if (task) {
+        return task;
+      }
+    } catch {
+      const m = raw.match(/"task"\s*:\s*"((?:\\.|[^"\\])*)/);
+      if (m) {
+        return m[1].replace(/\\"/g, '"').trim();
+      }
+    }
+    return "";
+  }
+  __name(spawnTaskFromPreview, "spawnTaskFromPreview");
+  function shortSubagentText(text, max = 72) {
+    const s = String(text || "").replace(/\s+/g, " ").trim();
+    return s.length > max ? `${s.slice(0, max - 1)}\u2026` : s;
+  }
+  __name(shortSubagentText, "shortSubagentText");
+  function subagentStatusKeyOf(el) {
+    const status = String(el.dataset.status || "");
+    if (status === "running") {
+      return "running";
+    }
+    if (!status || status === "queued" || status === "pending") {
+      return "queued";
+    }
+    if (status === "done") {
+      return "done";
+    }
+    const preview = String(el.dataset.resultPreview || "");
+    if (/отменён|cancelled/i.test(preview)) {
+      return "cancelled";
+    }
+    return "error";
+  }
+  __name(subagentStatusKeyOf, "subagentStatusKeyOf");
+  function spawnStepsInTurn(turn) {
+    if (!turn) {
+      return [];
+    }
+    return [
+      ...turn.querySelectorAll(
+        '.agent-step[data-step-kind="tool"][data-tool-name="spawn_agent"]'
+      )
+    ];
+  }
+  __name(spawnStepsInTurn, "spawnStepsInTurn");
+  function collectSubagentModels(turn) {
+    const spawns = spawnStepsInTurn(turn);
+    const stepCounts = /* @__PURE__ */ new Map();
+    for (const child of turn.querySelectorAll(
+      ".agent-step[data-parent-tool-call-id][data-agent-id]"
+    )) {
+      const id = String(child.dataset.agentId || "");
+      if (!id) {
+        continue;
+      }
+      stepCounts.set(id, (stepCounts.get(id) || 0) + 1);
+    }
+    const now = Date.now();
+    const agents = spawns.map((el, index) => {
+      const agentId = String(el.dataset.agentId || el.dataset.stepId || "");
+      const stepKey = `${agentId}|${String(el.dataset.stepId || index)}`;
+      const statusKey = subagentStatusKeyOf(el);
+      const active = statusKey === "running" || statusKey === "queued";
+      let startedAt = subagentStartedAtByKey.get(stepKey);
+      if (active && !startedAt) {
+        startedAt = now;
+        subagentStartedAtByKey.set(stepKey, startedAt);
+      }
+      const doneMs = Number(el.dataset.durationMs);
+      let elapsedMs = 0;
+      if (active && startedAt) {
+        elapsedMs = Math.max(0, now - startedAt);
+      } else if (Number.isFinite(doneMs) && doneMs > 0) {
+        elapsedMs = doneMs;
+      } else if (startedAt) {
+        elapsedMs = Math.max(0, now - startedAt);
+      }
+      return {
+        index,
+        agentId,
+        name: String(el.dataset.agentName || ""),
+        role: String(el.dataset.agentRole || ""),
+        model: String(el.dataset.agentModel || ""),
+        task: shortSubagentText(spawnTaskFromPreview(el.dataset.argsPreview)),
+        statusKey,
+        active,
+        stepCount: stepCounts.get(agentId) || 0,
+        elapsedMs,
+        startedAt: startedAt || 0
+      };
+    });
+    const total = agents.length;
+    const finished = agents.filter((a) => !a.active).length;
+    const activeCount = total - finished;
+    let overallMs = 0;
+    if (activeCount > 0) {
+      const starts = agents.filter((a) => a.active && a.startedAt > 0).map((a) => a.startedAt);
+      if (starts.length) {
+        overallMs = Math.max(0, now - Math.min(...starts));
+      }
+    } else if (total > 0) {
+      overallMs = agents.reduce((max, a) => Math.max(max, a.elapsedMs), 0);
+    }
+    return { agents, total, finished, activeCount, overallMs };
+  }
+  __name(collectSubagentModels, "collectSubagentModels");
+  function subagentStatusLabel(statusKey) {
+    switch (statusKey) {
+      case "running":
+        return t("subagentsStatusRunning");
+      case "queued":
+        return t("subagentsStatusQueued");
+      case "done":
+        return t("subagentsStatusDone");
+      case "cancelled":
+        return t("subagentsStatusCancelled");
+      default:
+        return t("subagentsStatusError");
+    }
+  }
+  __name(subagentStatusLabel, "subagentStatusLabel");
+  function renderSubagentCardHtml(a) {
+    const icon = a.active ? "progress_activity" : a.statusKey === "error" ? "error" : a.statusKey === "cancelled" ? "block" : "check_circle";
+    const title = a.role || a.name || t("toolHumanSpawn", "");
+    const badge = a.role && a.name && a.name !== a.role ? a.name : "";
+    const duration = a.elapsedMs > 0 ? `<span class="subagent-card-duration" data-subagent-idx="${a.index}"> \xB7 ${(0, import_markdown_prep12.escapeHtml)(
+      formatRunDuration(a.elapsedMs)
+    )}</span>` : `<span class="subagent-card-duration" data-subagent-idx="${a.index}"></span>`;
+    return `<div class="subagent-card" data-agent-id="${(0, import_markdown_prep12.escapeHtml)(a.agentId)}" data-status="${(0, import_markdown_prep12.escapeHtml)(a.statusKey)}"><div class="subagent-card-head"><span class="material-symbols-outlined subagent-card-icon${a.active ? " is-spinning" : ""}" aria-hidden="true">${icon}</span><span class="subagent-card-title">${(0, import_markdown_prep12.escapeHtml)(title)}</span>` + (badge ? `<span class="subagent-card-badge">${(0, import_markdown_prep12.escapeHtml)(badge)}</span>` : "") + (a.model ? `<span class="subagent-card-model">${(0, import_markdown_prep12.escapeHtml)(a.model)}</span>` : "") + `<span class="subagent-card-status">${(0, import_markdown_prep12.escapeHtml)(
+      subagentStatusLabel(a.statusKey)
+    )}${duration}</span></div>` + (a.task ? `<div class="subagent-card-task">${(0, import_markdown_prep12.escapeHtml)(a.task)}</div>` : "") + `<div class="subagent-card-foot"><span class="subagent-card-steps">${(0, import_markdown_prep12.escapeHtml)(
+      t("subagentsSteps", a.stepCount)
+    )}</span>` + (a.active ? `<button type="button" class="subagent-card-stop" data-agent-id="${(0, import_markdown_prep12.escapeHtml)(
+      a.agentId
+    )}">${(0, import_markdown_prep12.escapeHtml)(t("stopSubagent"))}</button>` : "") + `</div></div>`;
+  }
+  __name(renderSubagentCardHtml, "renderSubagentCardHtml");
+  function renderSubagentOrchestration(turn) {
+    if (!turn) {
+      return;
+    }
+    const spawns = spawnStepsInTurn(turn);
+    let card = null;
+    for (const child of [...turn.children]) {
+      if (child.classList && child.classList.contains("subagent-orchestration")) {
+        card = child;
+        break;
+      }
+    }
+    if (!spawns.length) {
+      if (card) {
+        card.remove();
+      }
+      return;
+    }
+    const { agents, total, finished, activeCount, overallMs } = collectSubagentModels(turn);
+    if (!card) {
+      card = document.createElement("div");
+      card.className = "subagent-orchestration";
+      const group = spawns[0].closest(".tool-group");
+      if (group && group.parentElement === turn) {
+        turn.insertBefore(card, group);
+      } else {
+        turn.appendChild(card);
+      }
+    }
+    const collapsed = card.dataset.collapsed === "1";
+    const title = activeCount > 0 ? t("subagentsWorking") : t("subagentsIdleTitle");
+    const meta = `${t("subagentsCount", total)} \xB7 ${t(
+      "subagentsFinished",
+      finished,
+      total
+    )}`;
+    const overall = overallMs > 0 ? `<span class="subagent-orchestration-elapsed" data-subagent-overall> \xB7 ${(0, import_markdown_prep12.escapeHtml)(
+      formatRunDuration(overallMs)
+    )}</span>` : `<span class="subagent-orchestration-elapsed" data-subagent-overall></span>`;
+    card.innerHTML = `<div class="subagent-orchestration-head"><button type="button" class="subagent-orchestration-toggle" aria-expanded="${collapsed ? "false" : "true"}"><span class="material-symbols-outlined subagent-orchestration-icon" aria-hidden="true">account_tree</span><span class="subagent-orchestration-title">${(0, import_markdown_prep12.escapeHtml)(title)}</span><span class="subagent-orchestration-meta">${(0, import_markdown_prep12.escapeHtml)(meta)}${overall}</span><span class="material-symbols-outlined subagent-orchestration-chevron" aria-hidden="true">${collapsed ? "expand_more" : "expand_less"}</span></button>` + (activeCount > 0 ? `<button type="button" class="subagent-orchestration-stop-all"><span class="material-symbols-outlined" aria-hidden="true">stop_circle</span><span>${(0, import_markdown_prep12.escapeHtml)(t("stopAllSubagents"))}</span></button>` : "") + `</div><div class="subagent-orchestration-body"><div class="subagent-orchestration-main"><span class="material-symbols-outlined" aria-hidden="true">smart_toy</span><div class="subagent-orchestration-main-text"><div class="subagent-card-title">${(0, import_markdown_prep12.escapeHtml)(t("subagentsMainAgent"))}</div><div class="subagent-card-sub">${(0, import_markdown_prep12.escapeHtml)(
+      t("subagentsCoordinating", total)
+    )}</div></div></div><div class="subagent-orchestration-children">` + agents.map(renderSubagentCardHtml).join("") + `</div></div>`;
+    card.dataset.agentCount = String(total);
+    card.dataset.activeCount = String(activeCount);
+    card.classList.toggle("is-collapsed", collapsed);
+    const toggle = card.querySelector(".subagent-orchestration-toggle");
+    if (toggle) {
+      toggle.addEventListener("click", () => {
+        const next = card.dataset.collapsed === "1" ? "0" : "1";
+        card.dataset.collapsed = next;
+        card.classList.toggle("is-collapsed", next === "1");
+        toggle.setAttribute("aria-expanded", next === "0" ? "true" : "false");
+        const chevron = card.querySelector(".subagent-orchestration-chevron");
+        if (chevron) {
+          chevron.textContent = next === "1" ? "expand_more" : "expand_less";
+        }
+      });
+    }
+    const stopAll = card.querySelector(".subagent-orchestration-stop-all");
+    if (stopAll) {
+      stopAll.addEventListener("click", (event) => {
+        event.stopPropagation();
+        host.postMessage({
+          type: "cancelSubagents",
+          chatId: import_panel_state15.panelState.activeChatId || ""
+        });
+      });
+    }
+    for (const btn of card.querySelectorAll(".subagent-card-stop")) {
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const agentId = String(btn.dataset.agentId || "").trim();
+        if (!agentId) {
+          return;
+        }
+        host.postMessage({
+          type: "cancelSubagent",
+          chatId: import_panel_state15.panelState.activeChatId || "",
+          agentId
+        });
+      });
+    }
+  }
+  __name(renderSubagentOrchestration, "renderSubagentOrchestration");
+  function refreshSubagentOrchestrationFor(el) {
+    if (!el) {
+      return;
+    }
+    const turn = el.closest(".chat-turn") || (currentChatTurnEl && messagesEl.contains(currentChatTurnEl) ? currentChatTurnEl : null);
+    if (turn) {
+      renderSubagentOrchestration(turn);
+    }
+  }
+  __name(refreshSubagentOrchestrationFor, "refreshSubagentOrchestrationFor");
+  function refreshAllSubagentOrchestration() {
+    for (const turn of messagesEl.querySelectorAll(".chat-turn")) {
+      renderSubagentOrchestration(turn);
+    }
+  }
+  __name(refreshAllSubagentOrchestration, "refreshAllSubagentOrchestration");
+  function updateSubagentOrchestrationElapsed() {
+    const turn = currentChatTurnEl && messagesEl.contains(currentChatTurnEl) ? currentChatTurnEl : null;
+    if (!turn) {
+      return;
+    }
+    const card = turn.querySelector(".subagent-orchestration");
+    if (!card) {
+      return;
+    }
+    const { agents, overallMs } = collectSubagentModels(turn);
+    for (const a of agents) {
+      const el = card.querySelector(`[data-subagent-idx="${a.index}"]`);
+      if (el) {
+        el.textContent = a.elapsedMs > 0 ? ` \xB7 ${formatRunDuration(a.elapsedMs)}` : "";
+      }
+    }
+    const totalEl = card.querySelector("[data-subagent-overall]");
+    if (totalEl) {
+      totalEl.textContent = overallMs > 0 ? ` \xB7 ${formatRunDuration(overallMs)}` : "";
+    }
+  }
+  __name(updateSubagentOrchestrationElapsed, "updateSubagentOrchestrationElapsed");
   function upsertAgentStep(step) {
     if (!step || !step.stepId) {
       return null;
@@ -17717,6 +18426,12 @@ ${text}`;
     if (typeof step.agentDepth === "number") {
       el.dataset.agentDepth = String(step.agentDepth);
     }
+    if (step.agentModel) {
+      el.dataset.agentModel = String(step.agentModel);
+    }
+    if (step.kind === "tool") {
+      el.dataset.argsPreview = String(step.argsPreview || "");
+    }
     if (step.metrics) {
       try {
         el.dataset.metrics = JSON.stringify(step.metrics);
@@ -17861,6 +18576,9 @@ ${text}`;
           });
           labelEl.appendChild(cancelBtn);
         }
+      }
+      if (step.name === "spawn_agent" || String(step.name || "").startsWith("subagent_") || step.parentToolCallId || step.agentId) {
+        refreshSubagentOrchestrationFor(el);
       }
     } else {
       el.classList.remove("agent-step-thinking");
@@ -20071,6 +20789,35 @@ ${text}`;
     }
   }
   __name(ingestDroppedFiles, "ingestDroppedFiles");
+  function isDesktopShell() {
+    return document.documentElement.getAttribute("data-shell") === "desktop";
+  }
+  __name(isDesktopShell, "isDesktopShell");
+  function pickDesktopFiles(onCancel) {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.style.display = "none";
+    document.body.appendChild(input);
+    let settled = false;
+    const finish = /* @__PURE__ */ __name((cancelled) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      const files = cancelled ? [] : Array.from(input.files || []);
+      input.remove();
+      if (files.length) {
+        void ingestDroppedFiles(files);
+      } else if (typeof onCancel === "function") {
+        onCancel();
+      }
+    }, "finish");
+    input.addEventListener("change", () => finish(false));
+    input.addEventListener("cancel", () => finish(true));
+    input.click();
+  }
+  __name(pickDesktopFiles, "pickDesktopFiles");
   function init07ComposerDom() {
     installHarborClickPolyfill();
   }
@@ -21309,7 +22056,13 @@ ${text}`;
     closeEditPlusMenu();
     if (action === "file") {
       import_panel_state18.panelState.pickAttachmentsForEdit = true;
-      host.postMessage({ type: "pickAttachments" });
+      if (isDesktopShell()) {
+        pickDesktopFiles(() => {
+          import_panel_state18.panelState.pickAttachmentsForEdit = false;
+        });
+      } else {
+        host.postMessage({ type: "pickAttachments" });
+      }
     }
     return true;
   }
@@ -23633,6 +24386,11 @@ ${text}`;
     if (settingsCheckpointsNote) {
       settingsCheckpointsNote.textContent = t("checkpointsNote");
     }
+    setText("settingsWorktreeLabel", "worktree");
+    setText("settingsWorktreeNote", "worktreeNote");
+    setText("settingsWorktreeDirectoryLabel", "worktreeDirectory");
+    setText("settingsWorktreeBaseBranchLabel", "worktreeBaseBranch");
+    setText("settingsWorktreeBranchPrefixLabel", "worktreeBranchPrefix");
     const settingsSelectionHintsLabel = document.getElementById(
       "settingsSelectionHintsLabel"
     );
@@ -24419,8 +25177,13 @@ ${text}`;
       agentPinned: "Pinned",
       agentRunErrorShort: "Error",
       agentRunRunning: "Running",
+      agentRunQuestion: "Waiting for answer",
       agentRunDone: "Done",
       agentRunError: "Finished with an error",
+      chatInfoCompleted: "Completed",
+      chatInfoNew: "New chat",
+      chatInfoUpdated: "Updated",
+      chatInfoFolder: "Project folder",
       providersEmptyTitle: "Connect your first model",
       providersEmptyNote: "Pick a provider to prefill its address \u2014 then add an API key. Requests go only to the API you choose.",
       providersEmptyCustom: "Other OpenAI-compatible",
@@ -24460,6 +25223,20 @@ ${text}`;
       }, "subagentBadge"),
       subagentUsage: /* @__PURE__ */ __name((tokens) => Number(tokens) > 0 ? `${Math.round(Number(tokens))} tok` : "", "subagentUsage"),
       cancelSubagent: "Cancel sub-agent",
+      subagentsWorking: "Subagents working",
+      subagentsIdleTitle: "Subagents",
+      subagentsCount: /* @__PURE__ */ __name((n) => `${n} ${Number(n) === 1 ? "subagent" : "subagents"}`, "subagentsCount"),
+      subagentsFinished: /* @__PURE__ */ __name((done, total) => `${done}/${total} finished`, "subagentsFinished"),
+      subagentsMainAgent: "Main agent",
+      subagentsCoordinating: /* @__PURE__ */ __name((n) => `Coordinating ${n} delegated ${Number(n) === 1 ? "task" : "tasks"}`, "subagentsCoordinating"),
+      subagentsStatusRunning: "Running",
+      subagentsStatusQueued: "Queued",
+      subagentsStatusDone: "Done",
+      subagentsStatusError: "Failed",
+      subagentsStatusCancelled: "Cancelled",
+      subagentsSteps: /* @__PURE__ */ __name((n) => `${n} ${Number(n) === 1 ? "step" : "steps"}`, "subagentsSteps"),
+      stopAllSubagents: "Stop all",
+      stopSubagent: "Stop",
       toolHumanMcp: /* @__PURE__ */ __name((name) => name ? `MCP \xB7 ${name}` : "MCP", "toolHumanMcp"),
       toolHumanTool: /* @__PURE__ */ __name((name) => name || "Tool", "toolHumanTool"),
       toolHumanCreate: /* @__PURE__ */ __name((path) => path ? `Create ${path}` : "Create file", "toolHumanCreate"),
@@ -24613,7 +25390,22 @@ ${text}`;
       gitCancel: "Cancel",
       gitConfirmDiscard: /* @__PURE__ */ __name((n) => n === 1 ? "Discard changes in 1 file?" : `Discard changes in ${n} files?`, "gitConfirmDiscard"),
       gitConfirmDeleteBranch: /* @__PURE__ */ __name((branch) => `Delete branch "${branch}"?`, "gitConfirmDeleteBranch"),
-      gitConfirmReset: /* @__PURE__ */ __name((mode, hash) => `Reset (${mode}) to ${hash}? Uncommitted work may be lost.`, "gitConfirmReset")
+      gitConfirmReset: /* @__PURE__ */ __name((mode, hash) => `Reset (${mode}) to ${hash}? Uncommitted work may be lost.`, "gitConfirmReset"),
+      worktreeLabel: "Worktree",
+      worktreeCopyPath: "Copy worktree path",
+      worktreeOpenFolder: "Open worktree folder",
+      worktreeMerge: "Merge branch",
+      worktreeRemove: "Remove worktree",
+      worktreeCopied: "Path copied",
+      worktreeActionFailed: "Worktree error",
+      worktreeMergeConfirm: /* @__PURE__ */ __name((base) => `Merge this chat branch into "${base}"? The main workspace must be on that branch and clean.`, "worktreeMergeConfirm"),
+      worktreeRemoveConfirm: "Remove this chat's worktree? Uncommitted changes will be lost; the branch stays unless it has unmerged commits.",
+      worktreeRemoveDirtyConfirm: "The worktree has uncommitted changes. Remove it anyway? Uncommitted changes will be lost permanently.",
+      worktree: "Worktree sessions",
+      worktreeNote: "Each new chat runs in its own git worktree and branch. Merge and removal are manual in the chat panel; uncommitted changes of the main workspace are not copied.",
+      worktreeDirectory: "Worktree directory",
+      worktreeBaseBranch: "Base branch",
+      worktreeBranchPrefix: "Branch prefix"
     },
     ru: {
       agents: "\u0410\u0433\u0435\u043D\u0442\u044B",
@@ -25126,8 +25918,13 @@ ${text}`;
       agentPinned: "\u0417\u0430\u043A\u0440\u0435\u043F\u043B\u0451\u043D",
       agentRunErrorShort: "\u041E\u0448\u0438\u0431\u043A\u0430",
       agentRunRunning: "\u0420\u0430\u0431\u043E\u0442\u0430\u0435\u0442",
+      agentRunQuestion: "\u0416\u0434\u0451\u0442 \u043E\u0442\u0432\u0435\u0442\u0430",
       agentRunDone: "\u0413\u043E\u0442\u043E\u0432\u043E",
       agentRunError: "\u0417\u0430\u0432\u0435\u0440\u0448\u0451\u043D \u0441 \u043E\u0448\u0438\u0431\u043A\u043E\u0439",
+      chatInfoCompleted: "\u0417\u0430\u0432\u0435\u0440\u0448\u0451\u043D",
+      chatInfoNew: "\u041D\u043E\u0432\u044B\u0439 \u0447\u0430\u0442",
+      chatInfoUpdated: "\u041E\u0431\u043D\u043E\u0432\u043B\u0451\u043D",
+      chatInfoFolder: "\u041F\u0430\u043F\u043A\u0430 \u043F\u0440\u043E\u0435\u043A\u0442\u0430",
       providersEmptyTitle: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u043F\u0435\u0440\u0432\u0443\u044E \u043C\u043E\u0434\u0435\u043B\u044C",
       providersEmptyNote: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043F\u0440\u043E\u0432\u0430\u0439\u0434\u0435\u0440\u0430 \u2014 \u0430\u0434\u0440\u0435\u0441 \u043F\u043E\u0434\u0441\u0442\u0430\u0432\u0438\u0442\u0441\u044F \u0441\u0430\u043C, \u043E\u0441\u0442\u0430\u043D\u0435\u0442\u0441\u044F \u0434\u043E\u0431\u0430\u0432\u0438\u0442\u044C API-\u043A\u043B\u044E\u0447. \u0417\u0430\u043F\u0440\u043E\u0441\u044B \u0443\u0445\u043E\u0434\u044F\u0442 \u0442\u043E\u043B\u044C\u043A\u043E \u0432 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0439 API.",
       providersEmptyCustom: "\u0414\u0440\u0443\u0433\u043E\u0439 OpenAI-\u0441\u043E\u0432\u043C\u0435\u0441\u0442\u0438\u043C\u044B\u0439",
@@ -25177,6 +25974,20 @@ ${text}`;
       }, "subagentBadge"),
       subagentUsage: /* @__PURE__ */ __name((tokens) => Number(tokens) > 0 ? `${Math.round(Number(tokens))} \u0442\u043E\u043A.` : "", "subagentUsage"),
       cancelSubagent: "\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0430",
+      subagentsWorking: "\u0421\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u044B \u0440\u0430\u0431\u043E\u0442\u0430\u044E\u0442",
+      subagentsIdleTitle: "\u0421\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u044B",
+      subagentsCount: /* @__PURE__ */ __name((n) => `${n} ${(0, import_i18n_plural.ruPlural)(n, "\u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442", "\u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u0430", "\u0441\u0443\u0431\u0430\u0433\u0435\u043D\u0442\u043E\u0432")}`, "subagentsCount"),
+      subagentsFinished: /* @__PURE__ */ __name((done, total) => `${done}/${total} \u0433\u043E\u0442\u043E\u0432\u043E`, "subagentsFinished"),
+      subagentsMainAgent: "\u0413\u043B\u0430\u0432\u043D\u044B\u0439 \u0430\u0433\u0435\u043D\u0442",
+      subagentsCoordinating: /* @__PURE__ */ __name((n) => `\u041A\u043E\u043E\u0440\u0434\u0438\u043D\u0438\u0440\u0443\u0435\u0442 ${n} ${(0, import_i18n_plural.ruPlural)(n, "\u0434\u0435\u043B\u0435\u0433\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u0443\u044E \u0437\u0430\u0434\u0430\u0447\u0443", "\u0434\u0435\u043B\u0435\u0433\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435 \u0437\u0430\u0434\u0430\u0447\u0438", "\u0434\u0435\u043B\u0435\u0433\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0445 \u0437\u0430\u0434\u0430\u0447")}`, "subagentsCoordinating"),
+      subagentsStatusRunning: "\u0420\u0430\u0431\u043E\u0442\u0430\u0435\u0442",
+      subagentsStatusQueued: "\u0412 \u043E\u0447\u0435\u0440\u0435\u0434\u0438",
+      subagentsStatusDone: "\u0413\u043E\u0442\u043E\u0432\u043E",
+      subagentsStatusError: "\u041E\u0448\u0438\u0431\u043A\u0430",
+      subagentsStatusCancelled: "\u041E\u0442\u043C\u0435\u043D\u0451\u043D",
+      subagentsSteps: /* @__PURE__ */ __name((n) => `${n} ${(0, import_i18n_plural.ruPlural)(n, "\u0448\u0430\u0433", "\u0448\u0430\u0433\u0430", "\u0448\u0430\u0433\u043E\u0432")}`, "subagentsSteps"),
+      stopAllSubagents: "\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C \u0432\u0441\u0435\u0445",
+      stopSubagent: "\u041E\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u044C",
       toolHumanMcp: /* @__PURE__ */ __name((name) => name ? `MCP \xB7 ${name}` : "MCP", "toolHumanMcp"),
       toolHumanTool: /* @__PURE__ */ __name((name) => name || "Tool", "toolHumanTool"),
       toolHumanCreate: /* @__PURE__ */ __name((path) => path ? `\u0421\u043E\u0437\u0434\u0430\u0442\u044C ${path}` : "\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u0444\u0430\u0439\u043B", "toolHumanCreate"),
@@ -25343,7 +26154,22 @@ ${text}`;
       gitCancel: "\u041E\u0442\u043C\u0435\u043D\u0430",
       gitConfirmDiscard: /* @__PURE__ */ __name((n) => n === 1 ? "\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u0432 1 \u0444\u0430\u0439\u043B\u0435?" : `\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u0432 ${n} \u0444\u0430\u0439\u043B\u0430\u0445?`, "gitConfirmDiscard"),
       gitConfirmDeleteBranch: /* @__PURE__ */ __name((branch) => `\u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0432\u0435\u0442\u043A\u0443 \xAB${branch}\xBB?`, "gitConfirmDeleteBranch"),
-      gitConfirmReset: /* @__PURE__ */ __name((mode, hash) => `\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C (${mode}) \u043D\u0430 ${hash}? \u041D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u043C\u043E\u0433\u0443\u0442 \u0431\u044B\u0442\u044C \u043F\u043E\u0442\u0435\u0440\u044F\u043D\u044B.`, "gitConfirmReset")
+      gitConfirmReset: /* @__PURE__ */ __name((mode, hash) => `\u0421\u0431\u0440\u043E\u0441\u0438\u0442\u044C (${mode}) \u043D\u0430 ${hash}? \u041D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u043C\u043E\u0433\u0443\u0442 \u0431\u044B\u0442\u044C \u043F\u043E\u0442\u0435\u0440\u044F\u043D\u044B.`, "gitConfirmReset"),
+      worktreeLabel: "Worktree",
+      worktreeCopyPath: "\u0421\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043F\u0443\u0442\u044C worktree",
+      worktreeOpenFolder: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u043F\u0430\u043F\u043A\u0443 worktree",
+      worktreeMerge: "\u0421\u043B\u0438\u0442\u044C \u0432\u0435\u0442\u043A\u0443",
+      worktreeRemove: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C worktree",
+      worktreeCopied: "\u041F\u0443\u0442\u044C \u0441\u043A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u043D",
+      worktreeActionFailed: "\u041E\u0448\u0438\u0431\u043A\u0430 worktree",
+      worktreeMergeConfirm: /* @__PURE__ */ __name((base) => `\u0421\u043B\u0438\u0442\u044C \u0432\u0435\u0442\u043A\u0443 \u044D\u0442\u043E\u0433\u043E \u0447\u0430\u0442\u0430 \u0432 \xAB${base}\xBB? \u041E\u0441\u043D\u043E\u0432\u043D\u043E\u0439 \u043A\u0430\u0442\u0430\u043B\u043E\u0433 \u0434\u043E\u043B\u0436\u0435\u043D \u0441\u0442\u043E\u044F\u0442\u044C \u043D\u0430 \u044D\u0442\u043E\u0439 \u0432\u0435\u0442\u043A\u0435 \u0438 \u0431\u044B\u0442\u044C \u0447\u0438\u0441\u0442\u044B\u043C.`, "worktreeMergeConfirm"),
+      worktreeRemoveConfirm: "\u0423\u0434\u0430\u043B\u0438\u0442\u044C worktree \u044D\u0442\u043E\u0433\u043E \u0447\u0430\u0442\u0430? \u041D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0435 \u043F\u0440\u0430\u0432\u043A\u0438 \u0431\u0443\u0434\u0443\u0442 \u043F\u043E\u0442\u0435\u0440\u044F\u043D\u044B; \u0432\u0435\u0442\u043A\u0430 \u043E\u0441\u0442\u0430\u043D\u0435\u0442\u0441\u044F, \u0435\u0441\u043B\u0438 \u0432 \u043D\u0435\u0439 \u0435\u0441\u0442\u044C \u043D\u0435\u0432\u043B\u0438\u0442\u044B\u0435 \u043A\u043E\u043C\u043C\u0438\u0442\u044B.",
+      worktreeRemoveDirtyConfirm: "\u0412 worktree \u0435\u0441\u0442\u044C \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0435 \u043F\u0440\u0430\u0432\u043A\u0438. \u0423\u0434\u0430\u043B\u0438\u0442\u044C \u0432\u0441\u0451 \u0440\u0430\u0432\u043D\u043E? \u041F\u0440\u0430\u0432\u043A\u0438 \u0431\u0443\u0434\u0443\u0442 \u043F\u043E\u0442\u0435\u0440\u044F\u043D\u044B \u0431\u0435\u0437\u0432\u043E\u0437\u0432\u0440\u0430\u0442\u043D\u043E.",
+      worktree: "Worktree-\u0441\u0435\u0441\u0441\u0438\u0438",
+      worktreeNote: "\u041A\u0430\u0436\u0434\u044B\u0439 \u043D\u043E\u0432\u044B\u0439 \u0447\u0430\u0442 \u0440\u0430\u0431\u043E\u0442\u0430\u0435\u0442 \u0432 \u0441\u043E\u0431\u0441\u0442\u0432\u0435\u043D\u043D\u043E\u0439 git worktree \u0438 \u0432\u0435\u0442\u043A\u0435. \u0421\u043B\u0438\u044F\u043D\u0438\u0435 \u0438 \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u0435 \u2014 \u0432\u0440\u0443\u0447\u043D\u0443\u044E \u0432 \u043F\u0430\u043D\u0435\u043B\u0438 \u0447\u0430\u0442\u0430; \u043D\u0435\u0437\u0430\u043A\u043E\u043C\u043C\u0438\u0447\u0435\u043D\u043D\u044B\u0435 \u043F\u0440\u0430\u0432\u043A\u0438 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0433\u043E \u043A\u0430\u0442\u0430\u043B\u043E\u0433\u0430 \u043D\u0435 \u043F\u0435\u0440\u0435\u043D\u043E\u0441\u044F\u0442\u0441\u044F.",
+      worktreeDirectory: "\u041A\u0430\u0442\u0430\u043B\u043E\u0433 worktree",
+      worktreeBaseBranch: "\u0411\u0430\u0437\u043E\u0432\u0430\u044F \u0432\u0435\u0442\u043A\u0430",
+      worktreeBranchPrefix: "\u041F\u0440\u0435\u0444\u0438\u043A\u0441 \u0432\u0435\u0442\u043A\u0438"
     }
   };
   var STR = UI_STRINGS[UI_LANG];
@@ -25436,6 +26262,7 @@ ${text}`;
   init13SettingsPersistModes();
   init14AgentsArchive();
   initGitPanel();
+  initWorktreePanel();
   initSpecProgressDock();
   init18PickersAndSend();
   init19ClipboardBindings();

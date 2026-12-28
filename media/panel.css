@@ -528,15 +528,23 @@ body.harbor-fullscreen {
 .msg.assistant .md-code {
   font-family: var(--harbor-font-mono);
   font-size: 0.92em;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
   color: var(--vscode-foreground);
 }
 
 .md-pre-wrap {
   position: relative;
-  margin: 6px 0;
+  margin: 10px 0;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(
+    --vscode-textCodeBlock-background,
+    var(--vscode-editor-background)
+  );
 }
 
 .md-pre-meta {
@@ -544,10 +552,11 @@ body.harbor-fullscreen {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin: 0 0 4px;
-  padding: 0 2px;
+  margin: 0;
+  padding: 5px 10px;
   font-size: 11px;
   color: var(--vscode-descriptionForeground, #888);
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
 }
 
 .md-pre-meta-main {
@@ -620,13 +629,10 @@ body.harbor-fullscreen {
 .msg.user .md-pre {
   margin: 0;
   padding: 8px 10px;
-  border-radius: var(--radius-sm);
+  border-radius: 0;
   overflow-x: auto;
-  border: 1px solid var(--vscode-editorGroup-border);
-  background: var(
-    --vscode-textCodeBlock-background,
-    var(--vscode-editor-background)
-  );
+  border: none;
+  background: transparent;
   color: var(--vscode-editor-foreground);
   font-family: var(--harbor-font-mono);
   font-size: 0.9em;
@@ -901,7 +907,7 @@ body.vscode-dark .md-pre .syntax-property {
 
 .msg.assistant .md-list {
   margin: 0 0 8px;
-  padding-left: 1.35em;
+  padding-left: 1.15em;
 }
 
 .msg.assistant .md-list:last-child {
@@ -917,11 +923,27 @@ body.vscode-dark .md-pre .syntax-property {
   margin-bottom: 0;
 }
 
+.msg.assistant .md-ul > .md-li::marker {
+  color: var(--vscode-textLink-foreground, #006ab1);
+}
+
+.msg.assistant .md-ol > .md-li::marker {
+  color: var(--vscode-textLink-foreground, #006ab1);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.msg.assistant .md-list .md-list > .md-li::marker {
+  color: color-mix(in srgb, var(--vscode-textLink-foreground, #006ab1) 55%, transparent);
+}
+
 .msg.assistant .md-quote {
-  margin: 0 0 8px;
-  padding: 4px 0 4px 10px;
-  border-left: 2px solid color-mix(in srgb, var(--vscode-foreground) 25%, transparent);
-  color: var(--vscode-descriptionForeground, #888);
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--vscode-textLink-foreground, #006ab1);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: color-mix(in srgb, var(--vscode-textLink-foreground, #006ab1) 6%, transparent);
+  color: var(--vscode-foreground);
 }
 
 .msg.assistant .md-quote:last-child {
@@ -948,12 +970,27 @@ body.vscode-dark .md-pre .syntax-property {
 .msg.assistant .md-file {
   font-family: var(--harbor-font-mono);
   font-size: 0.92em;
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
   color: var(--vscode-textLink-foreground, #006ab1);
   text-decoration: none;
   cursor: pointer;
+}
+
+.msg.assistant .md-file:not(.plan-file-chip)::before {
+  content: "insert_drive_file";
+  font-family: "Material Symbols Outlined";
+  font-size: 13px;
+  line-height: 1;
+  vertical-align: -3px;
+  margin-right: 3px;
+  opacity: 0.75;
+}
+
+.md-pre-meta .md-file::before {
+  content: none;
 }
 
 .msg.assistant .md-file:hover {
@@ -982,31 +1019,38 @@ body.vscode-dark .md-pre .syntax-property {
 .msg.assistant .md-h {
   font-weight: 600;
   color: var(--vscode-foreground);
-  margin: 6px 0 2px;
+  margin: 14px 0 2px;
   line-height: 1.35;
 }
 
 .msg.assistant .md-h1 {
   font-size: 1.15em;
+  margin-top: 16px;
 }
 
 .msg.assistant .md-h2 {
-  font-size: 1.08em;
+  font-size: 1.06em;
+  letter-spacing: 0.01em;
+  padding-bottom: 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
 }
 
 .msg.assistant .md-h3 {
   font-size: 1.02em;
-  opacity: 0.95;
+  margin-top: 10px;
+  color: color-mix(in srgb, var(--vscode-foreground) 88%, transparent);
 }
 
 .msg.assistant br + .md-h {
-  margin-top: 8px;
+  margin-top: 12px;
 }
 
 .msg.assistant .md-table-wrap {
-  margin: 8px 0;
-  overflow-x: auto;
+  margin: 10px 0;
   max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
+  border-radius: var(--radius-sm);
 }
 
 .msg.assistant .md-table-wrap:last-child {
@@ -1014,24 +1058,36 @@ body.vscode-dark .md-pre .syntax-property {
 }
 
 .msg.assistant .md-table {
-  width: max-content;
-  max-width: 100%;
+  width: 100%;
   border-collapse: collapse;
   font-size: 0.92em;
   line-height: 1.4;
 }
 
 .msg.assistant .md-td {
-  padding: 5px 8px;
-  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 16%, transparent);
+  padding: 6px 10px;
+  border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
   vertical-align: top;
   word-break: break-word;
 }
 
+.msg.assistant .md-table tr:last-child .md-td {
+  border-bottom: none;
+}
+
 .msg.assistant .md-table th.md-td {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   font-weight: 600;
-  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground) 16%, transparent);
   white-space: nowrap;
+}
+
+.msg.assistant .md-table tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--vscode-foreground) 4%, transparent);
 }
 
 .msg.assistant .md-task {
@@ -2697,6 +2753,8 @@ body.vscode-dark .md-pre .syntax-property {
   margin: 0;
   padding: 2px 0 2px 8px;
   border-left: 2px solid color-mix(in srgb, var(--vscode-foreground) 28%, transparent);
+  border-radius: 0;
+  background: transparent;
   color: var(--vscode-descriptionForeground, #888);
 }
 
@@ -2723,9 +2781,14 @@ body.vscode-dark .md-pre .syntax-property {
   padding: 1px 5px;
   border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  border: none;
   color: var(--vscode-textLink-foreground, #006ab1);
   text-decoration: none;
   cursor: pointer;
+}
+
+.proposed-plan-body .md-file::before {
+  content: none;
 }
 
 .proposed-plan-body .md-file:hover {
@@ -2774,6 +2837,10 @@ body.vscode-dark .md-pre .syntax-property {
 .proposed-plan-body .md-pre-wrap,
 .proposed-plan-impl .md-pre-wrap {
   margin: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
 }
 
 .proposed-plan-body .md-pre-wrap .md-pre-meta {
@@ -2784,6 +2851,8 @@ body.vscode-dark .md-pre .syntax-property {
   margin: 0;
   overflow-x: auto;
   max-width: 100%;
+  border: none;
+  border-radius: 0;
 }
 
 .proposed-plan-body .md-table {
@@ -8544,12 +8613,9 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
 .md-md-preview {
   padding: 8px 12px;
   padding-right: 64px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--vscode-editorGroup-border);
-  background: var(
-    --vscode-textCodeBlock-background,
-    var(--vscode-editor-background)
-  );
+  border-radius: 0;
+  border: none;
+  background: transparent;
   overflow-wrap: anywhere;
 }
 
@@ -8910,12 +8976,17 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   color: var(--mode-ask);
 }
 
+.agent-list-status.is-question {
+  color: var(--vscode-charts-yellow, #cca700);
+}
+
 .agent-list-status.is-error {
   color: var(--vscode-errorForeground, #f14c4c);
 }
 
 /* Цветная точка статуса хода в списке чатов (Desktop, VS Code, JetBrains):
-   в работе — цвет режима с пульсом, готово — зелёная, ошибка — красная. */
+   в работе — цвет режима с пульсом, ждёт ответа на вопрос — жёлтая,
+   готово — зелёная, ошибка — красная. */
 .agent-run-dot {
   width: 8px;
   height: 8px;
@@ -8939,6 +9010,11 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
 
 .agent-list-status.is-running[data-mode="auto"] .agent-run-dot {
   background: var(--mode-auto);
+}
+
+.agent-list-status.is-question .agent-run-dot {
+  background: var(--vscode-charts-yellow, #cca700);
+  animation: harbor-run-dot-pulse 1.2s ease-in-out infinite;
 }
 
 .agent-list-status.is-error .agent-run-dot {
@@ -9021,6 +9097,10 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
 
 .agent-meta-running {
   color: var(--vscode-charts-blue, #3794ff);
+}
+
+.agent-meta-question {
+  color: var(--vscode-charts-yellow, #cca700);
 }
 
 .agent-meta-error {
@@ -9185,6 +9265,112 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   height: 1px;
   margin: 3px 4px;
   background: color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
+}
+
+/* Карточка чата при наведении на строку списка: свой элемент вместо
+   нативного title — одинаково в VS Code, WebStorm (JCEF) и Desktop. */
+.agent-hover-card {
+  position: fixed;
+  z-index: 240;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: max-content;
+  min-width: 200px;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
+  background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, #252526));
+  color: var(--vscode-foreground);
+  box-shadow: 0 6px 20px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3));
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.agent-hover-card[hidden] {
+  display: none;
+}
+
+.agent-hover-card > [hidden] {
+  display: none;
+}
+
+.agent-hover-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.agent-hover-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.agent-hover-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+.agent-hover-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.agent-hover-status[data-state="completed"] .agent-hover-status-dot {
+  background: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.agent-hover-status[data-state="running"] {
+  color: var(--vscode-charts-blue, #3794ff);
+}
+
+.agent-hover-status[data-state="question"] {
+  color: var(--vscode-charts-yellow, #cca700);
+}
+
+.agent-hover-status[data-state="error"] {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+
+.agent-hover-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+.agent-hover-line > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-hover-line .material-symbols-outlined {
+  font-size: 15px;
+  flex: none;
+}
+
+.agent-hover-model {
+  color: var(--vscode-foreground);
+  overflow-wrap: anywhere;
 }
 
 /* ===================================================================
@@ -9903,6 +10089,226 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
 }
 .agent-step.agent-step-todo-subagent {
   border-left: 2px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+}
+
+/* Sub-agent orchestration card: «Subagents working» summary + fan-out cards. */
+.subagent-orchestration {
+  margin: 8px 0;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
+  border-radius: 10px;
+  background: color-mix(
+    in srgb,
+    var(--vscode-editorWidget-background, var(--vscode-sideBar-background, transparent)) 70%,
+    transparent
+  );
+  overflow: hidden;
+}
+.subagent-orchestration-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+}
+.subagent-orchestration-toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+}
+.subagent-orchestration-icon {
+  font-size: 16px;
+  opacity: 0.8;
+}
+.subagent-orchestration-title {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.subagent-orchestration-meta {
+  opacity: 0.72;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.subagent-orchestration-chevron {
+  margin-left: auto;
+  font-size: 18px;
+  opacity: 0.7;
+}
+.subagent-orchestration-stop-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.subagent-orchestration-stop-all .material-symbols-outlined {
+  font-size: 16px;
+}
+.subagent-orchestration-stop-all:hover,
+.subagent-card-stop:hover {
+  border-color: var(--vscode-focusBorder, #007fd4);
+  background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 12%, transparent);
+}
+.subagent-orchestration-body {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+}
+.subagent-orchestration.is-collapsed .subagent-orchestration-body {
+  display: none;
+}
+.subagent-orchestration-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 150px;
+  max-width: 220px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
+  background: color-mix(in srgb, var(--vscode-editor-background, transparent) 60%, transparent);
+}
+.subagent-orchestration-main > .material-symbols-outlined {
+  font-size: 20px;
+  opacity: 0.8;
+}
+.subagent-orchestration-main-text {
+  min-width: 0;
+}
+.subagent-card-title {
+  font-weight: 600;
+}
+.subagent-card-sub {
+  opacity: 0.72;
+  font-size: 12px;
+  margin-top: 2px;
+}
+.subagent-orchestration-children {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 12px;
+  border-left: 1px dashed color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
+}
+.subagent-card {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
+  background: color-mix(in srgb, var(--vscode-editor-background, transparent) 60%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.subagent-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.subagent-card-icon {
+  font-size: 16px;
+  opacity: 0.8;
+  flex: none;
+}
+.subagent-card-icon.is-spinning {
+  animation: subagent-spin 1.2s linear infinite;
+}
+@keyframes subagent-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.subagent-card-badge {
+  opacity: 0.72;
+  font-size: 12px;
+}
+.subagent-card-model {
+  margin-left: auto;
+  opacity: 0.6;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.subagent-card-status {
+  margin-left: 8px;
+  opacity: 0.75;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.subagent-card[data-status="error"] .subagent-card-icon {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+.subagent-card-task {
+  opacity: 0.78;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.subagent-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.subagent-card-steps {
+  opacity: 0.65;
+  font-size: 11px;
+}
+.subagent-card-stop {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+@media (max-width: 640px) {
+  .subagent-orchestration-body {
+    flex-direction: column;
+  }
+  .subagent-orchestration-main {
+    max-width: none;
+  }
+  .subagent-orchestration-children {
+    border-left: 0;
+    padding-left: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .subagent-card-icon.is-spinning {
+    animation: none;
+  }
 }
 
 /* Motion: subtle press feedback for frequent controls. Uses the individual

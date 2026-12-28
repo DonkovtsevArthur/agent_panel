@@ -1526,11 +1526,15 @@ export function createPiSpawnAgentTool(
         policy.emitStep ??
         ((event) => options.callbacks.onStep?.(event));
       const parentToolCallId = String(_toolCallId || "");
+      const agentModel = String(
+        (model && (model.label || model.id)) || ""
+      ).trim();
       const agentFields = {
         agentId: entry.agentId,
         agentName: name,
         ...(rolePolicy ? { agentRole: roleInput } : {}),
         agentDepth: childDepth,
+        ...(agentModel ? { agentModel } : {}),
       };
       const spawnArgsPreview = previewText(
         JSON.stringify({
