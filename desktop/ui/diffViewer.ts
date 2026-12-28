@@ -265,6 +265,194 @@ function cell(className: string, text = ""): HTMLDivElement {
   return node;
 }
 
+/** Ячейка строки diff с привязкой к операции — для выделения диапазона строк. */
+function opCell(className: string, opIndex: number, text = ""): HTMLDivElement {
+  const node = cell(className, text);
+  node.dataset.opIndex = String(opIndex);
+  return node;
+}
+
+/** Замечание к выделенным строкам diff (уходит в чат). */
+export type DiffAnnotationNote = {
+  path: string;
+  /** Подпись диапазона строк: «строки 12–18», «добавленные строки 3–5». */
+  label: string;
+  /** Выделенные строки с префиксами diff: `- `, `+ `, пробел. */
+  snippet: string;
+  comment: string;
+};
+
+/** Выделение строк в diff и добавление замечания в чат (как аннотатор браузера). */
+export type DiffAnnotationOptions = {
+  onAdd?: (note: DiffAnnotationNote) => void;
+};
+
+/** Подпись и текст выделенного диапазона операций diff. */
+export function describeSelection(
+  ops: DiffOp[],
+  start: number,
+  end: number
+): { label: string; snippet: string } {
+  const oldLines: number[] = [];
+  const newLines: number[] = [];
+  const lines: string[] = [];
+  const first = Math.max(0, Math.min(start, end));
+  const last = Math.min(ops.length - 1, Math.max(start, end));
+  for (let index = first; index <= last; index++) {
+    const op = ops[index];
+    if (!op) continue;
+    if (op.kind === "equal") {
+      oldLines.push(op.oldLine);
+      newLines.push(op.newLine);
+      lines.push(`  ${op.text}`);
+    } else if (op.kind === "del") {
+      oldLines.push(op.oldLine);
+      lines.push(`- ${op.text}`);
+    } else {
+      newLines.push(op.newLine);
+      lines.push(`+ ${op.text}`);
+    }
+  }
+  const range = (nums: number[]): [number, number] => [nums[0], nums[nums.length - 1]];
+  const fmt = ([a, b]: [number, number]): string => (a === b ? String(a) : `${a}–${b}`);
+  const oldRange = oldLines.length ? range(oldLines) : null;
+  const newRange = newLines.length ? range(newLines) : null;
+  let label: string;
+  if (oldRange && newRange) {
+    label =
+      oldRange[0] === newRange[0] && oldRange[1] === newRange[1]
+        ? `строки ${fmt(oldRange)}`
+        : `строки HEAD ${fmt(oldRange)} → ${fmt(newRange)}`;
+  } else if (oldRange) {
+    label = `удалённые строки ${fmt(oldRange)}`;
+  } else if (newRange) {
+    label = `добавленные строки ${fmt(newRange)}`;
+  } else {
+    label = "строки";
+  }
+  const MAX_LINES = 60;
+  let snippet = lines.slice(0, MAX_LINES).join("\n");
+  if (lines.length > MAX_LINES) {
+    snippet += `\n… (ещё ${lines.length - MAX_LINES} строк)`;
+  }
+  return { label, snippet };
+}
+
+/**
+ * Включить выбор строк кликом (Shift — диапазон) и всплывающее поле
+ * комментария. Возвращает функцию очистки выделения.
+ */
+function enableLineAnnotation(
+  grid: HTMLElement,
+  path: string,
+  ops: DiffOp[],
+  annotation: DiffAnnotationOptions
+): void {
+  grid.classList.add("has-annotation");
+  let anchor = -1;
+  let focus = -1;
+  let popover: HTMLElement | null = null;
+
+  const clearSelection = (): void => {
+    anchor = -1;
+    focus = -1;
+    for (const node of grid.querySelectorAll<HTMLElement>(".is-selected")) {
+      node.classList.remove("is-selected");
+    }
+    popover?.remove();
+    popover = null;
+  };
+
+  const selectRange = (focusCell: HTMLElement): void => {
+    const start = Math.min(anchor, focus);
+    const end = Math.max(anchor, focus);
+    for (const node of grid.querySelectorAll<HTMLElement>("[data-op-index]")) {
+      const index = Number(node.dataset.opIndex);
+      node.classList.toggle("is-selected", index >= start && index <= end);
+    }
+    popover?.remove();
+    popover = null;
+    const { label, snippet } = describeSelection(ops, start, end);
+
+    const pop = document.createElement("div");
+    pop.className = "desktop-diff-note-pop";
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", "Замечание к строкам");
+    const head = document.createElement("div");
+    head.className = "desktop-diff-note-pop-head";
+    head.textContent = `Замечание · ${label}`;
+    const input = document.createElement("textarea");
+    input.className = "desktop-diff-note-pop-input";
+    input.rows = 2;
+    input.placeholder = "Что поправить или уточнить в этих строках…";
+    input.setAttribute("aria-label", "Комментарий к выделенным строкам");
+    const row = document.createElement("div");
+    row.className = "desktop-diff-note-pop-actions";
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "desktop-diff-note-pop-add";
+    add.textContent = "Добавить";
+    add.disabled = true;
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "desktop-diff-note-pop-cancel";
+    cancel.textContent = "Отмена";
+    input.addEventListener("input", () => {
+      add.disabled = !input.value.trim();
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        clearSelection();
+      } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        add.click();
+      }
+    });
+    cancel.addEventListener("click", clearSelection);
+    add.addEventListener("click", () => {
+      const comment = input.value.trim();
+      if (!comment) return;
+      annotation.onAdd?.({ path, label, snippet, comment });
+      clearSelection();
+    });
+    row.append(add, cancel);
+    pop.append(head, input, row);
+    grid.append(pop);
+
+    // Поповер под последней выделенной строкой, не выходя за ширину diff.
+    pop.style.top = `${focusCell.offsetTop + focusCell.offsetHeight + 6}px`;
+    pop.style.left = "8px";
+    const maxLeft = Math.max(8, grid.clientWidth - pop.offsetWidth - 8);
+    const left = Math.min(Math.max(8, focusCell.offsetLeft), maxLeft);
+    pop.style.left = `${left}px`;
+    popover = pop;
+    input.focus();
+  };
+
+  grid.addEventListener("mousedown", (event) => {
+    if (event.button !== 0) return;
+    const target = event.target as Element | null;
+    if (target?.closest(".desktop-diff-note-pop")) return;
+    const lineCell = target?.closest<HTMLElement>("[data-op-index]");
+    if (!lineCell || !grid.contains(lineCell)) {
+      if (anchor >= 0) clearSelection();
+      return;
+    }
+    const index = Number(lineCell.dataset.opIndex);
+    if (!Number.isFinite(index)) return;
+    // Не даём браузеру начать обычное выделение текста строк.
+    event.preventDefault();
+    if (event.shiftKey && anchor >= 0) {
+      focus = index;
+    } else {
+      anchor = index;
+      focus = index;
+    }
+    selectRange(lineCell);
+  });
+}
+
 export type DiffViewMode = "split" | "unified";
 
 function hunkControls(
@@ -308,7 +496,8 @@ export function renderFileDiff(
   path: string,
   diff: FileDiffPayload,
   mode: DiffViewMode,
-  actions?: DiffHunkActions
+  actions?: DiffHunkActions,
+  annotation?: DiffAnnotationOptions
 ): void {
   container.replaceChildren();
   if (diff.binary) {
@@ -383,21 +572,21 @@ export function renderFileDiff(
       if (controls) grid.append(controls);
       if (op.kind === "equal") {
         grid.append(
-          cell("desktop-diff-num", String(op.oldLine)),
-          cell("desktop-diff-num", String(op.newLine)),
-          cell("desktop-diff-line", op.text)
+          opCell("desktop-diff-num", index, String(op.oldLine)),
+          opCell("desktop-diff-num", index, String(op.newLine)),
+          opCell("desktop-diff-line", index, op.text)
         );
       } else if (op.kind === "del") {
         grid.append(
-          cell(withAccepted("desktop-diff-num is-del", index), String(op.oldLine)),
-          cell(withAccepted("desktop-diff-num is-del", index), ""),
-          cell(withAccepted("desktop-diff-line is-del", index), "- " + op.text)
+          opCell(withAccepted("desktop-diff-num is-del", index), index, String(op.oldLine)),
+          opCell(withAccepted("desktop-diff-num is-del", index), index, ""),
+          opCell(withAccepted("desktop-diff-line is-del", index), index, "- " + op.text)
         );
       } else {
         grid.append(
-          cell(withAccepted("desktop-diff-num is-add", index), ""),
-          cell(withAccepted("desktop-diff-num is-add", index), String(op.newLine)),
-          cell(withAccepted("desktop-diff-line is-add", index), "+ " + op.text)
+          opCell(withAccepted("desktop-diff-num is-add", index), index, ""),
+          opCell(withAccepted("desktop-diff-num is-add", index), index, String(op.newLine)),
+          opCell(withAccepted("desktop-diff-line is-add", index), index, "+ " + op.text)
         );
       }
     }
@@ -411,24 +600,28 @@ export function renderFileDiff(
     while (index < ops.length) {
       const op = ops[index];
       if (op.kind === "equal") {
+        const opIndex = index;
         grid.append(
-          cell("desktop-diff-num", String(op.oldLine)),
-          cell("desktop-diff-line", op.text),
-          cell("desktop-diff-num", String(op.newLine)),
-          cell("desktop-diff-line", op.text)
+          opCell("desktop-diff-num", opIndex, String(op.oldLine)),
+          opCell("desktop-diff-line", opIndex, op.text),
+          opCell("desktop-diff-num", opIndex, String(op.newLine)),
+          opCell("desktop-diff-line", opIndex, op.text)
         );
         index++;
         continue;
       }
       const controls = controlsFor(index);
       if (controls) grid.append(controls);
-      const dels: { line: number; text: string; accepted: boolean }[] = [];
-      const adds: { line: number; text: string; accepted: boolean }[] = [];
+      const dels: { opIndex: number; line: number; text: string; accepted: boolean }[] = [];
+      const adds: { opIndex: number; line: number; text: string; accepted: boolean }[] = [];
       while (index < ops.length && ops[index].kind !== "equal") {
         const next = ops[index];
         const accepted = isAccepted(index);
-        if (next.kind === "del") dels.push({ line: next.oldLine, text: next.text, accepted });
-        else if (next.kind === "add") adds.push({ line: next.newLine, text: next.text, accepted });
+        if (next.kind === "del") {
+          dels.push({ opIndex: index, line: next.oldLine, text: next.text, accepted });
+        } else if (next.kind === "add") {
+          adds.push({ opIndex: index, line: next.newLine, text: next.text, accepted });
+        }
         index++;
       }
       const count = Math.max(dels.length, adds.length);
@@ -437,8 +630,8 @@ export function renderFileDiff(
         if (oldItem) {
           const oldCls = " is-del" + (oldItem.accepted ? " is-accepted" : "");
           grid.append(
-            cell("desktop-diff-num" + oldCls, String(oldItem.line)),
-            cell("desktop-diff-line" + oldCls, oldItem.text)
+            opCell("desktop-diff-num" + oldCls, oldItem.opIndex, String(oldItem.line)),
+            opCell("desktop-diff-line" + oldCls, oldItem.opIndex, oldItem.text)
           );
         } else {
           grid.append(
@@ -450,8 +643,8 @@ export function renderFileDiff(
         if (newItem) {
           const newCls = " is-add" + (newItem.accepted ? " is-accepted" : "");
           grid.append(
-            cell("desktop-diff-num" + newCls, String(newItem.line)),
-            cell("desktop-diff-line" + newCls, newItem.text)
+            opCell("desktop-diff-num" + newCls, newItem.opIndex, String(newItem.line)),
+            opCell("desktop-diff-line" + newCls, newItem.opIndex, newItem.text)
           );
         } else {
           grid.append(
@@ -463,4 +656,5 @@ export function renderFileDiff(
     }
   }
   container.append(grid);
+  if (annotation?.onAdd) enableLineAnnotation(grid, path, ops, annotation);
 }

@@ -16,6 +16,7 @@ import {
   computeLineDiff,
   renderFileDiff,
   textWithRevertedHunks,
+  type DiffAnnotationNote,
   type DiffHunk,
   type DiffViewMode,
   type FileDiffPayload,
@@ -187,6 +188,9 @@ type BrowserNote = {
   comment: string;
 };
 
+/** Замечание к выделенным строкам diff в просмотрщике изменённых файлов. */
+type DiffNote = DiffAnnotationNote & { id: number };
+
 /** Состояние вкладки правой панели для сохранения на диск. */
 type SavedDockTab =
   | { kind: "overview" }
@@ -279,6 +283,10 @@ type DockTab = {
   fileSearch?: HTMLInputElement;
   fileViewer?: HTMLElement;
   fileHeadTitle?: HTMLElement;
+  /** Замечания к строкам diff (вкладка «Файлы» и «Изменения»). */
+  diffNotes?: DiffNote[];
+  /** Перерисовать панель замечаний diff у вкладки «Файлы». */
+  diffNotesRender?: () => void;
   overviewBody?: HTMLElement;
   overviewToken?: number;
 };
@@ -477,6 +485,132 @@ type TreeEntry = {
   });
   schedulerButton.disabled = false;
   schedulerButton.addEventListener("click", () => schedulerUi.open());
+
+  /** Самая длинная серия обратных кавычек — подбираем безопасную ограду ```. */
+  function codeFence(text: string): string {
+    let longest = 0;
+    for (const match of text.matchAll(/`+/g)) {
+      longest = Math.max(longest, match[0].length);
+    }
+    return "`".repeat(Math.max(3, longest + 1));
+  }
+
+  /** Замечания к строкам diff → текст в композер чата (как замечания браузера). */
+  function sendDiffNotesToChat(notes: DiffNote[]): void {
+    if (!notes.length) return;
+    const lines: string[] = ["Замечания по изменениям:", ""];
+    notes.forEach((note, index) => {
+      lines.push(`${index + 1}. \`${note.path}\` (${note.label}): ${note.comment}`);
+      if (note.snippet) {
+        const fence = codeFence(note.snippet);
+        lines.push(fence, note.snippet, fence);
+      }
+    });
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: "insertComposerText", text: lines.join("\n") },
+      })
+    );
+  }
+
+  type DiffNotesUi = {
+    bar: HTMLElement;
+    render: () => void;
+  };
+
+  /** Панель замечаний к строкам diff — по образцу панели замечаний браузера. */
+  function buildDiffNotesBar(scope: {
+    getNotes: () => DiffNote[];
+    setNotes: (next: DiffNote[]) => void;
+  }): DiffNotesUi {
+    const bar = document.createElement("div");
+    bar.className = "desktop-browser-notes desktop-diff-notes";
+    bar.hidden = true;
+    const list = document.createElement("div");
+    list.className = "desktop-browser-notes-list";
+    const actions = document.createElement("div");
+    actions.className = "desktop-browser-notes-actions";
+    const send = document.createElement("button");
+    send.type = "button";
+    send.className = "desktop-browser-note-send";
+    send.textContent = "Отправить в чат";
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = "desktop-browser-note-clear";
+    clear.textContent = "Очистить";
+    actions.append(send, clear);
+    bar.append(list, actions);
+
+    const render = (): void => {
+      const notes = scope.getNotes();
+      list.replaceChildren();
+      bar.hidden = notes.length === 0;
+      notes.forEach((note, index) => {
+        const row = document.createElement("div");
+        row.className = "desktop-browser-note";
+        const badge = document.createElement("span");
+        badge.className = "desktop-browser-note-index";
+        badge.textContent = String(index + 1);
+        const body = document.createElement("div");
+        body.className = "desktop-browser-note-body";
+        const comment = document.createElement("div");
+        comment.className = "desktop-browser-note-comment";
+        comment.textContent = note.comment;
+        comment.title = note.comment;
+        const meta = document.createElement("div");
+        meta.className = "desktop-browser-note-meta";
+        const target = `${note.path} · ${note.label}`;
+        meta.textContent = target;
+        meta.title = target;
+        body.append(comment, meta);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "desktop-browser-note-remove";
+        remove.title = "Убрать замечание";
+        remove.setAttribute("aria-label", "Убрать замечание");
+        remove.append(icon("close"));
+        remove.addEventListener("click", () => {
+          scope.setNotes(scope.getNotes().filter((item) => item.id !== note.id));
+          render();
+        });
+        row.append(badge, body, remove);
+        list.append(row);
+      });
+    };
+    send.addEventListener("click", () => sendDiffNotesToChat(scope.getNotes()));
+    clear.addEventListener("click", () => {
+      scope.setNotes([]);
+      render();
+    });
+    render();
+    return { bar, render };
+  }
+
+  /** Вкладка «Изменения» активной сессии (общая панель DOM переиспользуется). */
+  function activeChangesTab(): DockTab | undefined {
+    return tabs.find((tab) => tab.kind === "changes");
+  }
+
+  let diffNoteSeq = 0;
+
+  function addDiffNote(
+    tab: DockTab | undefined,
+    note: DiffAnnotationNote,
+    render?: () => void
+  ): void {
+    if (!tab) return;
+    tab.diffNotes = [...(tab.diffNotes ?? []), { ...note, id: ++diffNoteSeq }];
+    render?.();
+  }
+
+  const changesNotesUi = buildDiffNotesBar({
+    getNotes: () => activeChangesTab()?.diffNotes ?? [],
+    setNotes: (next) => {
+      const tab = activeChangesTab();
+      if (tab) tab.diffNotes = next;
+    },
+  });
+  changesPanel.insertBefore(changesNotesUi.bar, changesList.parentElement);
 
   function showStatus(text = "", isError = false): void {
     status.textContent = text;
@@ -2131,17 +2265,26 @@ type TreeEntry = {
 
   function renderCurrentDiff(): void {
     if (!currentDiff) return;
-    renderFileDiff(changesViewer, currentDiff.path, currentDiff.payload, diffMode, {
-      accepted: acceptedHunkIds,
-      onAccept: (hunk: DiffHunk) => {
-        if (acceptedHunkIds.has(hunk.id)) acceptedHunkIds.delete(hunk.id);
-        else acceptedHunkIds.add(hunk.id);
-        renderCurrentDiff();
+    renderFileDiff(
+      changesViewer,
+      currentDiff.path,
+      currentDiff.payload,
+      diffMode,
+      {
+        accepted: acceptedHunkIds,
+        onAccept: (hunk: DiffHunk) => {
+          if (acceptedHunkIds.has(hunk.id)) acceptedHunkIds.delete(hunk.id);
+          else acceptedHunkIds.add(hunk.id);
+          renderCurrentDiff();
+        },
+        onReject: (hunk: DiffHunk) => {
+          void rejectHunk(hunk);
+        },
       },
-      onReject: (hunk: DiffHunk) => {
-        void rejectHunk(hunk);
-      },
-    });
+      {
+        onAdd: (note) => addDiffNote(activeChangesTab(), note, changesNotesUi.render),
+      }
+    );
   }
 
   async function refreshChangeStats(): Promise<void> {
@@ -2228,6 +2371,7 @@ type TreeEntry = {
     changesScope = scope;
     tab.changesScope = scope;
     tab.changesStale = false;
+    changesNotesUi.render();
     changesTitle.textContent = scope === "chat" ? "Изменения этого чата" : "Все изменения проекта";
     changesFiles = [];
     const keepPath = preferredPath !== undefined ? preferredPath : tab.changesSelectedPath ?? null;
@@ -2443,6 +2587,7 @@ type TreeEntry = {
         renderChangesList();
         renderCurrentDiff();
       }
+      changesNotesUi.render();
     }
   }
 
@@ -3762,13 +3907,20 @@ type TreeEntry = {
     const viewer = document.createElement("div");
     viewer.className = "desktop-file-viewer";
     setPaneMessage(viewer, "Выберите файл слева, чтобы посмотреть его содержимое.");
+    const notesUi = buildDiffNotesBar({
+      getNotes: () => tab.diffNotes ?? [],
+      setNotes: (next) => {
+        tab.diffNotes = next;
+      },
+    });
     body.append(listCol, viewer);
-    tab.pane.append(head, body);
+    tab.pane.append(head, notesUi.bar, body);
     tab.fileHeadTitle = title;
     tab.fileList = list;
     tab.fileSearch = search;
     tab.fileViewer = viewer;
     tab.fileModeSwitch = modeSwitch;
+    tab.diffNotesRender = notesUi.render;
     tab.fileMode = "diff";
     search.addEventListener("input", () => renderFileTabList(tab));
     return tab;
@@ -3843,7 +3995,9 @@ type TreeEntry = {
       }
       const payload = tab.fileDiff;
       if (!payload) return;
-      renderFileDiff(viewer, file, payload, "unified");
+      renderFileDiff(viewer, file, payload, "unified", undefined, {
+        onAdd: (note) => addDiffNote(tab, note, tab.diffNotesRender),
+      });
       return;
     }
     if (!tab.fileText) {
