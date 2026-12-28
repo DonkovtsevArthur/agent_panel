@@ -122,12 +122,12 @@ export function onActiveChatChanged(input: {
 /** Restore workspace files from a checkpoint for this Harbor chat. */
 export async function restoreChatCheckpoint(
   chatId: string,
-  options?: { checkpointRunCount?: number }
+  options?: { checkpointRunCount?: number; cwd?: string }
 ): Promise<{ ok: boolean; error?: string }> {
   const id = String(chatId || "").trim();
   retainChatSession(id);
   return restorePiChatCheckpoint(id, {
-    cwd: workspaceCwd(),
+    cwd: options?.cwd || workspaceCwd(),
     checkpointRunCount: options?.checkpointRunCount,
   });
 }
@@ -138,7 +138,7 @@ export async function restoreChatCheckpoint(
  */
 export async function compareChatCheckpoint(
   chatId: string,
-  options?: { checkpointRunCount?: number }
+  options?: { checkpointRunCount?: number; cwd?: string }
 ): Promise<{
   ok: boolean;
   diffs?: Array<{ filePath: string; leftContent: string; rightContent: string }>;
@@ -147,7 +147,7 @@ export async function compareChatCheckpoint(
   const id = String(chatId || "").trim();
   retainChatSession(id);
   return comparePiChatCheckpoint(id, {
-    cwd: workspaceCwd(),
+    cwd: options?.cwd || workspaceCwd(),
     checkpointRunCount: options?.checkpointRunCount,
   });
 }

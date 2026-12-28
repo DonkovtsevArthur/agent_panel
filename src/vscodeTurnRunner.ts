@@ -115,6 +115,7 @@ export function createVsCodeTurnRunner(options: {
         agentMode: params.agentMode,
         reasoningEffort: params.reasoningEffort,
         chatId,
+        workspaceRoot: params.workspaceRoot,
         lastAgentEditedPaths: options.getLastAgentEditedPaths?.(chatId),
         priorUiMessages: options.getPriorUiMessages?.(chatId),
         callbacks,

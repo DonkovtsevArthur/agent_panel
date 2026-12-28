@@ -373,6 +373,9 @@
         (showBadge
           ? `<span class="agent-mode-badge" data-mode="${escapeHtml(a.mode)}"></span>`
           : "") +
+        (a.worktreeBranch
+          ? `<span class="agent-worktree-badge" data-state="${escapeHtml(String(a.worktreeState || "ready"))}" title="${escapeHtml(String(a.worktreePath || ""))}"></span>`
+          : "") +
         `</div>` +
         `<div class="agent-meta"></div>` +
         `</div>` +
@@ -385,6 +388,10 @@
       const badge = block.querySelector(".agent-mode-badge");
       if (badge) {
         badge.textContent = modeDisplayName(a.mode);
+      }
+      const worktreeBadge = block.querySelector(".agent-worktree-badge");
+      if (worktreeBadge) {
+        worktreeBadge.textContent = a.worktreeBranch || "";
       }
       fillAgentMeta(block.querySelector(".agent-meta"), a);
       if (a.active) {

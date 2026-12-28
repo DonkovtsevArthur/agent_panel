@@ -13,6 +13,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
+import { hasTurnWorkspaceOverride, resolveWorkspaceRoot } from "./workspaceRoot";
 
 export const PERMISSION_RULES_VERSION = 1;
 export const ANY_TOOL = "*";
@@ -312,8 +313,11 @@ export function loadEffectiveRules(
   return { rules, source, ...(error ? { error } : {}) };
 }
 
-/** Default `cwd`: the first workspace folder, via a lazy `require("vscode")`. */
+/** Default `cwd`: the turn's repo root (worktree) or the first workspace folder. */
 function defaultWorkspaceCwd(): string | null {
+  if (hasTurnWorkspaceOverride()) {
+    return resolveWorkspaceRoot();
+  }
   try {
     const vscode = require("vscode") as typeof import("vscode");
     return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;

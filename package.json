@@ -741,6 +741,26 @@
           "default": true,
           "description": "%config.checkpoints.enabled.description%"
         },
+        "agentPanel.worktree.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.worktree.enabled.description%"
+        },
+        "agentPanel.worktree.directory": {
+          "type": "string",
+          "default": "",
+          "description": "%config.worktree.directory.description%"
+        },
+        "agentPanel.worktree.baseBranch": {
+          "type": "string",
+          "default": "",
+          "description": "%config.worktree.baseBranch.description%"
+        },
+        "agentPanel.worktree.branchPrefix": {
+          "type": "string",
+          "default": "harbor/",
+          "description": "%config.worktree.branchPrefix.description%"
+        },
         "agentPanel.skills.enabled": {
           "type": "boolean",
           "default": true,

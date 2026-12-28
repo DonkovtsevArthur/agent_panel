@@ -411,6 +411,19 @@ export interface AgentPanelConfig {
     enabled: boolean;
   };
   /**
+   * Worktree Sessions (SDD-WT-001): every new chat gets its own git worktree
+   * and branch outside the repository; merge/remove are manual panel actions.
+   */
+  worktree: {
+    enabled: boolean;
+    /** Root directory for Harbor-managed worktrees ("" → ~/.harbor/worktrees). */
+    directory: string;
+    /** Base branch/ref for new worktrees ("" → current HEAD). */
+    baseBranch: string;
+    /** Branch prefix for chat worktree branches (default "harbor/"). */
+    branchPrefix: string;
+  };
+  /**
    * Live chat session retention: an idle session is stopped after this many
    * minutes; the next message in that chat starts a fresh session replayed
    * from Harbor history (cold prompt cache). Higher values keep more sessions
@@ -1055,6 +1068,19 @@ export function getConfig(): AgentPanelConfig {
     },
     checkpoints: {
       enabled: cfg.get<boolean>("checkpoints.enabled") !== false,
+    },
+    worktree: {
+      enabled: cfg.get<boolean>("worktree.enabled") === true,
+      directory: String(cfg.get<string>("worktree.directory") || "").trim(),
+      baseBranch: String(cfg.get<string>("worktree.baseBranch") || "").trim(),
+      branchPrefix: (() => {
+        const raw = cfg.get<string>("worktree.branchPrefix");
+        if (raw === undefined || raw === null) {
+          return "harbor/";
+        }
+        const value = String(raw).trim();
+        return value || "harbor/";
+      })(),
     },
     sessions: (() => {
       const raw = Number(cfg.get<unknown>("sessions.idleEvictMinutes"));

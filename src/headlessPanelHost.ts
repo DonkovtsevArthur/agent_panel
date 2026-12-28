@@ -94,6 +94,17 @@ import {
 import { maybeGenerateChatTitle } from "./chatTitle";
 import { maybeGeneratePromptSuggestion } from "./promptSuggestion";
 import {
+  baseRefForNewChat,
+  chatWorktreeUsable,
+  chatWorktreeView,
+  ensureWorktreeForNewChat,
+  mergeWorktreeForChat,
+  refreshChatWorktree,
+  removeWorktreeForChat,
+  resolveChatRoots,
+  worktreeBindingsOfChats,
+} from "./worktreeSessions";
+import {
   getOpenAICompatibleClient,
   setOpenAIApiKeyResolver,
   type ChatMessage,
@@ -787,6 +798,23 @@ export class HeadlessPanelHost {
       case "newChat":
       case "newAgent":
         return this.onNewAgent();
+      case "worktreeAction":
+        return this.handleWorktreeAction(
+          String(msg.action || ""),
+          msg.chatId ? String(msg.chatId) : undefined,
+          {
+            force: Boolean(msg.force),
+            deleteBranch:
+              typeof msg.deleteBranch === "boolean"
+                ? msg.deleteBranch
+                : undefined,
+          }
+        );
+      case "worktreeStatusRequest": {
+        const id = String(msg.chatId || this.store.activeChatId || "");
+        this.postWorktreeState(id);
+        return { ok: true };
+      }
       case "requestPromptSuggestion": {
         const id = String(msg.chatId || "").trim();
         if (id && !this.chatRuns.has(id)) {
@@ -1858,6 +1886,7 @@ export class HeadlessPanelHost {
       fontSize: getConfig().fontSize,
       gitBranch,
       gitAvailable,
+      worktree: chatWorktreeView(this.store.chats[activeChatId]),
       providerConnStatus: this.getProviderConnStatusForModel(this.selectedModel),
       status: this.chatStatusState.get(this.store.activeChatId || "") || null,
     });
@@ -1890,6 +1919,7 @@ export class HeadlessPanelHost {
       status: this.chatStatusState.get(this.store.activeChatId || "") || null,
       gitBranch,
       gitAvailable,
+      worktree: chatWorktreeView(this.store.chats[activeChatId]),
       providerConnStatus: this.getProviderConnStatusForModel(this.selectedModel),
       fontSize: getConfig().fontSize,
     });
@@ -2018,6 +2048,7 @@ export class HeadlessPanelHost {
 
   private postAgentsList(): void {
     const lang = resolveUiLanguage(getConfig().language);
+    const workspaceFolder = path.basename(this.opts.workspaceRoot);
     const agents = buildAgentsList(this.store).map((a) => {
       const diff = this.pendingDiff.get(a.id);
       return {
@@ -2035,6 +2066,20 @@ export class HeadlessPanelHost {
         mode: a.mode,
         runState: this.runStateForAgent(a.id),
         runMode: this.runModeForAgent(a.id),
+        // Папка проекта для карточки при наведении на чат: worktree-папка,
+        // если чат в отдельной ветке, иначе корневая папка workspace.
+        ...(a.worktreePath
+          ? { folder: path.basename(a.worktreePath) }
+          : workspaceFolder
+            ? { folder: workspaceFolder }
+            : {}),
+        ...(a.worktreeBranch
+          ? {
+              worktreeBranch: a.worktreeBranch,
+              worktreePath: a.worktreePath,
+              worktreeState: a.worktreeState,
+            }
+          : {}),
         ...(diff ? { diffAdded: diff.added, diffRemoved: diff.removed } : {}),
       };
     });
@@ -2056,10 +2101,166 @@ export class HeadlessPanelHost {
       preview: a.preview,
       archivedAt: a.archivedAt,
       time: formatListTime(a.archivedAt, lang),
+      ...(a.worktreeBranch
+        ? {
+            worktreeBranch: a.worktreeBranch,
+            worktreePath: a.worktreePath,
+            worktreeState: a.worktreeState,
+          }
+        : {}),
     }));
     this.post({
       type: "archiveList",
       agents,
+    });
+  }
+
+  // ─── Worktree Sessions (SDD-WT-001) ──────────────────────────────────────
+
+  /** Main workspace folder — fallback root for worktree resolution. */
+  private worktreeFallbackRoot(): string {
+    return this.opts.workspaceRoot || process.cwd();
+  }
+
+  private chatWorkspaceRoot(chatId: string | undefined): string {
+    const id = String(chatId || "").trim();
+    const chat = id ? this.store.chats[id] : undefined;
+    return resolveChatRoots(chat, this.worktreeFallbackRoot()).repoRoot;
+  }
+
+  private postWorktreeState(chatId: string): void {
+    const id = String(chatId || "").trim();
+    this.post({
+      type: "worktreeState",
+      chatId: id,
+      worktree: chatWorktreeView(this.store.chats[id]),
+    });
+  }
+
+  private async attachWorktreeToChat(
+    chat: ChatSession,
+    baseRef?: string
+  ): Promise<void> {
+    const config = getConfig();
+    const folder = this.opts.workspaceRoot;
+    if (!folder || !config.worktree.enabled) {
+      return;
+    }
+    this.postWorktreeState(chat.id);
+    const result = await ensureWorktreeForNewChat(chat, {
+      repoRoot: folder,
+      settings: config.worktree,
+      baseRef,
+    });
+    if (!result.ok) {
+      this.post({
+        type: "status",
+        chatId: chat.id,
+        text: `Worktree not created: ${result.error || "git error"}`,
+      });
+    }
+    this.persist();
+    this.postAgentsList();
+    this.postWorktreeState(chat.id);
+  }
+
+  private async ensureChatWorktreeReady(chatId: string): Promise<string> {
+    const id = String(chatId || "").trim();
+    const chat = id ? this.store.chats[id] : undefined;
+    if (
+      chat?.worktree &&
+      chat.worktree.state !== "removed" &&
+      chat.worktree.state !== "error"
+    ) {
+      const before = chat.worktree.state || "ready";
+      await refreshChatWorktree(chat, this.worktreeFallbackRoot());
+      const after = chat.worktree.state || "ready";
+      if (before !== after) {
+        this.persist();
+        this.postWorktreeState(id);
+      }
+    }
+    return this.chatWorkspaceRoot(id);
+  }
+
+  private async handleWorktreeAction(
+    action: string,
+    chatIdRaw: string | undefined,
+    options?: { force?: boolean; deleteBranch?: boolean }
+  ): Promise<unknown> {
+    const chatId = String(chatIdRaw || this.store.activeChatId || "").trim();
+    const chat = this.store.chats[chatId];
+    const binding = chat?.worktree;
+    if (!chat || !binding) {
+      return { ok: false };
+    }
+    const fallback = this.worktreeFallbackRoot();
+    const sendResult = (ok: boolean, message: string, needsForce?: boolean) => {
+      this.post({
+        type: "worktreeResult",
+        chatId,
+        action,
+        ok,
+        message,
+        ...(needsForce ? { needsForce: true } : {}),
+        worktree: chatWorktreeView(chat),
+      });
+    };
+    if (action === "copyPath") {
+      sendResult(true, binding.path);
+      return { ok: true, message: binding.path };
+    }
+    if (action === "openFolder" || action === "reveal") {
+      if (!chatWorktreeUsable(chat) || !fs.existsSync(binding.path)) {
+        sendResult(false, binding.error || "worktree is not available");
+        return { ok: false };
+      }
+      // The JetBrains host opens the path through the IDE bridge; the sidecar
+      // only reports it so the panel can copy/use it.
+      sendResult(true, binding.path);
+      return { ok: true, message: binding.path };
+    }
+    if (action === "merge") {
+      const result = await mergeWorktreeForChat(chat, fallback);
+      if (result.ok) {
+        this.persist();
+        this.postWorktreeState(chatId);
+      }
+      sendResult(result.ok, result.message);
+      return { ok: result.ok, message: result.message };
+    }
+    if (action === "remove") {
+      const result = await removeWorktreeForChat(chat, fallback, {
+        force: options?.force,
+        deleteBranch: options?.deleteBranch,
+      });
+      if (result.needsForce) {
+        sendResult(false, result.message, true);
+        return { ok: false, needsForce: true };
+      }
+      if (result.ok) {
+        this.persist();
+        this.postAgentsList();
+      }
+      this.postWorktreeState(chatId);
+      sendResult(result.ok, result.message);
+      return { ok: result.ok, message: result.message };
+    }
+    return { ok: false };
+  }
+
+  private notifyPreservedWorktrees(chatIds: readonly string[]): void {
+    const bindings = worktreeBindingsOfChats(
+      chatIds.map((id) => this.store.chats[id])
+    );
+    if (!bindings.length) {
+      return;
+    }
+    this.post({
+      type: "status",
+      text: `Worktree(s) kept on disk — remove manually: ${bindings
+        .map((b) => `${b.path} (${b.branch})`)
+        .join("; ")}`,
     });
   }
 
@@ -2097,6 +2298,7 @@ export class HeadlessPanelHost {
         this.abortChatRun(id, "delete-agent");
       }
     }
+    this.notifyPreservedWorktrees(chatIds);
     await discardChatSessions(chatIds);
     if (!archiveAgentInStore(this.store, agentId)) {
       return { ok: false };
@@ -2148,6 +2350,7 @@ export class HeadlessPanelHost {
           this.abortChatRun(id, "delete-agent");
         }
       }
+      this.notifyPreservedWorktrees(getAgentChatIds(agent));
       await discardChatSessions(getAgentChatIds(agent));
     }
     if (!deleteAgentFromStore(this.store, agentId)) {
@@ -2172,6 +2375,7 @@ export class HeadlessPanelHost {
       }
       ids.push(...getAgentChatIds(agent));
     }
+    this.notifyPreservedWorktrees(ids);
     await discardChatSessions(ids);
     const n = deleteAllArchivedAgentsFromStore(this.store);
     if (!n) {
@@ -2201,6 +2405,7 @@ export class HeadlessPanelHost {
       this.post({ type: "idle", chatId });
     }
     this.flushActiveChatToStore();
+    this.notifyPreservedWorktrees([chatId]);
     await discardChatSession(chatId);
     if (!deleteAgentBranch(this.store, agentId, chatId)) {
       return { ok: false };
@@ -2258,6 +2463,13 @@ export class HeadlessPanelHost {
     this.lastReadyAt = 0;
     await this.onReady("panel");
     this.scheduleChatTitle(created.id);
+    const config = getConfig();
+    if (config.worktree.enabled) {
+      await this.attachWorktreeToChat(
+        this.store.chats[created.id] || created,
+        baseRefForNewChat(source, config.worktree)
+      );
+    }
     return { ok: true, chatId: created.id };
   }
 
@@ -2783,6 +2995,9 @@ export class HeadlessPanelHost {
     this.hydrateFromActiveChat();
     this.persist();
     this.postAgentsList();
+    if (getConfig().worktree.enabled) {
+      await this.attachWorktreeToChat(this.store.chats[chat.id] || chat);
+    }
     this.lastReadyAt = 0;
     this.lastReadyChatId = "";
     await this.onReady("panel");
@@ -2814,15 +3029,27 @@ export class HeadlessPanelHost {
   private async onDuplicateAgent(agentId: string): Promise<unknown> {
     // Живой чат → store, чтобы копия получила последние сообщения.
     this.flushActiveChatToStore();
+    const config = getConfig();
+    const sourceAgent = this.store.agents.find((a) => a.id === agentId);
+    const sourceChat = sourceAgent
+      ? this.store.chats[sourceAgent.chatId]
+      : undefined;
     const suffix =
-      resolveUiLanguage(getConfig().language) === "ru" ? " (копия)" : " (copy)";
+      resolveUiLanguage(config.language) === "ru" ? " (копия)" : " (copy)";
     const created = duplicateAgentInStore(this.store, agentId, suffix);
     if (!created) {
       return { ok: false };
     }
     this.persist();
     this.postAgentsList();
-    return this.onOpenAgent(created.agent.id);
+    const opened = await this.onOpenAgent(created.agent.id);
+    if (config.worktree.enabled) {
+      await this.attachWorktreeToChat(
+        this.store.chats[created.chat.id] || created.chat,
+        baseRefForNewChat(sourceChat, config.worktree)
+      );
+    }
+    return opened;
   }
 
   private async onOpenAgent(agentId: string): Promise<unknown> {
@@ -3472,6 +3699,7 @@ export class HeadlessPanelHost {
         lastAgentEditedPaths:
           this.store.chats[runChatId]?.lastAgentEditedPaths || [],
         chatId: runChatId,
+        workspaceRoot: await this.ensureChatWorktreeReady(runChatId),
         resetSession: Boolean(msg.resetSession),
         priorUiMessages: runUiMessages,
         storageUri: HarborHeadless.getExtensionContext().storageUri as never,

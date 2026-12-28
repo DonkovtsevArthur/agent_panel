@@ -10,6 +10,7 @@ import {
   type LineSetsByPath,
 } from "./agentPendingDiff";
 import { toRepoRelativePath } from "./repoPaths";
+import { hasTurnWorkspaceOverride, resolveWorkspaceRoot } from "./workspaceRoot";
 
 const execFileAsync = promisify(execFile);
 
@@ -32,6 +33,9 @@ async function runGit(
 }
 
 function workspaceCwd(): string | undefined {
+  if (hasTurnWorkspaceOverride()) {
+    return resolveWorkspaceRoot();
+  }
   try {
     // Lazy require so unit tests can import pure helpers without vscode.
     // eslint-disable-next-line @typescript-eslint/no-require-imports

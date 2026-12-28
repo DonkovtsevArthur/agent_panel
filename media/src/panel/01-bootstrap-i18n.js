@@ -789,6 +789,25 @@
         `Delete branch "${branch}"?`,
       gitConfirmReset: (mode, hash) =>
         `Reset (${mode}) to ${hash}? Uncommitted work may be lost.`,
+      worktreeLabel: "Worktree",
+      worktreeCopyPath: "Copy worktree path",
+      worktreeOpenFolder: "Open worktree folder",
+      worktreeMerge: "Merge branch",
+      worktreeRemove: "Remove worktree",
+      worktreeCopied: "Path copied",
+      worktreeActionFailed: "Worktree error",
+      worktreeMergeConfirm: (base) =>
+        `Merge this chat branch into "${base}"? The main workspace must be on that branch and clean.`,
+      worktreeRemoveConfirm:
+        "Remove this chat's worktree? Uncommitted changes will be lost; the branch stays unless it has unmerged commits.",
+      worktreeRemoveDirtyConfirm:
+        "The worktree has uncommitted changes. Remove it anyway? Uncommitted changes will be lost permanently.",
+      worktree: "Worktree sessions",
+      worktreeNote:
+        "Each new chat runs in its own git worktree and branch. Merge and removal are manual in the chat panel; uncommitted changes of the main workspace are not copied.",
+      worktreeDirectory: "Worktree directory",
+      worktreeBaseBranch: "Base branch",
+      worktreeBranchPrefix: "Branch prefix",
     },
     ru: {
       agents: "Агенты",
@@ -1606,6 +1625,25 @@
         `Удалить ветку «${branch}»?`,
       gitConfirmReset: (mode, hash) =>
         `Сбросить (${mode}) на ${hash}? Незакоммиченные изменения могут быть потеряны.`,
+      worktreeLabel: "Worktree",
+      worktreeCopyPath: "Скопировать путь worktree",
+      worktreeOpenFolder: "Открыть папку worktree",
+      worktreeMerge: "Слить ветку",
+      worktreeRemove: "Удалить worktree",
+      worktreeCopied: "Путь скопирован",
+      worktreeActionFailed: "Ошибка worktree",
+      worktreeMergeConfirm: (base) =>
+        `Слить ветку этого чата в «${base}»? Основной каталог должен стоять на этой ветке и быть чистым.`,
+      worktreeRemoveConfirm:
+        "Удалить worktree этого чата? Незакоммиченные правки будут потеряны; ветка останется, если в ней есть невлитые коммиты.",
+      worktreeRemoveDirtyConfirm:
+        "В worktree есть незакоммиченные правки. Удалить всё равно? Правки будут потеряны безвозвратно.",
+      worktree: "Worktree-сессии",
+      worktreeNote:
+        "Каждый новый чат работает в собственной git worktree и ветке. Слияние и удаление — вручную в панели чата; незакоммиченные правки основного каталога не переносятся.",
+      worktreeDirectory: "Каталог worktree",
+      worktreeBaseBranch: "Базовая ветка",
+      worktreeBranchPrefix: "Префикс ветки",
     }
   };
   let STR = UI_STRINGS[UI_LANG];

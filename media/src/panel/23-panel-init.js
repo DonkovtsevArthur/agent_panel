@@ -22,6 +22,7 @@
   import { init13SettingsPersistModes } from "./13-settings-persist-modes.js";
   import { init14AgentsArchive } from "./14-agents-archive.js";
   import { initGitPanel } from "./15b-git-panel.js";
+  import { initWorktreePanel } from "./15c-worktree.js";
   import { initSpecProgressDock } from "./15d-spec-progress.js";
   import { init18PickersAndSend } from "./18-pickers-and-send.js";
   import { init19ClipboardBindings } from "./19-clipboard-bindings.js";
@@ -42,6 +43,7 @@
   init13SettingsPersistModes();
   init14AgentsArchive();
   initGitPanel();
+  initWorktreePanel();
   initSpecProgressDock();
   init18PickersAndSend();
   init19ClipboardBindings();

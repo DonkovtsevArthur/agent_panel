@@ -51,6 +51,7 @@ const MODULES = [
   "14-agents-archive.js",
   "15-plan-build-scm.js",
   "15b-git-panel.js",
+  "15c-worktree.js",
   "15d-spec-progress.js",
   // Pure helpers — also require()-able by tests/*.test.js (phase 2).
   "lib/feed-time.js",

@@ -16,6 +16,7 @@ import type * as vscode from "vscode";
 import type { AgentStepEvent } from "./agentSteps";
 import type { UiMessage } from "./sessionStore";
 import type { ContextBreakdown } from "./contextBreakdown";
+import { withTurnWorkspaceRoots } from "./workspaceRoot";
 
 /**
  * Busy-line phase for Harbor hosts — legacy phases for host busy-line
@@ -118,6 +119,8 @@ export async function runAgentTurn(options: {
    *  с компактным дайджестом действий инструментов, когда живая сессия не может быть переиспользована
    *  (вытеснена по простаиванию / перезагружена / изменился fingerprint). */
   priorUiMessages?: UiMessage[];
+  /** Worktree path for a worktree-bound chat (SDD-WT-001). */
+  workspaceRoot?: string;
 }): Promise<ChatMessage[]> {
   // Hard cut: Pi is the only agent core — a missing/broken chunk is a visible
   // error with rebuild instructions, never a silent fallback to another runtime.
@@ -128,6 +131,15 @@ export async function runAgentTurn(options: {
     );
   }
   try {
+    if (options.workspaceRoot) {
+      // Worktree chat: host helpers called during the turn (checkpoints, rules,
+      // memory, turn-file stats) resolve the worktree as repo root and the
+      // main workspace folder for shared Harbor data.
+      return await withTurnWorkspaceRoots(
+        { repoRoot: options.workspaceRoot },
+        () => runPiAgentTurn(options)
+      );
+    }
     return await runPiAgentTurn(options);
   } catch (error) {
     if (!(error instanceof PiRuntimeUnavailableError)) {

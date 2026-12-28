@@ -40,6 +40,10 @@ export type HarborSettingsPayloadCore = {
   toolsApprovals: AgentPanelConfig["tools"]["approvals"];
   turnContextFollowUps: AgentPanelConfig["turnContext"]["followUps"];
   checkpointsEnabled: boolean;
+  worktreeEnabled: boolean;
+  worktreeDirectory: string;
+  worktreeBaseBranch: string;
+  worktreeBranchPrefix: string;
   skillsEnabled: boolean;
   skillsWorkspaceEnabled: boolean;
   skillsGlobalEnabled: boolean;
@@ -136,6 +140,10 @@ export function buildHarborSettingsPayloadCore(
     toolsApprovals: config.tools.approvals,
     turnContextFollowUps: config.turnContext.followUps,
     checkpointsEnabled: config.checkpoints.enabled,
+    worktreeEnabled: config.worktree.enabled,
+    worktreeDirectory: config.worktree.directory,
+    worktreeBaseBranch: config.worktree.baseBranch,
+    worktreeBranchPrefix: config.worktree.branchPrefix,
     skillsEnabled: config.skills.enabled,
     skillsWorkspaceEnabled: config.skills.workspaceEnabled,
     skillsGlobalEnabled: config.skills.globalEnabled,

@@ -452,6 +452,11 @@
     if (settingsCheckpointsNote) {
       settingsCheckpointsNote.textContent = t("checkpointsNote");
     }
+    setText("settingsWorktreeLabel", "worktree");
+    setText("settingsWorktreeNote", "worktreeNote");
+    setText("settingsWorktreeDirectoryLabel", "worktreeDirectory");
+    setText("settingsWorktreeBaseBranchLabel", "worktreeBaseBranch");
+    setText("settingsWorktreeBranchPrefixLabel", "worktreeBranchPrefix");
     const settingsSelectionHintsLabel = document.getElementById(
       "settingsSelectionHintsLabel"
     );

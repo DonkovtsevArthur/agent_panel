@@ -27,6 +27,27 @@
       </div>
     </div>
     <div id="chatBranches" class="chat-branches" hidden role="tablist" aria-label="Conversation branches"></div>
+    <div id="chatWorktree" class="chat-worktree" hidden>
+      <span class="chat-worktree-label" hidden></span>
+      <span class="chat-worktree-chip">
+        <span class="material-symbols-outlined" aria-hidden="true">account_tree</span>
+        <span class="chat-worktree-name" id="chatWorktreeName"></span>
+      </span>
+      <span class="chat-worktree-actions">
+        <button type="button" class="icon-btn" id="worktreeCopyBtn" title="Copy path" aria-label="Copy path">
+          <span class="material-symbols-outlined" aria-hidden="true">content_copy</span>
+        </button>
+        <button type="button" class="icon-btn" id="worktreeOpenBtn" title="Open folder" aria-label="Open folder">
+          <span class="material-symbols-outlined" aria-hidden="true">folder_open</span>
+        </button>
+        <button type="button" class="icon-btn" id="worktreeMergeBtn" title="Merge" aria-label="Merge">
+          <span class="material-symbols-outlined" aria-hidden="true">merge</span>
+        </button>
+        <button type="button" class="icon-btn" id="worktreeRemoveBtn" title="Remove worktree" aria-label="Remove worktree">
+          <span class="material-symbols-outlined" aria-hidden="true">delete</span>
+        </button>
+      </span>
+    </div>
     <div id="chatSearchPanel" class="chat-search-panel" hidden>
       <div class="chat-search-bar">
         <input
@@ -661,6 +682,34 @@
                 <input id="settingsCheckpointsEnabled" type="checkbox" />
                 <span class="mcp-switch-track"></span>
               </span>
+            </label>
+            <label class="settings-toggle-row">
+              <span class="settings-toggle-text">
+                <span class="settings-toggle-title" id="settingsWorktreeLabel">Worktree sessions</span>
+                <span class="settings-toggle-hint" id="settingsWorktreeNote">Each new chat runs in its own git worktree and branch. Merge/remove are manual in the chat panel.</span>
+              </span>
+              <span class="mcp-switch">
+                <input id="settingsWorktreeEnabled" type="checkbox" />
+                <span class="mcp-switch-track"></span>
+              </span>
+            </label>
+            <label class="settings-toggle-row settings-approval-row">
+              <span class="settings-toggle-text">
+                <span class="settings-toggle-title" id="settingsWorktreeDirectoryLabel">Worktree directory</span>
+              </span>
+              <input id="settingsWorktreeDirectory" class="settings-input settings-approval-select" type="text" placeholder="~/.harbor/worktrees" />
+            </label>
+            <label class="settings-toggle-row settings-approval-row">
+              <span class="settings-toggle-text">
+                <span class="settings-toggle-title" id="settingsWorktreeBaseBranchLabel">Base branch</span>
+              </span>
+              <input id="settingsWorktreeBaseBranch" class="settings-input settings-approval-select" type="text" placeholder="HEAD" />
+            </label>
+            <label class="settings-toggle-row settings-approval-row">
+              <span class="settings-toggle-text">
+                <span class="settings-toggle-title" id="settingsWorktreeBranchPrefixLabel">Branch prefix</span>
+              </span>
+              <input id="settingsWorktreeBranchPrefix" class="settings-input settings-approval-select" type="text" placeholder="harbor/" />
             </label>
           </div>
           <h4 class="settings-section-title settings-group-title" id="settingsInterfaceTitle">Interface</h4>

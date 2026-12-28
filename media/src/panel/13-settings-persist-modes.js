@@ -1,6 +1,6 @@
   import { panelState } from "./lib/panel-state.js";
   import { applyUiLanguage, effectiveUiLangFromSetting, host, t, UI_LANG } from "./01-bootstrap-i18n.js";
-  import { applyUiFontSize, clampUiFontSize, FONT_SIZE_DEFAULT, modeEditCancelBtn, modeEditCloseBtn, modeEditColor, modeEditColorRow, modeEditDescription, modeEditDoneBtn, modeEditLabel, modeEditModal, modeEditPrompt, modeEditTitle, modeEditTools, settingsApprovalSelects, settingsAutoCompactEnabled, settingsCheckpointsEnabled, settingsCommitLanguage, settingsCommitPrompt, settingsCommitScope, settingsFontSize, settingsLanguage, settingsModesList, settingsParallelToolCallsEnabled, settingsPromptSuggestionsEnabled, settingsRejectUnauthorized, settingsSelectionHintsEnabled, settingsSoundNotificationsEnabled, settingsSubagentsEnabled, settingsSubagentsMaxConcurrent, settingsSubagentsTimeoutMs, settingsSubagentsMaxResultChars, settingsSubagentsMaxDepth, settingsSystemPrompt, settingsToolsAutoApprove, settingsTurnContextFollowUps, renderChatWorkspaceLabel, updateCommitPromptPreview, updateCommitScopeWorkspaceOption, updateSystemPromptPreview } from "./02-dom-refs.js";
+  import { applyUiFontSize, clampUiFontSize, FONT_SIZE_DEFAULT, modeEditCancelBtn, modeEditCloseBtn, modeEditColor, modeEditColorRow, modeEditDescription, modeEditDoneBtn, modeEditLabel, modeEditModal, modeEditPrompt, modeEditTitle, modeEditTools, settingsApprovalSelects, settingsAutoCompactEnabled, settingsCheckpointsEnabled, settingsCommitLanguage, settingsCommitPrompt, settingsCommitScope, settingsFontSize, settingsLanguage, settingsModesList, settingsParallelToolCallsEnabled, settingsPromptSuggestionsEnabled, settingsRejectUnauthorized, settingsSelectionHintsEnabled, settingsSoundNotificationsEnabled, settingsSubagentsEnabled, settingsSubagentsMaxConcurrent, settingsSubagentsTimeoutMs, settingsSubagentsMaxResultChars, settingsSubagentsMaxDepth, settingsSystemPrompt, settingsToolsAutoApprove, settingsTurnContextFollowUps, settingsWorktreeEnabled, settingsWorktreeDirectory, settingsWorktreeBaseBranch, settingsWorktreeBranchPrefix, renderChatWorkspaceLabel, updateCommitPromptPreview, updateCommitScopeWorkspaceOption, updateSystemPromptPreview } from "./02-dom-refs.js";
   import { DELETE_ICON, guessModelSupportsVision, localizeModeMeta, SETTINGS_ICON } from "./04-i18n-apply.js";
   import { clearPromptSuggestion } from "./05-composer-core.js";
   import { cloneProvider, cloneRequestOptions, closeModelEditModal, closeProviderEditModal, fillCommitMessageModelCheckboxes, fillVisionModelCheckboxes, firstEnabledSettingsModelId, ingestProviderConnStatuses, modelLabelWithProvider, primaryProviderId, readCommitMessageModelIdsFromDom, readModelsFromDom, readVisionModelIdsFromDom, renderFigmaStatus, renderSettingsModels, renderSettingsProviders } from "./11-settings-providers-models.js";
@@ -244,6 +244,20 @@
     if (settingsCheckpointsEnabled) {
       settingsCheckpointsEnabled.checked = settings.checkpointsEnabled !== false;
     }
+    if (settingsWorktreeEnabled) {
+      settingsWorktreeEnabled.checked = settings.worktreeEnabled === true;
+    }
+    if (settingsWorktreeDirectory) {
+      settingsWorktreeDirectory.value = String(settings.worktreeDirectory || "");
+    }
+    if (settingsWorktreeBaseBranch) {
+      settingsWorktreeBaseBranch.value = String(settings.worktreeBaseBranch || "");
+    }
+    if (settingsWorktreeBranchPrefix) {
+      settingsWorktreeBranchPrefix.value = String(
+        settings.worktreeBranchPrefix || "harbor/"
+      );
+    }
     if (
       Array.isArray(settings.skillsExtraDirectories) ||
       Array.isArray(settings.skillsDisabled)
@@ -409,6 +423,18 @@
       checkpointsEnabled: settingsCheckpointsEnabled
         ? settingsCheckpointsEnabled.checked
         : true,
+      worktreeEnabled: settingsWorktreeEnabled
+        ? settingsWorktreeEnabled.checked
+        : false,
+      worktreeDirectory: settingsWorktreeDirectory
+        ? String(settingsWorktreeDirectory.value || "").trim()
+        : "",
+      worktreeBaseBranch: settingsWorktreeBaseBranch
+        ? String(settingsWorktreeBaseBranch.value || "").trim()
+        : "",
+      worktreeBranchPrefix: settingsWorktreeBranchPrefix
+        ? String(settingsWorktreeBranchPrefix.value || "").trim() || "harbor/"
+        : "harbor/",
       skillsEnabled: panelState.skillsCache.enabled !== false,
       skillsExtraDirectories: Array.isArray(panelState.skillsCache.directories)
         ? panelState.skillsCache.directories

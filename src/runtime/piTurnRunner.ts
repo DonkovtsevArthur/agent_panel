@@ -83,6 +83,7 @@ import {
   shouldReflect,
 } from "../../packages/harbor-core/dist/reflection";
 import { addProjectMemoryFact } from "../projectMemory";
+import { resolveHarborProjectRoot } from "../workspaceRoot";
 import { previewText, toolStepId } from "../agentSteps";
 import type { AgentStepEvent } from "../agentSteps";
 import type { AgentTurnOptions } from "./agentRuntime";
@@ -1283,7 +1284,8 @@ function piSessionFingerprint(
   loadoutEnabled: boolean,
   instructionsHash: string,
   mcpFingerprint: string,
-  pluginToolsHash: string
+  pluginToolsHash: string,
+  workspaceRoot = ""
 ): string {
   return [
     providerId,
@@ -1293,6 +1295,7 @@ function piSessionFingerprint(
     `instructions:${instructionsHash}`,
     `mcp:${mcpFingerprint}`,
     `pluginTools:${pluginToolsHash}`,
+    `workspace:${workspaceRoot}`,
   ].join("|");
 }
 
@@ -1948,7 +1951,7 @@ async function createLiveSession(
     : undefined;
   const extraTools = harborPiExtraTools({
     cwd,
-    memoryRoot: () => cwd,
+    memoryRoot: () => resolveHarborProjectRoot(),
     allowedHosts: config.http?.allowedHosts,
     allowRenameSymbol: !readonlyMode,
     enableTodo: enableTodoTool,
@@ -2005,7 +2008,9 @@ async function createLiveSession(
     ]);
   }
   const skillDirs =
-    config.skills && config.skills.enabled !== false ? resolveSkillDirectories(cwd, config.skills) : [];
+    config.skills && config.skills.enabled !== false
+      ? resolveSkillDirectories(resolveHarborProjectRoot(), config.skills)
+      : [];
   // Write-tool locks held by this session, keyed by Pi toolCallId (released
   // in `tool_execution_end`).
   const fileLocksByCallId = new Map<string, () => void>();
@@ -2302,7 +2307,8 @@ async function createLiveSession(
       loadoutEnabled,
       piInstructionsFingerprint(options),
       mcpFingerprint,
-      pluginToolsFingerprint(cwd)
+      pluginToolsFingerprint(cwd),
+      cwd
     ),
     releaseFileLocks: () => {
       for (const [callId, release] of [...fileLocksByCallId]) {
@@ -2428,6 +2434,12 @@ export async function prewarmPiRuntime(): Promise<void> {
  * so unit tests can load this module through the headless stub.
  */
 export function workspaceCwd(options: AgentTurnOptions): string {
+  // Worktree chat (SDD-WT-001): the turn's repository root is the chat's git
+  // worktree. Missing directory → fall back to the workspace folder.
+  const override = String(options.workspaceRoot || "").trim();
+  if (override && fs.existsSync(override)) {
+    return override;
+  }
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const vscode = require("vscode") as typeof import("vscode");
@@ -2581,7 +2593,8 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
     getConfig().tools.onDemand !== false,
     piInstructionsFingerprint(options),
     mcpFingerprint,
-    pluginToolsFingerprint(workspaceCwd(options))
+    pluginToolsFingerprint(workspaceCwd(options)),
+    workspaceCwd(options)
   );
   let live = sessions.get(chatId);
   const reusedSession = Boolean(
@@ -3152,7 +3165,7 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
       // chats start with them. Best-effort: memory must never fail a turn.
       for (const learning of verdict.learnings) {
         try {
-          addProjectMemoryFact(workspaceCwd(options), learning, "fact");
+          addProjectMemoryFact(resolveHarborProjectRoot(), learning, "fact");
         } catch {
           /* ignore — memory is a side effect, not part of the answer */
         }

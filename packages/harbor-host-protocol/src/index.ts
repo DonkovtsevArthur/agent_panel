@@ -71,6 +71,17 @@ export type WebviewToHost =
   /** Composer opened a chat with no ghost-text suggestion: ask for a fresh one. */
   | { type: "requestPromptSuggestion"; chatId: string }
   | { type: "newAgent" }
+  /** Worktree Sessions (SDD-WT-001): manual lifecycle actions for a chat's worktree. */
+  | {
+      type: "worktreeAction";
+      chatId?: string;
+      action: "openFolder" | "reveal" | "copyPath" | "merge" | "remove";
+      /** Confirm removal of a worktree with uncommitted changes. */
+      force?: boolean;
+      /** Explicit branch-deletion choice for `remove`. */
+      deleteBranch?: boolean;
+    }
+  | { type: "worktreeStatusRequest"; chatId?: string }
   | { type: "openAgent"; agentId: string }
   | { type: "showAgents" }
   | { type: "showArchive" }
@@ -296,6 +307,34 @@ export interface UiAgentLike {
   archived?: boolean;
   preview?: string;
   time?: string;
+  /** Short model label of the agent's active chat (shown in the hover card). */
+  model?: string;
+  /** Last activity timestamp (ms) — formatted into the hover card's date. */
+  ts?: number;
+  /** Mode id of the agent's active chat (`agent` / `plan` / `ask` / custom). */
+  mode?: string;
+  /** Run state of the agent (`running` / `question` / `error` / `success`). */
+  runState?: string;
+  /** No messages yet — a fresh chat. */
+  empty?: boolean;
+  /** Project folder name the agent's chat runs in (worktree folder if any). */
+  folder?: string;
+  /** Worktree branch bound to the agent's active chat (SDD-WT-001). */
+  worktreeBranch?: string;
+  worktreeState?: UiWorktreeState["state"];
+  /** Worktree directory path bound to the agent's active chat. */
+  worktreePath?: string;
+}
+
+/** Compact state of a chat's git worktree (SDD-WT-001). */
+export interface UiWorktreeState {
+  branch: string;
+  path: string;
+  baseRef: string;
+  state: "ready" | "creating" | "missing" | "removed" | "error";
+  dirty?: boolean;
+  unmergedCommits?: number;
+  error?: string;
 }
 
 /** The sticky status line snapshot carried on `init` / `showChat`. */
@@ -337,6 +376,8 @@ export interface ChatSurfaceState {
   status?: UiStatusLike | null;
   /** Current git branch of the workspace (optional). */
   gitBranch?: string;
+  /** Git worktree bound to the active chat (SDD-WT-001). */
+  worktree?: UiWorktreeState;
   /** True when the workspace is inside a git work tree. */
   gitAvailable?: boolean;
   totalInputTokens?: number;
@@ -367,6 +408,17 @@ export type HostToWebview =
       archivedCount: number;
       activeAgentId?: string;
       screen?: string;
+    }
+  | { type: "worktreeState"; chatId: string; worktree?: UiWorktreeState }
+  | {
+      type: "worktreeResult";
+      chatId: string;
+      action: string;
+      ok: boolean;
+      message: string;
+      /** Removal refused: worktree has uncommitted changes, retry with `force`. */
+      needsForce?: boolean;
+      worktree?: UiWorktreeState;
     }
   | {
       type: "archiveList";

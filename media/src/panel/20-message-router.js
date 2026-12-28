@@ -15,6 +15,7 @@
   import { renamingAgentId, renderAgentsList, renderArchiveList, syncActiveAgentHighlight } from "./14-agents-archive.js";
   import { appendReview, applyLivePlanStatus, applyScmButtons, insertComposerMentions, insertComposerText, presentProposedPlan, sendImplementPlanWithText, setComposerPlanBuild, stripPlanImplementWrapper, syncComposerPlanFromCache } from "./15-plan-build-scm.js";
   import { applyGitBranch, applyGitCommitDiff, applyGitOpResult, applyGitPanelData } from "./15b-git-panel.js";
+  import { applyWorktreeResult, applyWorktreeState } from "./15c-worktree.js";
   import { appendMessage, renderChatWelcome, renderMessages, setMessageContent, showCopyToast } from "./17-message-render.js";
   import { applySelectedMode, applySelectedReasoningEffort, applySelectedTddMode, armQueueDrainFallback, fillModels, handleAttachUrisEmpty, models, setBusy, setIdleAndDrain, syncIdleAfterComposerInsert, updateReasonPickerVisibility } from "./18-pickers-and-send.js";
   import { copyWebviewSelection, handleHostClipboardImageResult, resolveClipboardTextFromHost } from "./19-clipboard-bindings.js";
@@ -85,6 +86,7 @@
           notify: false,
         });
         applyGitBranch(msg.gitBranch, msg.gitAvailable);
+        applyWorktreeState(msg.worktree, msg.chatId);
         panelState.editingUserIndex = null;
         panelState.editingUserText = "";
         panelState.editingModelId = "";
@@ -324,6 +326,7 @@
         break;
       case "showChat": {
         applyGitBranch(msg.gitBranch, msg.gitAvailable);
+        applyWorktreeState(msg.worktree, msg.chatId);
         const chatChanged = Boolean(msg.chatId) && msg.chatId !== panelState.activeChatId;
         const prevChatId = panelState.activeChatId;
         if (chatChanged) {
@@ -683,6 +686,14 @@
         break;
       case "gitOpResult":
         applyGitOpResult(msg);
+        break;
+      case "worktreeState":
+        if (!msg.chatId || msg.chatId === panelState.activeChatId) {
+          applyWorktreeState(msg.worktree, msg.chatId);
+        }
+        break;
+      case "worktreeResult":
+        applyWorktreeResult(msg);
         break;
       case "turnDelta":
       case "assistantDelta":

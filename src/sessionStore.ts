@@ -149,10 +149,32 @@ export function collapseOldToolUiMessages(
   return out;
 }
 
+/**
+ * Git worktree bound to a chat (SDD-WT-001). Absent → the chat runs in the
+ * main workspace folder exactly as before.
+ */
+export interface ChatWorktreeBinding {
+  /** Main workspace folder (the repository root). */
+  repoRoot: string;
+  /** Absolute worktree directory. */
+  path: string;
+  /** Chat branch, e.g. `harbor/1a2b3c4d`. */
+  branch: string;
+  /** Base ref the branch was created from (`HEAD` or a branch name). */
+  baseRef: string;
+  createdAt: number;
+  /** Lifecycle state; absent means ready. */
+  state?: "creating" | "missing" | "removed" | "error";
+  /** Last error/explanation for error/missing. */
+  error?: string;
+}
+
 export interface ChatSession {
   id: string;
   title: string;
   selectedModel: string;
+  /** Worktree binding for this chat (SDD-WT-001). */
+  worktree?: ChatWorktreeBinding;
   /** Agent / Plan / Ask (или custom mode id) для этого чата. */
   selectedMode?: string;
   /**
@@ -264,6 +286,10 @@ export interface AgentListItem {
   pinned: boolean;
   /** Режим активного чата агента (agent / plan / ask / custom id). */
   mode: string;
+  /** Worktree branch bound to the agent's active chat (SDD-WT-001). */
+  worktreeBranch?: string;
+  worktreePath?: string;
+  worktreeState?: "ready" | "creating" | "missing" | "removed" | "error";
 }
 
 function uid(prefix: string): string {
@@ -964,6 +990,18 @@ export function buildAgentsList(store: AgentsStoreV2): AgentListItem[] {
         empty: !chatHasMessages(chat?.uiMessages),
         pinned: Boolean(agent.pinnedAt),
         mode: normalizeSelectedMode(chat?.selectedMode),
+        ...(chat?.worktree
+          ? {
+              worktreeBranch: chat.worktree.branch,
+              worktreePath: chat.worktree.path,
+              worktreeState: (chat.worktree.state || "ready") as
+                | "ready"
+                | "creating"
+                | "missing"
+                | "removed"
+                | "error",
+            }
+          : {}),
       };
     })
     // Закреплённые — наверху, дальше самый свежий чат (по последней
@@ -1031,6 +1069,8 @@ export function duplicateAgentInStore(
   delete chat.scrollTop;
   // «Свои» правки для discard принадлежат исходному агенту.
   delete chat.lastAgentEditedPaths;
+  // Worktree не наследуется: копия получает собственную привязку (или none).
+  delete chat.worktree;
   const baseName = getAgentDisplayName(source, sourceChat);
   const agent: AgentRecord = {
     id: uid("agent"),
@@ -1118,6 +1158,9 @@ export interface ArchiveAgentItem {
   name: string;
   preview: string;
   archivedAt: number;
+  worktreeBranch?: string;
+  worktreePath?: string;
+  worktreeState?: "ready" | "creating" | "missing" | "removed" | "error";
 }
 
 export function buildArchiveList(store: AgentsStoreV2): ArchiveAgentItem[] {
@@ -1134,6 +1177,18 @@ export function buildArchiveList(store: AgentsStoreV2): ArchiveAgentItem[] {
         name: getAgentDisplayName(agent, chat),
         preview: chat ? previewFromMessages(chat.uiMessages) : "",
         archivedAt: agent.archivedAt || chat?.archivedAt || agent.updatedAt,
+        ...(chat?.worktree
+          ? {
+              worktreeBranch: chat.worktree.branch,
+              worktreePath: chat.worktree.path,
+              worktreeState: (chat.worktree.state || "ready") as
+                | "ready"
+                | "creating"
+                | "missing"
+                | "removed"
+                | "error",
+            }
+          : {}),
       };
     });
 }

@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import * as fs from "fs";
 import * as path from "path";
 import { randomBytes, randomUUID } from "crypto";
 import {
@@ -184,7 +185,19 @@ import type {
 } from "@harbor/host-protocol";
 import { parseArgsInput, parseEnvLines } from "./mcp/serversStore";
 import {
+  baseRefForNewChat,
+  chatWorktreeUsable,
+  chatWorktreeView,
+  ensureWorktreeForNewChat,
+  mergeWorktreeForChat,
+  refreshChatWorktree,
+  removeWorktreeForChat,
+  resolveChatRoots,
+  worktreeBindingsOfChats,
+} from "./worktreeSessions";
+import {
   AgentsStoreV2,
+  type ChatSession,
   UiMessage,
   archiveAgentInStore,
   buildAgentsList,
@@ -288,6 +301,10 @@ type SettingsPayload = {
   /** Follow-up turn IDE context mode: "full" | "slim" | "none". */
   turnContextFollowUps?: string;
   checkpointsEnabled?: boolean;
+  worktreeEnabled?: boolean;
+  worktreeDirectory?: string;
+  worktreeBaseBranch?: string;
+  worktreeBranchPrefix?: string;
   skillsEnabled?: boolean;
   skillsWorkspaceEnabled?: boolean;
   skillsGlobalEnabled?: boolean;
@@ -872,7 +889,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   }
 
   /** Новый чат теперь всегда создаёт нового агента. */
-  newChat(): void {
+  async newChat(): Promise<void> {
     const config = getConfig();
     const enabled = getEnabledModels();
     const model =
@@ -895,6 +912,11 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.hydrateActiveChat();
     this.saveStore();
     this.postChatScreen();
+    if (config.worktree.enabled) {
+      await this.attachWorktreeToChat(
+        this.store.chats[created.chat.id] || created.chat
+      );
+    }
   }
 
   /** Открыть поиск по чату (кнопка в title bar view). */
@@ -2690,6 +2712,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
 
   private postAgentsList(): void {
     const lang = resolveUiLanguage(getConfig().language);
+    const workspaceFolder = this.workspaceDisplayName();
     const list = buildAgentsList(this.store).map((a) => {
       const diff = this.pendingDiff.get(a.id);
       return {
@@ -2707,6 +2730,20 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         mode: a.mode,
         runState: this.runStateForAgent(a.id),
         runMode: this.runModeForAgent(a.id),
+        // Папка проекта для карточки при наведении на чат: worktree-папка,
+        // если чат в отдельной ветке, иначе корневая папка workspace.
+        ...(a.worktreePath
+          ? { folder: path.basename(a.worktreePath) }
+          : workspaceFolder
+            ? { folder: workspaceFolder }
+            : {}),
+        ...(a.worktreeBranch
+          ? {
+              worktreeBranch: a.worktreeBranch,
+              worktreePath: a.worktreePath,
+              worktreeState: a.worktreeState,
+            }
+          : {}),
         ...(diff ? { diffAdded: diff.added, diffRemoved: diff.removed } : {}),
       };
     });
@@ -2729,6 +2766,13 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         name: a.name,
         preview: a.preview,
         time: formatListTime(a.archivedAt, lang),
+        ...(a.worktreeBranch
+          ? {
+              worktreeBranch: a.worktreeBranch,
+              worktreePath: a.worktreePath,
+              worktreeState: a.worktreeState,
+            }
+          : {}),
       })),
       screen: "archive",
     });
@@ -2792,6 +2836,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       status: this.chatStatusState.get(this.store.activeChatId || "") || null,
       gitBranch: await this.workspaceGitBranch(),
       gitAvailable: await this.workspaceGitAvailable(),
+      worktree: chatWorktreeView(this.store.chats[this.store.activeChatId || ""]),
       providerConnStatus,
       fontSize: getConfig().fontSize,
     };
@@ -2838,6 +2883,176 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       return false;
     }
     return readIsGitRepo(cwd);
+  }
+
+  // ─── Worktree Sessions (SDD-WT-001) ──────────────────────────────────────
+
+  /** Main workspace folder — the fallback root for worktree resolution. */
+  private worktreeFallbackRoot(): string {
+    return (
+      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ||
+      this.storageUri()?.fsPath ||
+      process.cwd()
+    );
+  }
+
+  /** Repo-facing root for a chat: its worktree when usable, else main workspace. */
+  private chatWorkspaceRoot(chatId: string | undefined): string {
+    const id = String(chatId || "").trim();
+    const chat = id ? this.store.chats[id] : undefined;
+    return resolveChatRoots(chat, this.worktreeFallbackRoot()).repoRoot;
+  }
+
+  private postWorktreeState(chatId: string): void {
+    const id = String(chatId || "").trim();
+    this.postChat({
+      type: "worktreeState",
+      chatId: id,
+      worktree: chatWorktreeView(this.store.chats[id]),
+    });
+  }
+
+  /** Create the worktree for a fresh chat (when enabled). Fail-open. */
+  private async attachWorktreeToChat(
+    chat: ChatSession,
+    baseRef?: string
+  ): Promise<void> {
+    const config = getConfig();
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!folder || !config.worktree.enabled) {
+      return;
+    }
+    this.postWorktreeState(chat.id);
+    const result = await ensureWorktreeForNewChat(chat, {
+      repoRoot: folder,
+      settings: config.worktree,
+      baseRef,
+    });
+    if (!result.ok) {
+      void vscode.window.showWarningMessage(
+        `Worktree not created: ${result.error || "git error"}`
+      );
+    }
+    this.saveStore();
+    this.postAgentsList();
+    this.postWorktreeState(chat.id);
+  }
+
+  /** Re-check a stored binding before a turn; falls back to main root when missing. */
+  private async ensureChatWorktreeReady(chatId: string): Promise<string> {
+    const id = String(chatId || "").trim();
+    const chat = id ? this.store.chats[id] : undefined;
+    if (
+      chat?.worktree &&
+      chat.worktree.state !== "removed" &&
+      chat.worktree.state !== "error"
+    ) {
+      const before = chat.worktree.state || "ready";
+      await refreshChatWorktree(chat, this.worktreeFallbackRoot());
+      const after = chat.worktree.state || "ready";
+      if (before !== after) {
+        this.saveStore();
+        this.postWorktreeState(id);
+      }
+    }
+    return this.chatWorkspaceRoot(id);
+  }
+
+  /** Manual worktree actions from the panel (open/merge/remove). */
+  private async handleWorktreeAction(
+    action: string,
+    chatIdRaw: string | undefined,
+    options?: { force?: boolean; deleteBranch?: boolean }
+  ): Promise<void> {
+    const chatId = String(chatIdRaw || this.store.activeChatId || "").trim();
+    const chat = this.store.chats[chatId];
+    const binding = chat?.worktree;
+    if (!chat || !binding) {
+      return;
+    }
+    const fallback = this.worktreeFallbackRoot();
+    const sendResult = (ok: boolean, message: string, needsForce?: boolean) => {
+      this.postChat({
+        type: "worktreeResult",
+        chatId,
+        action,
+        ok,
+        message,
+        ...(needsForce ? { needsForce: true } : {}),
+        worktree: chatWorktreeView(chat),
+      });
+    };
+    if (action === "copyPath") {
+      sendResult(true, binding.path);
+      return;
+    }
+    if (action === "openFolder") {
+      if (!chatWorktreeUsable(chat)) {
+        sendResult(false, binding.error || "worktree is not available");
+        return;
+      }
+      await vscode.commands.executeCommand(
+        "vscode.openFolder",
+        vscode.Uri.file(binding.path),
+        true
+      );
+      sendResult(true, binding.path);
+      return;
+    }
+    if (action === "reveal") {
+      if (!fs.existsSync(binding.path)) {
+        sendResult(false, `worktree directory is missing: ${binding.path}`);
+        return;
+      }
+      await vscode.commands.executeCommand(
+        "revealFileInOS",
+        vscode.Uri.file(binding.path)
+      );
+      sendResult(true, binding.path);
+      return;
+    }
+    if (action === "merge") {
+      const result = await mergeWorktreeForChat(chat, fallback);
+      if (result.ok) {
+        this.saveStore();
+        this.postWorktreeState(chatId);
+        void vscode.window.showInformationMessage(
+          `Worktree merged: ${result.message.split(/\r?\n/)[0] || binding.branch}`
+        );
+      }
+      sendResult(result.ok, result.message);
+      return;
+    }
+    if (action === "remove") {
+      const result = await removeWorktreeForChat(chat, fallback, {
+        force: options?.force,
+        deleteBranch: options?.deleteBranch,
+      });
+      if (result.needsForce) {
+        sendResult(false, result.message, true);
+        return;
+      }
+      if (result.ok) {
+        this.saveStore();
+        this.postAgentsList();
+      }
+      this.postWorktreeState(chatId);
+      sendResult(result.ok, result.message);
+    }
+  }
+
+  /** Notice: worktrees survive chat/agent deletion (manual lifecycle). */
+  private notifyPreservedWorktrees(chatIds: readonly string[]): void {
+    const bindings = worktreeBindingsOfChats(
+      chatIds.map((id) => this.store.chats[id])
+    );
+    if (!bindings.length) {
+      return;
+    }
+    const lines = bindings.map((b) => `${b.path} (${b.branch})`).join("\n");
+    void vscode.window.showInformationMessage(
+      `Worktree(s) kept on disk — remove manually:\n${lines}`
+    );
   }
 
   private async postGitPanelData(): Promise<void> {
@@ -3015,6 +3230,24 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       case "newAgent":
         await this.createAgent();
         break;
+      case "worktreeAction":
+        await this.handleWorktreeAction(
+          String(message.action || ""),
+          message.chatId,
+          {
+            force: Boolean(message.force),
+            deleteBranch:
+              typeof message.deleteBranch === "boolean"
+                ? message.deleteBranch
+                : undefined,
+          }
+        );
+        break;
+      case "worktreeStatusRequest": {
+        const id = String(message.chatId || this.store.activeChatId || "");
+        this.postWorktreeState(id);
+        break;
+      }
       case "showAgents":
         this.persistActiveChat();
         this.ensureChatReady();
@@ -3592,6 +3825,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           checkpointRunCount: Number.isFinite(runCount) && runCount > 0
             ? runCount
             : undefined,
+          cwd: this.chatWorkspaceRoot(chatId),
         });
         if (result.ok) {
           const edited =
@@ -3614,6 +3848,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           checkpointRunCount: Number.isFinite(runCount) && runCount > 0
             ? runCount
             : undefined,
+          cwd: this.chatWorkspaceRoot(chatId),
         });
         if (!result.ok) {
           this.postChat({
@@ -3737,6 +3972,8 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     }
 
     this.persistActiveChat();
+    const config = getConfig();
+    const sourceChat = this.store.chats[fromChatId];
     const created = branchChatFromMessage(
       this.store,
       agentId,
@@ -3762,6 +3999,13 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.saveStore();
     void this.postChatScreen();
     this.scheduleChatTitle(created.id);
+    if (config.worktree.enabled) {
+      // A branch chat gets its own worktree, based on the parent chat's branch.
+      void this.attachWorktreeToChat(
+        this.store.chats[created.id] || created,
+        baseRefForNewChat(sourceChat, config.worktree)
+      );
+    }
   }
 
   private switchBranch(chatId: string): void {
@@ -3816,6 +4060,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     }
 
     this.abortChatRun(chatId, "delete-agent");
+    this.notifyPreservedWorktrees([chatId]);
     await discardChatSession(chatId);
     this.persistActiveChat();
     if (!deleteAgentBranch(this.store, agent.id, chatId)) {
@@ -3869,20 +4114,36 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.saveStore();
     this.postAgentsList();
     void this.postChatScreen();
+    if (getConfig().worktree.enabled) {
+      await this.attachWorktreeToChat(
+        this.store.chats[created.chat.id] || created.chat
+      );
+    }
   }
 
   /** Копия агента (текущая ветка) — открывается сразу. */
-  private duplicateAgent(agentId: string): void {
+  private async duplicateAgent(agentId: string): Promise<void> {
     // Живой чат → store, чтобы копия получила последние сообщения.
     this.persistActiveChat();
+    const config = getConfig();
+    const sourceAgent = this.store.agents.find((a) => a.id === agentId);
+    const sourceChat = sourceAgent
+      ? this.store.chats[sourceAgent.chatId]
+      : undefined;
     const suffix =
-      resolveUiLanguage(getConfig().language) === "ru" ? " (копия)" : " (copy)";
+      resolveUiLanguage(config.language) === "ru" ? " (копия)" : " (copy)";
     const created = duplicateAgentInStore(this.store, agentId, suffix);
     if (!created) {
       return;
     }
     this.saveStore();
     this.openAgent(created.agent.id);
+    if (config.worktree.enabled) {
+      await this.attachWorktreeToChat(
+        this.store.chats[created.chat.id] || created.chat,
+        baseRefForNewChat(sourceChat, config.worktree)
+      );
+    }
   }
 
   /** Archive immediately — no confirm modal (restore stays in Archive screen). */
@@ -3896,6 +4157,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     for (const chatId of chatIds) {
       this.abortChatRun(chatId, "delete-agent");
     }
+    this.notifyPreservedWorktrees(chatIds);
     await discardChatSessions(chatIds);
     this.persistActiveChat();
     if (!archiveAgentInStore(this.store, agentId)) {
@@ -3958,6 +4220,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     for (const chatId of getAgentChatIds(agent)) {
       this.abortChatRun(chatId, "delete-agent");
     }
+    this.notifyPreservedWorktrees(getAgentChatIds(agent));
     await discardChatSessions(getAgentChatIds(agent));
     this.persistActiveChat();
     if (!deleteAgentFromStore(this.store, agentId)) {
@@ -4012,6 +4275,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         ids.push(chatId);
       }
     }
+    this.notifyPreservedWorktrees(ids);
     await discardChatSessions(ids);
     this.persistActiveChat();
     deleteAllArchivedAgentsFromStore(this.store);
@@ -4778,6 +5042,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
             lastAgentEditedPaths:
               this.store.chats[runChatId]?.lastAgentEditedPaths || [],
             chatId: runChatId,
+            workspaceRoot: await this.ensureChatWorktreeReady(runChatId),
             resetSession: Boolean(options?.resetSession),
             priorUiMessages: runUiMessages,
             callbacks: {
@@ -7169,6 +7434,30 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       raw.checkpointsEnabled !== false,
       target
     );
+    if (typeof raw.worktreeEnabled === "boolean") {
+      await cfg.update("worktree.enabled", raw.worktreeEnabled, target);
+    }
+    if (raw.worktreeDirectory !== undefined) {
+      await cfg.update(
+        "worktree.directory",
+        String(raw.worktreeDirectory || "").trim(),
+        target
+      );
+    }
+    if (raw.worktreeBaseBranch !== undefined) {
+      await cfg.update(
+        "worktree.baseBranch",
+        String(raw.worktreeBaseBranch || "").trim(),
+        target
+      );
+    }
+    if (raw.worktreeBranchPrefix !== undefined) {
+      await cfg.update(
+        "worktree.branchPrefix",
+        String(raw.worktreeBranchPrefix || "").trim() || "harbor/",
+        target
+      );
+    }
     await cfg.update("skills.enabled", raw.skillsEnabled !== false, target);
     await cfg.update(
       "skills.workspaceEnabled",
@@ -7425,6 +7714,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       status: this.chatStatusState.get(this.store.activeChatId || "") || null,
       gitBranch: await this.workspaceGitBranch(),
       gitAvailable: await this.workspaceGitAvailable(),
+      worktree: chatWorktreeView(getActiveChat(this.store)),
       modes: this.serializeModesForUi(),
       fontSize: config.fontSize,
       fullscreen: Boolean(this.fullscreenPanel),

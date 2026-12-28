@@ -2,19 +2,27 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import * as vscode from "vscode";
 import { toRepoRelativePaths } from "./repoPaths";
+import { hasTurnWorkspaceOverride, resolveWorkspaceRoot } from "./workspaceRoot";
 
 const execFileAsync = promisify(execFile);
+
+/** Turn's repo root: worktree override when active, else the first workspace folder. */
+function gitCwd(): string {
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  if (hasTurnWorkspaceOverride()) {
+    return resolveWorkspaceRoot();
+  }
+  return folder ? folder.uri.fsPath : "";
+}
 
 /** Есть ли незакоммиченные изменения по указанным путям (или в целом по workspace). */
 export async function hasUncommittedChanges(
   relativePaths: string[] = []
 ): Promise<boolean> {
-  const folder = vscode.workspace.workspaceFolders?.[0];
-  if (!folder) {
+  const cwd = gitCwd();
+  if (!cwd) {
     return false;
   }
-
-  const cwd = folder.uri.fsPath;
   const raw = (relativePaths || []).map(String).filter(Boolean);
   const paths = toRepoRelativePaths(raw, cwd);
 
@@ -56,11 +64,10 @@ const GIT_SNAPSHOT_STATUS_TIMEOUT_MS = 4000;
 
 /** Compact branch + porcelain status for the agent turn (not a substitute for git tools). */
 export async function buildGitSnapshotMessage(): Promise<string> {
-  const folder = vscode.workspace.workspaceFolders?.[0];
-  if (!folder) {
+  const cwd = gitCwd();
+  if (!cwd) {
     return "";
   }
-  const cwd = folder.uri.fsPath;
   try {
     const [
       { stdout: branchOut },

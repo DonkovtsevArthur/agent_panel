@@ -24,6 +24,8 @@ export interface InProcessTurnParams {
   lastAgentEditedPaths?: string[];
   chatId?: string;
   resetSession?: boolean;
+  /** Worktree path for a worktree-bound chat (SDD-WT-001). */
+  workspaceRoot?: string;
   callbacks: AgentRunCallbacks;
 }
 
@@ -47,5 +49,6 @@ export async function runHarborTurnInProcess(
     lastAgentEditedPaths: params.lastAgentEditedPaths,
     chatId: params.chatId,
     resetSession: params.resetSession,
+    workspaceRoot: params.workspaceRoot,
   });
 }

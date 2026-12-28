@@ -23,6 +23,11 @@ import {
   buildRecurringFailuresMessage,
 } from "./learnedErrors";
 import { buildProjectMemoryMessage } from "./projectMemory";
+import {
+  hasTurnWorkspaceOverride,
+  resolveHarborProjectRoot,
+  resolveWorkspaceRoot,
+} from "./workspaceRoot";
 
 const DIAGNOSTIC_MAX_ITEMS = 20;
 const DIAGNOSTIC_MESSAGE_CHARS = 180;
@@ -380,8 +385,11 @@ export async function buildTurnContextBlock(options: {
   if (!options.slim) {
     try {
       const folder = vscode.workspace.workspaceFolders?.[0];
-      if (folder) {
-        rulesPromise = loadWorkspaceRules(folder.uri.fsPath, {
+      const rulesRoot = hasTurnWorkspaceOverride()
+        ? resolveWorkspaceRoot()
+        : folder?.uri.fsPath || "";
+      if (rulesRoot) {
+        rulesPromise = loadWorkspaceRules(rulesRoot, {
           omitAgentsMd: true,
           targetPaths: openFileTargetPaths(),
           charCap: 6_000,
@@ -416,7 +424,9 @@ export async function buildTurnContextBlock(options: {
   // follow-ups already carry them in the session history) ---
   if (!options.slim) {
     try {
-      const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || "";
+      const root = hasTurnWorkspaceOverride()
+        ? resolveHarborProjectRoot()
+        : vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || "";
       if (root) {
         const memory = buildProjectMemoryMessage(root);
         if (memory.trim()) {

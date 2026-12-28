@@ -228,6 +228,18 @@
   export const settingsCheckpointsEnabled = document.getElementById(
     "settingsCheckpointsEnabled"
   );
+  export const settingsWorktreeEnabled = document.getElementById(
+    "settingsWorktreeEnabled"
+  );
+  export const settingsWorktreeDirectory = document.getElementById(
+    "settingsWorktreeDirectory"
+  );
+  export const settingsWorktreeBaseBranch = document.getElementById(
+    "settingsWorktreeBaseBranch"
+  );
+  export const settingsWorktreeBranchPrefix = document.getElementById(
+    "settingsWorktreeBranchPrefix"
+  );
   export const settingsSelectionHintsEnabled = document.getElementById(
     "settingsSelectionHintsEnabled"
   );

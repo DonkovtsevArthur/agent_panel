@@ -10407,3 +10407,62 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Worktree Sessions chip (SDD-WT-001) */
+.chat-worktree {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  max-width: var(--chat-max-width);
+  margin: 0 0 6px;
+  padding: 0 2px;
+  box-sizing: border-box;
+  font-size: 11px;
+}
+.chat-worktree[hidden] {
+  display: none;
+}
+.chat-worktree-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.15));
+  color: var(--vscode-badge-foreground, inherit);
+  line-height: 1.5;
+}
+.chat-worktree-chip .material-symbols-outlined {
+  font-size: 13px;
+}
+.chat-worktree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-worktree[data-state="error"] .chat-worktree-chip,
+.chat-worktree[data-state="missing"] .chat-worktree-chip {
+  color: var(--vscode-errorForeground, #c74e39);
+}
+.chat-worktree-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.agent-worktree-badge {
+  display: inline-block;
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: rgba(128, 128, 128, 0.18);
+  font-size: 10px;
+  line-height: 1.5;
+  vertical-align: middle;
+  opacity: 0.85;
+}
