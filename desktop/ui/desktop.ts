@@ -545,6 +545,45 @@ type TreeEntry = {
     return path.split("/").pop() || path;
   }
 
+  /**
+   * Оттенки имён файлов в дереве по расширению. Ключ — расширение без точки
+   * (или имя точечного файла целиком, например .gitignore); значение — постфикс
+   * CSS-класса ext-* из desktop.css. Незнакомые расширения остаются без цвета.
+   */
+  const FILE_TONES: Record<string, string> = {
+    // TypeScript — синий.
+    ts: "ts", tsx: "ts", mts: "ts", cts: "ts",
+    // JavaScript — золотой.
+    js: "js", jsx: "js", mjs: "js", cjs: "js",
+    // Данные и конфигурация — тёмно-жёлтый.
+    json: "data", jsonc: "data", yaml: "data", yml: "data", toml: "data",
+    ini: "data", cfg: "data", conf: "data", xml: "data", plist: "data",
+    env: "data", lock: "data", csv: "data", gitignore: "data",
+    gitattributes: "data", npmrc: "data", nvmrc: "data", editorconfig: "data",
+    // Веб-разметка — терракотовый.
+    html: "web", htm: "web", vue: "web", svelte: "web", astro: "web",
+    // Стили — фиолетовый.
+    css: "style", scss: "style", sass: "style", less: "style", styl: "style",
+    // Документация — серый.
+    md: "docs", mdx: "docs", txt: "docs", rst: "docs", adoc: "docs",
+    // Скрипты оболочки — зелёный.
+    sh: "sh", bash: "sh", zsh: "sh", fish: "sh", ps1: "sh", bat: "sh", cmd: "sh",
+    // Python — бирюзовый.
+    py: "py", pyw: "py", ipynb: "py",
+    // Изображения — пурпурный.
+    png: "img", jpg: "img", jpeg: "img", gif: "img", svg: "img", webp: "img",
+    ico: "img", bmp: "img", avif: "img",
+  };
+
+  /** CSS-класс оттенка имени файла по расширению (или пустая строка). */
+  function fileToneClass(path: string): string {
+    const name = nameOf(path).toLowerCase();
+    const dot = name.lastIndexOf(".");
+    const key = dot >= 0 ? name.slice(dot + 1) : name;
+    const tone = FILE_TONES[key] || "";
+    return tone ? ` ext-${tone}` : "";
+  }
+
   function icon(name: string, className = "material-symbols-outlined"): HTMLSpanElement {
     const element = document.createElement("span");
     element.className = className;
@@ -3655,7 +3694,7 @@ type TreeEntry = {
       badge.className = label ? `desktop-file-status desktop-file-status-${label}` : "desktop-file-status";
       badge.textContent = label;
       const name = document.createElement("span");
-      name.className = "desktop-file-name";
+      name.className = `desktop-file-name${fileToneClass(file)}`;
       name.textContent = nameOf(file);
       row.append(badge, name);
       if (change) {

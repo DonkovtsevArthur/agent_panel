@@ -2159,6 +2159,18 @@ html.desktop-dock-open #workspaceShell {
   white-space: nowrap;
 }
 
+/* Оттенки имён файлов по типу (классы ext-* ставит FILE_TONES в desktop.ts).
+   Цвета приглушены и подобраны под светлый фон оболочки. */
+.desktop-file-name.ext-ts { color: #2266b3; }
+.desktop-file-name.ext-js { color: #a36200; }
+.desktop-file-name.ext-data { color: #7d7000; }
+.desktop-file-name.ext-web { color: #c2410c; }
+.desktop-file-name.ext-style { color: #7c4dbe; }
+.desktop-file-name.ext-docs { color: #6b7280; }
+.desktop-file-name.ext-sh { color: #157f5c; }
+.desktop-file-name.ext-py { color: #0e7490; }
+.desktop-file-name.ext-img { color: #b03060; }
+
 /* Бейдж статуса изменённого файла (M/A/D/R/U) и счётчики строк. */
 .desktop-file-status {
   display: inline-block;
