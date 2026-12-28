@@ -375,6 +375,8 @@ export interface ChatSurfaceState {
   contextMax?: number;
   contextBreakdown?: unknown;
   fontSize?: number;
+  /** Chat column width override in px; 0 / absent = the CSS default. */
+  chatMaxWidth?: number;
   scrollTop?: number;
   highlightMessageIndex?: number;
   branches?: unknown[];
@@ -407,6 +409,7 @@ export type HostToWebview =
       runStartedAt?: number;
     }
   | { type: "uiFontSize"; fontSize: number }
+  | { type: "uiChatMaxWidth"; chatMaxWidth: number }
   | {
       type: "agentsList";
       agents: UiAgentLike[];

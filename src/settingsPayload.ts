@@ -19,6 +19,8 @@ export type HarborSettingsPayloadCore = {
   defaultModel: string;
   language: AgentPanelConfig["language"];
   fontSize: number;
+  /** Chat column width override in px; 0 = CSS default. */
+  chatMaxWidth: number;
   resolvedLanguage: UiLanguage;
   defaultContextWindow: number;
   baseUrl: string;
@@ -119,6 +121,7 @@ export function buildHarborSettingsPayloadCore(
     defaultModel: config.defaultModel,
     language: config.language,
     fontSize: config.fontSize,
+    chatMaxWidth: config.chatMaxWidth,
     resolvedLanguage: resolveUiLanguage(config.language),
     defaultContextWindow: config.defaultContextWindow,
     baseUrl: config.baseUrl,

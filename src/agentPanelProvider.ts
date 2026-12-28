@@ -21,6 +21,7 @@ import {
   modelDisplayLabel,
   normalizeModelRequestOptions,
   clampUiFontSize,
+  clampChatMaxWidth,
   resolveModelEndpoint,
   resolveProviderEndpoint,
   resolveModelReasoningEffort,
@@ -280,6 +281,8 @@ type SettingsPayload = {
   }>;
   language: string;
   fontSize?: number;
+  /** Chat column width override in px; 0 = CSS default. */
+  chatMaxWidth?: number;
   defaultModel: string;
   defaultContextWindow: number;
   baseUrl: string;
@@ -598,6 +601,9 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           }
           if (e.affectsConfiguration("agentPanel.fontSize")) {
             this.postUiFontSize();
+          }
+          if (e.affectsConfiguration("agentPanel.chatMaxWidth")) {
+            this.postUiChatMaxWidth();
           }
           // Не перезатираем форму настроек: webview сам автосохраняет.
         }
@@ -2859,6 +2865,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       worktree: chatWorktreeView(this.store.chats[this.store.activeChatId || ""]),
       providerConnStatus,
       fontSize: getConfig().fontSize,
+      chatMaxWidth: getConfig().chatMaxWidth,
     };
     if (
       typeof highlightMessageIndex === "number" &&
@@ -6637,6 +6644,13 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.settingsPanel?.webview.postMessage(payload);
   }
 
+  private postUiChatMaxWidth(): void {
+    const chatMaxWidth = getConfig().chatMaxWidth;
+    const payload = { type: "uiChatMaxWidth" as const, chatMaxWidth };
+    this.postChat(payload);
+    this.settingsPanel?.webview.postMessage(payload);
+  }
+
   private getFigmaStatusPayload(): FigmaStatusPayload {
     const mcp = getMcpManager();
     if (!mcp) {
@@ -7337,6 +7351,11 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     await cfg.update("language", nextLanguage, target);
     await cfg.update("fontSize", clampUiFontSize(raw.fontSize), target);
     await cfg.update(
+      "chatMaxWidth",
+      clampChatMaxWidth(raw.chatMaxWidth),
+      target
+    );
+    await cfg.update(
       "defaultContextWindow",
       clamp(raw.defaultContextWindow, 1024, 2_000_000, 128_000),
       target
@@ -7550,6 +7569,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.postModes();
     this.postSettings();
     this.postUiFontSize();
+    this.postUiChatMaxWidth();
     this.providerConnStatuses.clear();
     this.ensureProviderProbe(this.selectedModel, true);
 
@@ -7744,6 +7764,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       worktree: chatWorktreeView(getActiveChat(this.store)),
       modes: this.serializeModesForUi(),
       fontSize: config.fontSize,
+      chatMaxWidth: config.chatMaxWidth,
       fullscreen: Boolean(this.fullscreenPanel),
     });
 

@@ -22,6 +22,7 @@
   import { clearAskQuestionCard, handleAskQuestionMessage, refreshAskQuestionCard } from "./20b-question-card.js";
   import { paintAssistantMeta, paintLatestAssistantMeta } from "./21-feed-ux.js";
   import { setContextBreakdown } from "./22-context-popover.js";
+  import { applyChatMaxWidth } from "./24-chat-width.js";
   export let userSlashCommands = [];
   export let agentsData = [];
   export let archiveAgentsData = [];
@@ -76,6 +77,9 @@
         fillModels(msg.models, msg.selectedModel, true);
         if (msg.fontSize != null) {
           applyUiFontSize(msg.fontSize);
+        }
+        if (msg.chatMaxWidth != null) {
+          applyChatMaxWidth(msg.chatMaxWidth);
         }
         if (msg.modes) {
           applyModes(msg.modes);
@@ -261,6 +265,9 @@
       case "uiFontSize":
         applyUiFontSize(msg.fontSize);
         break;
+      case "uiChatMaxWidth":
+        applyChatMaxWidth(msg.chatMaxWidth);
+        break;
       case "providerModelsListed":
         onProviderModelsListed(msg);
         break;
@@ -353,6 +360,9 @@
         }
         if (msg.fontSize != null) {
           applyUiFontSize(msg.fontSize);
+        }
+        if (msg.chatMaxWidth != null) {
+          applyChatMaxWidth(msg.chatMaxWidth);
         }
         applySelectedMode(msg.selectedMode, { notify: false });
         applySelectedTddMode(msg.selectedTddMode, { notify: false });

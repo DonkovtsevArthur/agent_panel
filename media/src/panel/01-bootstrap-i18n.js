@@ -348,6 +348,8 @@
       errorShowDetail: "Show full error",
       errorHideDetail: "Hide full error",
       contextUsage: "Context usage",
+      chatWidthResize:
+        "Drag to resize the chat column · double-click — reset width",
       contextPopTitle: "Context",
       contextPopUsed: (pct) => `Used: ${pct} %`,
       contextPopUsedBeforeCompact: (pct) => `Used: ${pct} % before auto compact`,
@@ -1141,6 +1143,8 @@
       errorShowDetail: "Показать полный ответ",
       errorHideDetail: "Скрыть полный ответ",
       contextUsage: "Использование контекста",
+      chatWidthResize:
+        "Потяните, чтобы изменить ширину чата · двойной клик — сброс",
       contextPopTitle: "Контекст",
       contextPopUsed: (pct) => `Использовано: ${pct} %`,
       contextPopUsedBeforeCompact: (pct) => `Использовано: ${pct} % до автосжатия`,

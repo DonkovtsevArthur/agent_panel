@@ -6,6 +6,7 @@
   import { cloneProvider, cloneRequestOptions, closeModelEditModal, closeProviderEditModal, fillCommitMessageModelCheckboxes, fillVisionModelCheckboxes, firstEnabledSettingsModelId, ingestProviderConnStatuses, modelLabelWithProvider, primaryProviderId, readCommitMessageModelIdsFromDom, readModelsFromDom, readVisionModelIdsFromDom, renderFigmaStatus, renderSettingsModels, renderSettingsProviders } from "./11-settings-providers-models.js";
   import { showCopyToast } from "./17-message-render.js";
   import { renderModeMenu, setAgentMode } from "./18-pickers-and-send.js";
+  import { applyChatMaxWidth, clampChatMaxWidth } from "./24-chat-width.js";
   export let hostResolvedUiLang;
   export let settingsProviders = [];
   export let settingsModes = [];
@@ -86,6 +87,7 @@
       settingsLanguage.value = panelState.settingsLanguageValue;
     }
     applyUiFontSize(settings.fontSize);
+    applyChatMaxWidth(settings.chatMaxWidth);
     settingsProviders = Array.isArray(settings.providers)
       ? settings.providers.map((p) => ({
           id: p.id || "",
@@ -359,6 +361,7 @@
       models,
       language: settingsLanguage ? settingsLanguage.value : panelState.settingsLanguageValue,
       fontSize: clampUiFontSize(settingsFontSize ? settingsFontSize.value : FONT_SIZE_DEFAULT),
+      chatMaxWidth: clampChatMaxWidth(panelState.chatMaxWidth),
       defaultModel: firstEnabledSettingsModelId() || panelState.settingsDefaultModelId,
       defaultContextWindow: settingsDefaultContextWindow,
       baseUrl: primary ? String(primary.baseUrl || "").replace(/\/$/, "") : "",

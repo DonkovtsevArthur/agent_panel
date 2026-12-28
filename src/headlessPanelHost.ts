@@ -1994,6 +1994,7 @@ export class HeadlessPanelHost {
       modes: this.serializeModes(),
       harborHost: "jetbrains",
       fontSize: getConfig().fontSize,
+      chatMaxWidth: getConfig().chatMaxWidth,
       gitBranch,
       gitAvailable,
       worktree: chatWorktreeView(this.store.chats[activeChatId]),
@@ -2032,6 +2033,7 @@ export class HeadlessPanelHost {
       worktree: chatWorktreeView(this.store.chats[activeChatId]),
       providerConnStatus: this.getProviderConnStatusForModel(this.selectedModel),
       fontSize: getConfig().fontSize,
+      chatMaxWidth: getConfig().chatMaxWidth,
     });
     const streamedText = this.streamingAssistantText.get(activeChatId);
     if (busy && streamedText) {

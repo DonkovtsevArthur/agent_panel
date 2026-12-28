@@ -67,6 +67,7 @@ const MODULES = [
   "20b-question-card.js",
   "21-feed-ux.js",
   "22-context-popover.js",
+  "24-chat-width.js",
   // Boot order (phase 4): calls every module's init…() in the order above.
   "23-panel-init.js",
 ];

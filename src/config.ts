@@ -224,6 +224,18 @@ export function clampUiFontSize(value: unknown): number {
   return Math.min(UI_FONT_SIZE_MAX, Math.max(UI_FONT_SIZE_MIN, Math.round(n)));
 }
 
+/** Chat column (messages + composer) width override, px. 0 = CSS default. */
+export const CHAT_MAX_WIDTH_MIN = 420;
+export const CHAT_MAX_WIDTH_LIMIT = 4000;
+
+export function clampChatMaxWidth(value: unknown): number {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n) || n <= 0) {
+    return 0;
+  }
+  return Math.min(CHAT_MAX_WIDTH_LIMIT, Math.max(CHAT_MAX_WIDTH_MIN, Math.round(n)));
+}
+
 export const DEFAULT_PROVIDER_ID = "default";
 
 const DEFAULT_MODELS: AgentModel[] = [
@@ -257,6 +269,8 @@ export interface AgentPanelConfig {
   language: "auto" | "en" | "ru";
   /** Panel chat + composer font size in pixels. */
   fontSize: number;
+  /** Chat column (messages + composer) width override in px; 0 = CSS default. */
+  chatMaxWidth: number;
   /** @deprecated legacy mirror of primary provider.baseUrl */
   baseUrl: string;
   /** @deprecated legacy mirror of primary provider.apiKey */
@@ -934,6 +948,7 @@ export function getConfig(): AgentPanelConfig {
   return {
     language,
     fontSize: clampUiFontSize(cfg.get<number>("fontSize")),
+    chatMaxWidth: clampChatMaxWidth(cfg.get<number>("chatMaxWidth")),
     baseUrl: primary?.baseUrl || legacyBaseUrl,
     apiKey: primary?.apiKey || legacyApiKey,
     providers,

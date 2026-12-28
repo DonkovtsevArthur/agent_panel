@@ -29,6 +29,8 @@
   import { init20MessageRouter } from "./20-message-router.js";
   import { init21FeedUx } from "./21-feed-ux.js";
   import { init22ContextPopover } from "./22-context-popover.js";
+  import { init24ChatWidth } from "./24-chat-width.js";
+  import { persistSettingsNow } from "./13-settings-persist-modes.js";
 
   init01BootstrapI18n();
   init02DomRefs();
@@ -50,3 +52,4 @@
   init20MessageRouter();
   init21FeedUx();
   init22ContextPopover();
+  init24ChatWidth({ persist: persistSettingsNow });

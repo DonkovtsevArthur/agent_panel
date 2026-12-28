@@ -23,6 +23,7 @@
   "config.language.enum.en": "Английский",
   "config.language.enum.ru": "Русский",
   "config.fontSize.description": "Размер шрифта панели в пикселях (сообщения чата и поле ввода).",
+  "config.chatMaxWidth.description": "Ширина колонки чата (сообщения и поле ввода) в пикселях. 0 — ширина по умолчанию. В Harbor Desktop / веб-версии колонку можно менять перетаскиванием ручек на её краях.",
   "config.baseUrl.description": "Legacy: зеркало baseUrl основного провайдера (лучше задавать в agentPanel.providers)",
   "config.apiKey.description": "Legacy: зеркало apiKey основного провайдера (лучше задавать в agentPanel.providers). Не коммитьте ключ в git.",
   "config.providers.description": "OpenAI-compatible провайдеры (base URL + API key). Если пусто — создаётся из legacy baseUrl/apiKey.",

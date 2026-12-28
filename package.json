@@ -297,6 +297,13 @@
           "maximum": 20,
           "description": "%config.fontSize.description%"
         },
+        "agentPanel.chatMaxWidth": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 4000,
+          "description": "%config.chatMaxWidth.description%"
+        },
         "agentPanel.baseUrl": {
           "type": "string",
           "default": "",
