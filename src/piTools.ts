@@ -25,6 +25,7 @@ import { createInspectImagesTool } from "./inspectImagesTool";
 import { createSuggestNextStepsTool } from "./suggestNextStepsTool";
 import { createGenerateImagesTool, type GenerateImagesConfig } from "./generateImagesTool";
 import { createRenderArtifactTool } from "./renderArtifactTool";
+import { createScheduleTaskTool } from "./scheduler/agentTool";
 
 /** Shared `createTool` contract used by every Harbor tool factory. */
 export type CreateTool = (config: {
@@ -109,6 +110,13 @@ export type HarborPiExtraToolsInput = {
   enableSpecProgress?: boolean;
   specProgress?: SpecProgressToolContext;
   plannerModelId: string;
+  /** Present only on hosts with the task scheduler (Desktop Tauri / Web). */
+  scheduleTask?: {
+    schedulerPath: string;
+    projectPath: string;
+    defaultModel?: string;
+    defaultAgentMode?: string;
+  };
 };
 
 /**
@@ -148,6 +156,9 @@ export function harborPiExtraTools(input: HarborPiExtraToolsInput): unknown[] {
       : []),
     ...(input.images && input.images.endpoint
       ? [createGenerateImagesTool(createPiTool, input.images, input.cwd)]
+      : []),
+    ...(input.scheduleTask
+      ? [createScheduleTaskTool(createPiTool, input.scheduleTask)]
       : []),
     ...(input.allowRenameSymbol
       ? [createRenameSymbolTool(createPiTool, options)]

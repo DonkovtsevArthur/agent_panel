@@ -23,7 +23,7 @@ const { piReadonlyBlockReason } = require(path.join(
 ));
 
 test("isWriteToolName covers Pi and host write/shell tools only", () => {
-  for (const name of ["edit", "write", "bash", "powershell", "run_commands", "editor", "apply_patch", "rename_symbol", "remember"]) {
+  for (const name of ["edit", "write", "bash", "powershell", "run_commands", "editor", "apply_patch", "rename_symbol", "remember", "schedule_task"]) {
     assert.equal(isWriteToolName(name), true, name);
   }
   for (const name of ["read", "grep", "ls", "find", "tools_activate", "spawn_agent", "mcp__jira__create_issue", ""]) {
@@ -58,6 +58,7 @@ test("read-only mode drops write optional tools from the Pi loadout", () => {
       "code_nav",
       "rename_symbol",
       "remember",
+      "schedule_task",
       "spawn_agent",
     ]
   );
@@ -91,6 +92,7 @@ test("agent mode keeps the full optional catalog", () => {
       "code_nav",
       "rename_symbol",
       "remember",
+      "schedule_task",
       "spawn_agent",
     ]
   );
@@ -111,6 +113,7 @@ test("exclude drops tools from the catalog (sub-agents never spawn sub-agents)",
       "code_nav",
       "rename_symbol",
       "remember",
+      "schedule_task",
     ]
   );
 });

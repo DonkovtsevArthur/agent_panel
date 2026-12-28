@@ -306,3 +306,41 @@ test("web desktop server: изменение общего файла сесси�
     await server.close();
   }
 });
+
+test("savedChats returns the hover-card fields for the project tree", () => {
+  const { projectKey, savedChats } = require("../out/desktopHost/projects");
+  const dataDir = tempDir("data");
+  const projectDir = fs.realpathSync(tempDir("my-project"));
+  fs.mkdirSync(path.join(dataDir, "sessions"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dataDir, "sessions", `${projectKey(projectDir)}.json`),
+    JSON.stringify({
+      agents: [
+        { id: "a1", name: "Worktree chat", chatId: "c1" },
+        { id: "a2", name: "Fresh chat", chatId: "c2" },
+      ],
+      chats: {
+        c1: {
+          updatedAt: 20,
+          selectedModel: "deepseek-v4.1-flash",
+          selectedMode: "plan",
+          worktree: { path: "/tmp/worktrees/dobroe_delo" },
+          uiMessages: [{ role: "user", text: "привет" }],
+        },
+        c2: { updatedAt: 10, selectedMode: "ask", uiMessages: [] },
+      },
+    }),
+  );
+  const chats = savedChats(dataDir, projectDir);
+  const worktreeChat = chats.find((chat) => chat.id === "a1");
+  assert.ok(worktreeChat, "worktree chat is listed");
+  assert.equal(worktreeChat.model, "deepseek-v4.1-flash");
+  assert.equal(worktreeChat.mode, "plan");
+  assert.equal(worktreeChat.folder, "dobroe_delo");
+  assert.equal(worktreeChat.empty, false);
+  const freshChat = chats.find((chat) => chat.id === "a2");
+  assert.ok(freshChat, "fresh chat is listed");
+  assert.equal(freshChat.mode, "ask");
+  assert.equal(freshChat.folder, path.basename(projectDir));
+  assert.equal(freshChat.empty, true);
+});

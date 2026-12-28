@@ -1937,6 +1937,7 @@ async function createLiveSession(
       }
     },
   };
+  const schedulerPath = String(process.env.HARBOR_SCHEDULER_PATH || "").trim();
   const specProgressContext = enableSpecProgress
     ? {
         cwd,
@@ -1963,6 +1964,16 @@ async function createLiveSession(
     todoBoard,
     images: config.images,
     plannerModelId: options.model,
+    ...(schedulerPath && !readonlyMode && spawnDepth === 0 && !childProfile
+      ? {
+          scheduleTask: {
+            schedulerPath,
+            projectPath: cwd,
+            defaultModel: options.model,
+            defaultAgentMode: harborModeId,
+          },
+        }
+      : {}),
   });
   const extraToolNames = extraTools
     .map((tool) => String((tool as { name?: string })?.name || ""))

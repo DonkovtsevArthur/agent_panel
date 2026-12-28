@@ -12,6 +12,7 @@
  * т.к. ответить на stdio-запрос некому; `native`/`stdio` задают режим явно
  * (нужно для фонового запуска на Windows, где stdin не терминал).
  */
+import * as fs from "fs";
 import * as readline from "readline";
 import { spawn } from "child_process";
 import { startDesktopWebServer, defaultDesktopDataDir } from "./server";
@@ -21,6 +22,28 @@ function arg(name: string): string | undefined {
   const index = argv.indexOf(`--${name}`);
   if (index < 0) return undefined;
   return argv[index + 1];
+}
+
+/** Все значения повторяемого флага (`--allow-host a --allow-host b` или через запятую). */
+function argList(name: string): string[] {
+  const argv = process.argv.slice(2);
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const current = argv[i];
+    if (current === `--${name}`) {
+      const value = argv[i + 1];
+      if (value !== undefined) {
+        for (const part of value.split(",")) {
+          if (part.trim()) out.push(part.trim());
+        }
+      }
+    } else if (current.startsWith(`--${name}=`)) {
+      for (const part of current.slice(`--${name}=`.length).split(",")) {
+        if (part.trim()) out.push(part.trim());
+      }
+    }
+  }
+  return out;
 }
 
 const WINDOWS_FOLDER_SCRIPT = [
@@ -76,7 +99,7 @@ async function main(): Promise<void> {
   const staticDir = arg("static-dir");
   if (!runtimeDir || !staticDir) {
     process.stderr.write(
-      "Usage: node desktopServer.js --runtime-dir <dir> --static-dir <dir> [--data-dir <dir>] [--project <dir>] [--port <n>] [--pick-folder auto|native|stdio]\n",
+      "Usage: node desktopServer.js --runtime-dir <dir> --static-dir <dir> [--data-dir <dir>] [--project <dir>] [--port <n>] [--host <addr>] [--tls-cert <file> --tls-key <file>] [--allow-host <name>] [--pick-folder auto|native|stdio]\n",
     );
     process.exitCode = 2;
     return;
@@ -127,6 +150,26 @@ async function main(): Promise<void> {
     });
   }
 
+  const tlsCertPath = arg("tls-cert");
+  const tlsKeyPath = arg("tls-key");
+  let tls: { key: Buffer; cert: Buffer } | undefined;
+  if (Boolean(tlsCertPath) !== Boolean(tlsKeyPath)) {
+    process.stderr.write("Нужно указать оба флага: --tls-cert и --tls-key\n");
+    process.exitCode = 2;
+    return;
+  }
+  if (tlsCertPath && tlsKeyPath) {
+    try {
+      tls = { cert: fs.readFileSync(tlsCertPath), key: fs.readFileSync(tlsKeyPath) };
+    } catch (error) {
+      process.stderr.write(`Не удалось прочитать TLS-сертификат/ключ: ${(error as Error).message}\n`);
+      process.exitCode = 2;
+      return;
+    }
+  }
+  const host = arg("host");
+  const allowedHosts = argList("allow-host");
+
   const server = await startDesktopWebServer({
     staticDir,
     runtimeDir,
@@ -134,9 +177,19 @@ async function main(): Promise<void> {
     initialProject: arg("project") ?? null,
     pickFolder: useNativePicker ? pickFolderNative : pickFolderStdio,
     port,
+    ...(host ? { host } : {}),
+    ...(tls ? { tls } : {}),
+    ...(allowedHosts.length ? { allowedHosts } : {}),
     log: (line) => process.stderr.write(`${line}\n`),
   });
-  process.stdout.write(`${JSON.stringify({ url: server.url, port: server.port })}\n`);
+  process.stdout.write(
+    `${JSON.stringify({
+      url: server.url,
+      port: server.port,
+      host: server.host,
+      pairUrls: server.pairUrls,
+    })}\n`,
+  );
   const shutdown = (): void => {
     void server.close().finally(() => process.exit(0));
   };

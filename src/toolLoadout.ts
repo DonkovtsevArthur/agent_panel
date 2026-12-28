@@ -144,6 +144,11 @@ export const PI_OPTIONAL_TOOLS: readonly LoadoutToolInfo[] = [
     readonly: false,
   },
   {
+    name: "schedule_task",
+    description: "create a scheduled task (agent prompt or shell) for this project",
+    readonly: false,
+  },
+  {
     name: "spawn_agent",
     description:
       "delegate a self-contained sub-task to a sub-agent (inherits this mode)",
@@ -207,6 +212,7 @@ const WRITE_TOOL_NAMES = new Set([
   "apply_patch",
   "rename_symbol",
   "remember",
+  "schedule_task",
   "run_commands",
   "execute_command",
 ]);

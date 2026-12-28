@@ -24,6 +24,7 @@ const TOOL_GROUP_BY_NAME: Record<string, ToolApprovalGroup> = {
   // approval the user reviews every fact before it is saved.
   remember: "edits",
   update_todo: "plan",
+  update_spec_progress: "plan",
   inspect_images: "plan",
   fetch_web_content: "web",
   http_request: "web",
@@ -32,6 +33,8 @@ const TOOL_GROUP_BY_NAME: Record<string, ToolApprovalGroup> = {
   rename_symbol: "edits",
   run_commands: "commands",
   spawn_agent: "subagents",
+  // Scheduler task creation (Desktop Tauri / Web) — mutates scheduler.json.
+  schedule_task: "commands",
   // Pi built-in tools (src/runtime/piTurnRunner.ts): grouped like the host tools.
   read: "reads",
   grep: "reads",

@@ -69,6 +69,7 @@ import {
   setCodeNavHostBackend,
   type IdeResponse,
 } from "./codeNav";
+import { ensureBrowserProxy } from "./browserProxy";
 
 function writeNotification(method: string, params: unknown): void {
   process.stdout.write(
@@ -259,6 +260,7 @@ function main(): void {
   });
   // `ask_question` renders as an interactive card inside the webview.
   const pendingAskQuestions = new Map<string, Record<string, unknown>>();
+  const scheduledRuns = new Map<string, { aborted: boolean; chatId: string }>();
   setAskQuestionHook(async (request) => {
     const requestId = `ask-${Date.now()}-${randomUUID().replace(/-/g, "").slice(0, 8)}`;
     const chatId = String(request.chatId || "");
@@ -356,6 +358,10 @@ function main(): void {
         params as { type: string; [key: string]: unknown }
       );
     }
+    if (method === "browser.proxy") {
+      const p = (params || {}) as { url?: unknown };
+      return ensureBrowserProxy(String(p.url || ""));
+    }
     if (method === "turn.start") {
       const p = (params || {}) as {
         text?: string;
@@ -377,7 +383,62 @@ function main(): void {
       return resolveIdeResponse((params || {}) as IdeResponse);
     }
     if (method === "turn.abort") {
-      return panel.handleWebviewMessage({ type: "stop" });
+      const p = (params || {}) as { chatId?: unknown };
+      return panel.handleWebviewMessage({
+        type: "stop",
+        ...(p.chatId ? { chatId: String(p.chatId) } : {}),
+      });
+    }
+    if (method === "scheduler.turn") {
+      const p = (params || {}) as {
+        taskId?: unknown;
+        taskName?: unknown;
+        text?: unknown;
+        model?: unknown;
+        agentMode?: unknown;
+        reasoningEffort?: unknown;
+        chatId?: unknown;
+        newChat?: unknown;
+        hideUser?: unknown;
+      };
+      const taskId = String(p.taskId || "");
+      const row = taskId ? { aborted: false, chatId: "" } : undefined;
+      if (taskId && row) scheduledRuns.set(taskId, row);
+      try {
+        return await panel.runScheduledTurn(
+          {
+            text: p.text,
+            model: p.model,
+            agentMode: p.agentMode,
+            reasoningEffort: p.reasoningEffort,
+            chatId: p.chatId,
+            newChat: p.newChat,
+            taskName: p.taskName,
+            hideUser: p.hideUser,
+          },
+          (chatId) => {
+            const current = scheduledRuns.get(taskId);
+            if (current) current.chatId = chatId;
+            if (current?.aborted) {
+              void panel.handleWebviewMessage({ type: "stop", chatId });
+            }
+          }
+        );
+      } finally {
+        if (taskId) scheduledRuns.delete(taskId);
+      }
+    }
+    if (method === "scheduler.abort") {
+      const p = (params || {}) as { taskId?: unknown };
+      const taskId = String(p.taskId || "");
+      const current = scheduledRuns.get(taskId);
+      if (current) {
+        current.aborted = true;
+        if (current.chatId) {
+          await panel.handleWebviewMessage({ type: "stop", chatId: current.chatId });
+        }
+      }
+      return { ok: true };
     }
     if (method === "commit.message") {
       return handleCommitMessage(

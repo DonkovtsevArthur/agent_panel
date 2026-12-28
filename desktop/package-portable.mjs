@@ -34,7 +34,7 @@ if (!platform) {
   throw new Error("Портативная сборка поддержана для Windows и macOS.");
 }
 
-for (const required of ["harborSidecar.js", "pi"]) {
+for (const required of ["harborSidecar.js", "schedulerBridge.js", "pi"]) {
   if (!existsSync(path.join(runtime, required))) {
     throw new Error(`Нет desktop/src-tauri/runtime/${required}: выполните npm run compile и сборку Tauri.`);
   }

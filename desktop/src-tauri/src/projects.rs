@@ -166,6 +166,28 @@ struct SavedThread {
     created_at: u64,
     #[serde(default)]
     updated_at: u64,
+    #[serde(default)]
+    selected_model: Option<String>,
+    #[serde(default)]
+    selected_mode: Option<String>,
+    #[serde(default)]
+    worktree: Option<SavedWorktree>,
+    #[serde(default)]
+    ui_messages: Vec<SavedMessage>,
+}
+
+#[derive(Deserialize)]
+struct SavedWorktree {
+    #[serde(default)]
+    path: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SavedMessage {
+    #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -174,6 +196,14 @@ pub struct SavedChat {
     name: String,
     pinned: bool,
     ts: u64,
+    /// Модель чата (id) — для карточки при наведении в дереве проектов.
+    model: String,
+    /// Режим чата (agent / plan / ask / custom id).
+    mode: String,
+    /// Папка проекта: worktree-папка, если чат в отдельной ветке.
+    folder: String,
+    /// В чате ещё нет сообщений.
+    empty: bool,
 }
 
 pub fn saved_chats(data: &Path, path: &str) -> Result<Vec<SavedChat>, String> {
@@ -206,6 +236,32 @@ pub fn saved_chats(data: &Path, path: &str) -> Result<Vec<SavedChat>, String> {
             } else {
                 agent.name
             };
+            let empty = !thread.ui_messages.iter().any(|message| {
+                let role = message.role.as_deref().unwrap_or("");
+                (role == "user" || role == "assistant")
+                    && !message.text.as_deref().unwrap_or("").trim().is_empty()
+            });
+            let worktree_folder = thread
+                .worktree
+                .as_ref()
+                .and_then(|worktree| worktree.path.as_deref())
+                .and_then(|path| Path::new(path).file_name())
+                .and_then(|name| name.to_str())
+                .map(|name| name.to_string());
+            let folder = worktree_folder.unwrap_or_else(|| {
+                Path::new(path)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("")
+                    .to_string()
+            });
+            let mode = thread
+                .selected_mode
+                .as_deref()
+                .map(str::trim)
+                .filter(|mode| !mode.is_empty())
+                .unwrap_or("agent")
+                .to_string();
             Some((
                 timestamp,
                 SavedChat {
@@ -213,6 +269,10 @@ pub fn saved_chats(data: &Path, path: &str) -> Result<Vec<SavedChat>, String> {
                     name,
                     pinned: agent.pinned_at.unwrap_or(0) != 0,
                     ts: timestamp,
+                    model: thread.selected_model.clone().unwrap_or_default(),
+                    mode,
+                    folder,
+                    empty,
                 },
             ))
         })

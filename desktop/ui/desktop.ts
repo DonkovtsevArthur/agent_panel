@@ -20,6 +20,7 @@ import {
   type DiffViewMode,
   type FileDiffPayload,
 } from "./diffViewer";
+import { initSchedulerUi } from "./scheduler";
 
 // ---- Tauri bridge --------------------------------------------------------
 
@@ -92,6 +93,10 @@ type ProjectChat = {
   time?: string;
   diffAdded?: number;
   diffRemoved?: number;
+  /** Папка проекта (worktree-папка, если чат в отдельной ветке). */
+  folder?: string;
+  /** В чате ещё нет сообщений. */
+  empty?: boolean;
 };
 
 type WorkspaceInfo = {
@@ -173,6 +178,15 @@ type TabKind = "overview" | "browser" | "terminal" | "changes" | "git" | "file";
 
 type BrowserHistory = { entries: string[]; index: number };
 
+/** Замечание к элементу страницы во вкладке «Браузер». */
+type BrowserNote = {
+  id: number;
+  selector: string;
+  tag: string;
+  text: string;
+  comment: string;
+};
+
 /** Состояние вкладки правой панели для сохранения на диск. */
 type SavedDockTab =
   | { kind: "overview" }
@@ -231,6 +245,20 @@ type DockTab = {
   browserHistory?: BrowserHistory;
   browserFrame?: HTMLIFrameElement;
   browserInput?: HTMLInputElement;
+  /** Исходный адрес страницы (iframe при этом может грузить прокси-URL). */
+  browserOriginalUrl?: string;
+  /** Origin прокси-аннотатора для текущей страницы; null — прокси недоступен. */
+  browserProxyOrigin?: string | null;
+  /** Исходный origin страницы, открытой через прокси. */
+  browserTargetOrigin?: string | null;
+  /** Включён режим выбора элементов для комментариев. */
+  browserAnnotate?: boolean;
+  /** Замечания к элементам текущей страницы. */
+  browserNotes?: BrowserNote[];
+  /** Счётчик загрузок — отсекает устаревшие ответы browser_proxy. */
+  browserLoadToken?: number;
+  /** Снятие слушателей вкладки при закрытии. */
+  browserCleanup?: () => void;
   allFiles?: string[];
   listToken?: number;
   contentToken?: number;
@@ -272,8 +300,13 @@ type TreeEntry = {
   toggle: HTMLButtonElement;
   colorBtn: HTMLButtonElement;
   folderIcon: HTMLElement;
+  runDot: HTMLElement;
   list: HTMLElement;
   live?: boolean;
+  /** Ключ последнего отрисованного статуса папки — не трогаем DOM, если он не изменился. */
+  statusKey?: string;
+  /** Последний применённый цвет папки. */
+  color?: string;
 };
 
 (() => {
@@ -331,6 +364,7 @@ type TreeEntry = {
   }
 
   const settings = byId<HTMLButtonElement>("desktopSettings");
+  const schedulerButton = byId<HTMLButtonElement>("desktopScheduler");
   const backToChat = byId<HTMLButtonElement>("desktopBackToChat");
   const settingsScreen = byId<HTMLElement>("settingsScreen");
   const agentsScreen = byId<HTMLElement>("agentsScreen");
@@ -395,6 +429,8 @@ type TreeEntry = {
   const PROJECT_CHATS_VISIBLE_LIMIT = 10;
   /** Папки с раскрытым списком чатов («Показать ещё»). */
   const expandedChatLists = new Set<string>();
+  /** Свёрнутые папки, чей список чатов нужно перерисовать при раскрытии. */
+  const dirtyChatLists = new Set<string>();
   const projectPaths = new Map<number, string>();
   let folders: ProjectFolder[] = [];
   let activePath: string | undefined;
@@ -432,6 +468,15 @@ type TreeEntry = {
   const savedDocks = new Map<string, SavedDockSession>();
   let dockStateLoaded = false;
   let dockPersistTimer: number | null = null;
+  const schedulerUi = initSchedulerUi({
+    invoke: (cmd, args) => core.invoke(cmd, args),
+    getProjects: () => folders.map((folder) => ({ path: folder.path, color: folder.color })),
+    onEvent: (name, handler) => {
+      void event.listen(name, (payload) => handler((payload as { payload?: unknown })?.payload));
+    },
+  });
+  schedulerButton.disabled = false;
+  schedulerButton.addEventListener("click", () => schedulerUi.open());
 
   function showStatus(text = "", isError = false): void {
     status.textContent = text;
@@ -538,6 +583,7 @@ type TreeEntry = {
     row: HTMLElement;
     toggle: HTMLButtonElement;
     folderIcon: HTMLSpanElement;
+    runDot: HTMLElement;
   } {
     const name = nameOf(path);
     const row = document.createElement("div");
@@ -564,7 +610,7 @@ type TreeEntry = {
     const glyph = folderIcon();
     open.append(glyph, runDot, label);
     row.append(toggle, open);
-    return { row, toggle, folderIcon: glyph };
+    return { row, toggle, folderIcon: glyph, runDot };
   }
 
   // ---- Меню папки и её цвет -----------------------------------------------
@@ -578,9 +624,12 @@ type TreeEntry = {
   function applyFolderColor(path: string, color?: string): void {
     const entry = treeFolders.get(path);
     if (!entry) return;
-    if (color) entry.section.style.setProperty("--desktop-folder-color", color);
+    const next = color || "";
+    if (entry.color === next) return;
+    entry.color = next;
+    if (next) entry.section.style.setProperty("--desktop-folder-color", next);
     else entry.section.style.removeProperty("--desktop-folder-color");
-    entry.folderIcon.classList.toggle("is-colored", Boolean(color));
+    entry.folderIcon.classList.toggle("is-colored", Boolean(next));
   }
 
   function closeFolderPopover(): void {
@@ -734,8 +783,12 @@ type TreeEntry = {
     try {
       const projects = await core.invoke<ProjectsSnapshot>("remove_project", { path });
       folders = projects.folders;
-      treeFolders.get(path)?.section.remove();
+      const removed = treeFolders.get(path);
+      removed?.section.remove();
+      if (removed) chatListUi.delete(removed.list);
       treeFolders.delete(path);
+      dirtyChatLists.delete(path);
+      expandedChatLists.delete(path);
       chatsByProject.delete(path);
       loadingChats.delete(path);
       chatLoadsFailed.delete(path);
@@ -780,55 +833,128 @@ type TreeEntry = {
 
   // ---- Перетаскивание проектов в дереве -------------------------------------
 
+  type FolderDropRect = { mid: number };
   type FolderDrag = {
     path: string;
     pointerId: number;
     startY: number;
     dragging: boolean;
     targetIndex: number | null;
+    /** Середины секций в координатах содержимого дерева на старте перетаскивания. */
+    rects: FolderDropRect[];
+    treeTop: number;
+    treeBottom: number;
+    lastClientY: number;
+    moveFrame: number | null;
+    autoScrollFrame: number | null;
+    autoScrollDelta: number;
   };
   let folderDrag: FolderDrag | null = null;
   let suppressTreeClick = false;
+  let dropDraggedPath: string | null = null;
+  let dropTargetPath: string | null = null;
+  let dropTargetClass: "is-drop-before" | "is-drop-after" | "" = "";
 
   function clearDropMarkers(): void {
     delete html.dataset.desktopFolderDrop;
-    for (const { section } of treeFolders.values()) {
-      section.classList.remove("is-dragging", "is-drop-before", "is-drop-after");
+    const paths = new Set<string>();
+    if (dropDraggedPath) paths.add(dropDraggedPath);
+    if (dropTargetPath) paths.add(dropTargetPath);
+    for (const path of paths) {
+      treeFolders.get(path)?.section.classList.remove("is-dragging", "is-drop-before", "is-drop-after");
     }
+    dropDraggedPath = null;
+    dropTargetPath = null;
+    dropTargetClass = "";
   }
 
   /** Итоговый индекс проекта после переноса под курсор: число чужих секций выше середины курсора. */
-  function dropIndexAt(clientY: number, draggedPath: string): number {
+  function dropIndexAt(clientY: number, drag: FolderDrag): number {
+    const contentY = clientY - drag.treeTop + projectTree.scrollTop;
     let index = 0;
-    for (const { path } of folders) {
-      if (path === draggedPath) continue;
-      const section = treeFolders.get(path)?.section;
-      if (!section) continue;
-      const rect = section.getBoundingClientRect();
-      if (clientY > rect.top + rect.height / 2) index += 1;
+    for (const rect of drag.rects) {
+      if (contentY > rect.mid) index += 1;
     }
     return index;
   }
 
   function paintDropTarget(draggedPath: string, targetIndex: number): void {
-    clearDropMarkers();
-    html.dataset.desktopFolderDrop = "";
-    treeFolders.get(draggedPath)?.section.classList.add("is-dragging");
+    if (dropDraggedPath !== draggedPath) {
+      if (dropDraggedPath) treeFolders.get(dropDraggedPath)?.section.classList.remove("is-dragging");
+      treeFolders.get(draggedPath)?.section.classList.add("is-dragging");
+      dropDraggedPath = draggedPath;
+      html.dataset.desktopFolderDrop = "";
+    }
     const others = folders.filter((folder) => folder.path !== draggedPath);
     const target = others[targetIndex];
+    let nextPath: string | null = null;
+    let nextClass: "is-drop-before" | "is-drop-after" | "" = "";
     if (target) {
-      treeFolders.get(target.path)?.section.classList.add("is-drop-before");
+      nextPath = target.path;
+      nextClass = "is-drop-before";
     } else {
       const last = others[others.length - 1];
-      if (last) treeFolders.get(last.path)?.section.classList.add("is-drop-after");
+      if (last) {
+        nextPath = last.path;
+        nextClass = "is-drop-after";
+      }
+    }
+    if (nextPath === dropTargetPath && nextClass === dropTargetClass) return;
+    if (dropTargetPath && dropTargetClass) {
+      treeFolders.get(dropTargetPath)?.section.classList.remove(dropTargetClass);
+    }
+    dropTargetPath = nextPath;
+    dropTargetClass = nextClass;
+    if (nextPath && nextClass) treeFolders.get(nextPath)?.section.classList.add(nextClass);
+  }
+
+  function applyDragTarget(drag: FolderDrag): void {
+    const index = dropIndexAt(drag.lastClientY, drag);
+    if (drag.targetIndex === index) return;
+    drag.targetIndex = index;
+    paintDropTarget(drag.path, index);
+  }
+
+  function stopDragFrames(drag: FolderDrag): void {
+    if (drag.moveFrame !== null) {
+      cancelAnimationFrame(drag.moveFrame);
+      drag.moveFrame = null;
+    }
+    if (drag.autoScrollFrame !== null) {
+      cancelAnimationFrame(drag.autoScrollFrame);
+      drag.autoScrollFrame = null;
     }
   }
 
-  function scrollTreeNearEdge(clientY: number): void {
-    const rect = projectTree.getBoundingClientRect();
+  function autoScrollTick(drag: FolderDrag): void {
+    drag.autoScrollFrame = null;
+    if (folderDrag !== drag || !drag.dragging || drag.autoScrollDelta === 0) return;
+    const before = projectTree.scrollTop;
+    projectTree.scrollTop = before + drag.autoScrollDelta;
+    if (projectTree.scrollTop !== before) {
+      applyDragTarget(drag);
+      drag.autoScrollFrame = requestAnimationFrame(() => autoScrollTick(drag));
+    }
+  }
+
+  function updateAutoScroll(drag: FolderDrag): void {
     const edge = 28;
-    if (clientY < rect.top + edge) projectTree.scrollTop -= 12;
-    else if (clientY > rect.bottom - edge) projectTree.scrollTop += 12;
+    const delta = drag.lastClientY < drag.treeTop + edge
+      ? -12
+      : drag.lastClientY > drag.treeBottom - edge
+        ? 12
+        : 0;
+    drag.autoScrollDelta = delta;
+    if (delta === 0) {
+      if (drag.autoScrollFrame !== null) {
+        cancelAnimationFrame(drag.autoScrollFrame);
+        drag.autoScrollFrame = null;
+      }
+      return;
+    }
+    if (drag.autoScrollFrame === null) {
+      drag.autoScrollFrame = requestAnimationFrame(() => autoScrollTick(drag));
+    }
   }
 
   async function commitFolderMove(path: string, index: number): Promise<void> {
@@ -856,12 +982,30 @@ type TreeEntry = {
       if (!target || !target.closest(".desktop-folder-row")) return;
       if (target.closest(".desktop-row-chevron")) return;
       closeFolderPopover();
+      const treeRect = projectTree.getBoundingClientRect();
+      const treeTop = treeRect.top + projectTree.clientTop;
+      const scrollTop = projectTree.scrollTop;
+      const rects: FolderDropRect[] = [];
+      for (const folder of folders) {
+        if (folder.path === path) continue;
+        const section = treeFolders.get(folder.path)?.section;
+        if (!section) continue;
+        const rect = section.getBoundingClientRect();
+        rects.push({ mid: rect.top + rect.height / 2 - treeTop + scrollTop });
+      }
       folderDrag = {
         path,
         pointerId: event.pointerId,
         startY: event.clientY,
         dragging: false,
         targetIndex: null,
+        rects,
+        treeTop,
+        treeBottom: treeTop + projectTree.clientHeight,
+        lastClientY: event.clientY,
+        moveFrame: null,
+        autoScrollFrame: null,
+        autoScrollDelta: 0,
       };
       heading.setPointerCapture(event.pointerId);
     });
@@ -872,25 +1016,31 @@ type TreeEntry = {
         if (Math.abs(event.clientY - drag.startY) < 5) return;
         drag.dragging = true;
         suppressTreeClick = true;
-        paintDropTarget(path, dropIndexAt(event.clientY, path));
+        drag.lastClientY = event.clientY;
+        applyDragTarget(drag);
+        updateAutoScroll(drag);
       }
       event.preventDefault();
-      scrollTreeNearEdge(event.clientY);
-      const index = dropIndexAt(event.clientY, path);
-      if (drag.targetIndex !== index) {
-        drag.targetIndex = index;
-        paintDropTarget(path, index);
-      }
+      drag.lastClientY = event.clientY;
+      if (drag.moveFrame !== null) return;
+      drag.moveFrame = requestAnimationFrame(() => {
+        drag.moveFrame = null;
+        if (folderDrag !== drag || !drag.dragging) return;
+        applyDragTarget(drag);
+        updateAutoScroll(drag);
+      });
     });
     const finish = (event: PointerEvent, commit: boolean): void => {
       const drag = folderDrag;
       if (!drag || drag.path !== path || drag.pointerId !== event.pointerId) return;
       folderDrag = null;
+      stopDragFrames(drag);
       clearDropMarkers();
       if (heading.hasPointerCapture(event.pointerId)) heading.releasePointerCapture(event.pointerId);
-      if (!drag.dragging || !commit || drag.targetIndex === null) return;
+      if (!drag.dragging || !commit) return;
       event.preventDefault();
-      void commitFolderMove(path, drag.targetIndex);
+      const index = dropIndexAt(event.clientY, drag);
+      void commitFolderMove(path, index);
     };
     heading.addEventListener("pointerup", (event) => finish(event, true));
     heading.addEventListener("pointercancel", (event) => finish(event, false));
@@ -905,32 +1055,51 @@ type TreeEntry = {
   }, true);
 
   const FOLDER_STATUS_LABELS: Record<Exclude<ChatStatusKind, "" | "pinned">, string> = {
+    question: "Чат ждёт ответа на вопрос",
     running: "Есть работающий чат",
     error: "Чат завершился с ошибкой",
     success: "Чат выполнил задачу",
   };
 
   /**
-   * Dot on the folder row of a collapsed project: running — pulsing in the
-   * mode accent, error — red, success (task done) — green. Same precedence
-   * as the chat list: running → error → success. Hidden while expanded.
+   * Dot on the folder row of a collapsed project: waiting for an answer —
+   * yellow, running — pulsing in the mode accent, error — red, success
+   * (task done) — green. Same precedence as the chat list:
+   * question → running → error → success. Hidden while expanded.
    */
   function updateFolderStatus(path: string, expanded: boolean): void {
     const entry = treeFolders.get(path);
     if (!entry) return;
-    const dot = entry.row.querySelector<HTMLElement>(".desktop-folder-run-dot");
-    if (!dot) return;
     const chats = chatsByProject.get(path) || [];
-    const states = chats.map((chat) => chatStatusKind(chat));
-    const kind: ChatStatusKind = expanded
-      ? ""
-      : states.includes("running")
-        ? "running"
-        : states.includes("error")
-          ? "error"
-          : states.includes("success")
-            ? "success"
-            : "";
+    let kind: ChatStatusKind = "";
+    let runningMode = "";
+    if (!expanded) {
+      let sawRunning = false;
+      let sawError = false;
+      let sawSuccess = false;
+      for (const chat of chats) {
+        const chatKind = chatStatusKind(chat);
+        if (chatKind === "question") {
+          kind = "question";
+          break;
+        }
+        if (chatKind === "running") {
+          if (!sawRunning) {
+            sawRunning = true;
+            runningMode = String(chat.runMode || "").trim();
+          }
+        } else if (chatKind === "error") {
+          sawError = true;
+        } else if (chatKind === "success") {
+          sawSuccess = true;
+        }
+      }
+      if (!kind) kind = sawRunning ? "running" : sawError ? "error" : sawSuccess ? "success" : "";
+    }
+    const statusKey = `${kind}|${kind === "running" ? runningMode : ""}`;
+    if (entry.statusKey === statusKey) return;
+    entry.statusKey = statusKey;
+    const dot = entry.runDot;
     dot.hidden = !kind;
     dot.removeAttribute("data-mode");
     if (!kind) {
@@ -943,12 +1112,19 @@ type TreeEntry = {
     const label = FOLDER_STATUS_LABELS[kind];
     dot.title = label;
     dot.setAttribute("aria-label", label);
-    if (kind === "running") {
-      const running = chats.find((chat) => chat.runState === "running");
-      const mode = String(running?.runMode || "").trim();
-      if (mode) dot.dataset.mode = mode;
-    }
+    if (kind === "running" && runningMode) dot.dataset.mode = runningMode;
   }
+
+  type ChatRowRefs = {
+    block: HTMLElement;
+    row: HTMLButtonElement;
+    label: HTMLElement;
+    marker: HTMLElement;
+    meta: HTMLElement;
+    selected?: boolean;
+    kind?: ChatStatusKind;
+  };
+  const chatRowRefs = new WeakMap<HTMLElement, ChatRowRefs>();
 
   function chatRow(path: string, chat: ProjectChat): HTMLElement {
     const name = chat.name || "Новый чат";
@@ -980,6 +1156,7 @@ type TreeEntry = {
     row.append(marker, text);
     wrap.append(row, actionSlot);
     block.append(wrap);
+    chatRowRefs.set(block, { block, row, label, marker, meta });
     return block;
   }
 
@@ -988,17 +1165,19 @@ type TreeEntry = {
     if (child !== position) parent.insertBefore(child, position || null);
   }
 
-  type ChatStatusKind = "running" | "error" | "success" | "pinned" | "";
+  type ChatStatusKind = "question" | "running" | "error" | "success" | "pinned" | "";
 
   const CHAT_STATUS_LABELS: Record<Exclude<ChatStatusKind, "">, string> = {
+    question: "Ждёт ответа",
     running: "Работает",
     error: "Завершён с ошибкой",
     success: "Готово",
     pinned: "Закреплён",
   };
 
-  /** Same precedence as the shared list: running → error → success → pinned. */
+  /** Same precedence as the shared list: question → running → error → success → pinned. */
   function chatStatusKind(chat: ProjectChat): ChatStatusKind {
+    if (chat.runState === "question") return "question";
     if (chat.runState === "running") return "running";
     if (chat.runState === "error") return "error";
     if (chat.runState === "success") return "success";
@@ -1030,10 +1209,16 @@ type TreeEntry = {
       marker.replaceChildren(icon("keep"));
       return;
     }
-    // Colored dot status (same look as the Desktop chat list): running —
-    // pulsing in the mode accent, success — green, error — red.
+    // Colored dot status (same look as the Desktop chat list): question —
+    // yellow, running — pulsing in the mode accent, success — green, error — red.
     marker.classList.add(
-      kind === "running" ? "is-running" : kind === "error" ? "is-error" : "is-unread"
+      kind === "question"
+        ? "is-question"
+        : kind === "running"
+          ? "is-running"
+          : kind === "error"
+            ? "is-error"
+            : "is-unread"
     );
     if (kind === "running" && runMode) marker.dataset.mode = runMode;
     marker.setAttribute("role", "img");
@@ -1058,7 +1243,9 @@ type TreeEntry = {
       span.textContent = text;
       parts.push(span);
     };
-    if (kind === "running") {
+    if (kind === "question") {
+      add("Ждёт ответа", "agent-meta-question");
+    } else if (kind === "running") {
       add("Работает", "agent-meta-running");
     } else if (kind === "error") {
       add("Ошибка", "agent-meta-error");
@@ -1084,95 +1271,167 @@ type TreeEntry = {
   }
 
   function updateChatRow(block: HTMLElement, path: string, chat: ProjectChat): void {
-    const row = find<HTMLElement>(block, ".agent-row");
-    const label = find<HTMLElement>(row, ".agent-name");
-    const marker = find<HTMLElement>(row, ".agent-list-status");
-    const meta = find<HTMLElement>(row, ".agent-meta");
+    const refs = chatRowRefs.get(block);
+    if (!refs) return;
+    const { row, label, marker, meta } = refs;
     const name = chat.name || "Новый чат";
     const selected = path === activePath && chat.id === activeAgentId;
     const kind = chatStatusKind(chat);
-    block.classList.toggle("is-active", selected);
-    block.classList.toggle("is-running", kind === "running");
-    block.classList.toggle("is-unread", kind === "success");
-    if (selected) row.setAttribute("aria-current", "true");
-    else row.removeAttribute("aria-current");
+    if (refs.selected !== selected) {
+      refs.selected = selected;
+      refs.block.classList.toggle("is-active", selected);
+      if (selected) row.setAttribute("aria-current", "true");
+      else row.removeAttribute("aria-current");
+    }
+    if (refs.kind !== kind) {
+      refs.kind = kind;
+      refs.block.classList.toggle("is-question", kind === "question");
+      refs.block.classList.toggle("is-running", kind === "running");
+      refs.block.classList.toggle("is-unread", kind === "success");
+    }
     if (label.textContent !== name) {
       label.textContent = name;
       row.setAttribute("aria-label", name);
     }
     paintChatStatus(marker, kind, String(chat.runMode || "").trim());
     paintChatMeta(meta, chat, kind);
+    // Карточку при наведении рисует общая панель (media/src/panel): строки
+    // неактивных проектов Desktop'а она получает через data-hover-info.
+    const hoverInfo = JSON.stringify({
+      name,
+      model: chat.model || "",
+      mode: chat.mode || "agent",
+      runState: chat.runState || "",
+      empty: chat.empty === true,
+      folder: chat.folder || nameOf(path),
+      ts: Number(chat.ts) || 0,
+      time: chat.time || "",
+    });
+    if (block.dataset.hoverInfo !== hoverInfo) block.dataset.hoverInfo = hoverInfo;
+  }
+
+  type ChatListUi = {
+    rows: Map<string, HTMLElement>;
+    empty: HTMLElement;
+    more: HTMLButtonElement;
+    moreIcon: HTMLElement;
+    moreLabel: HTMLElement;
+  };
+  const chatListUi = new WeakMap<HTMLElement, ChatListUi>();
+  const sortedChatsCache = new WeakMap<ProjectChat[], ProjectChat[]>();
+
+  function chatListUiFor(list: HTMLElement, path: string): ChatListUi {
+    let ui = chatListUi.get(list);
+    if (ui) return ui;
+    const empty = document.createElement("p");
+    empty.className = "desktop-project-empty";
+    const more = button("desktop-chats-more", "", () => {
+      if (expandedChatLists.has(path)) expandedChatLists.delete(path);
+      else expandedChatLists.add(path);
+      renderProjectChats(list, path);
+    });
+    const moreIcon = icon("expand_more");
+    const moreLabel = document.createElement("span");
+    moreLabel.className = "desktop-chats-more-label";
+    more.append(moreIcon, moreLabel);
+    ui = { rows: new Map(), empty, more, moreIcon, moreLabel };
+    chatListUi.set(list, ui);
+    return ui;
+  }
+
+  function sortedChats(saved: ProjectChat[] | undefined): ProjectChat[] {
+    if (!saved || saved.length === 0) return [];
+    let sorted = sortedChatsCache.get(saved);
+    if (!sorted) {
+      // Закреплённые — наверху, дальше самый свежий чат (по последней
+      // активности) первым.
+      sorted = [...saved].sort((a, b) => {
+        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+        return (Number(b.ts) || 0) - (Number(a.ts) || 0);
+      });
+      sortedChatsCache.set(saved, sorted);
+    }
+    return sorted;
   }
 
   function renderProjectChats(list: HTMLElement, path: string, query = ""): void {
     const saved = chatsByProject.get(path);
-    // Закреплённые — наверху, дальше самый свежий чат (по последней
-    // активности) первым.
-    const sorted = [...(saved || [])].sort((a, b) => {
-      if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-      return (Number(b.ts) || 0) - (Number(a.ts) || 0);
-    });
+    const sorted = sortedChats(saved);
     const chats = sorted.filter((chat) =>
       !query || `${chat.name || ""}\n${chat.preview || ""}`.toLowerCase().includes(query)
     );
     // Only rows created here are managed: the shared panel list can sit in the
-    // same container and must never be reordered or dropped. The «Показать
-    // ещё» button is rebuilt on every pass.
-    const rows = new Map<string, HTMLElement>();
-    for (const child of [...list.children] as HTMLElement[]) {
-      const id = child.dataset.chatId;
-      if (id) rows.set(id, child);
-      else if (child.classList.contains("desktop-project-empty") || child.classList.contains("desktop-chats-more")) child.remove();
+    // same container and must never be reordered or dropped.
+    const ui = chatListUiFor(list, path);
+    const expanded = !query && expandedChatLists.has(path);
+    const visibleChats = query || expanded ? chats : chats.slice(0, PROJECT_CHATS_VISIBLE_LIMIT);
+    const keep = new Set<string>();
+    const managed: HTMLElement[] = [];
+    for (const chat of visibleChats) {
+      keep.add(chat.id);
+      let row = ui.rows.get(chat.id);
+      if (!row) {
+        row = chatRow(path, chat);
+        ui.rows.set(chat.id, row);
+      }
+      updateChatRow(row, path, chat);
+      managed.push(row);
+    }
+    for (const [id, row] of ui.rows) {
+      if (keep.has(id)) continue;
+      row.remove();
+      ui.rows.delete(id);
+    }
+    if (!chats.length) {
+      let text: string;
+      if (chatLoadsFailed.has(path)) text = "Не удалось загрузить чаты.";
+      else if (!saved) text = "Загрузка чатов…";
+      else text = query ? "Ничего не найдено" : "Пока нет чатов";
+      if (ui.empty.textContent !== text) ui.empty.textContent = text;
+      managed.push(ui.empty);
+    } else if (ui.empty.parentElement === list) {
+      ui.empty.remove();
     }
     // Первые PROJECT_CHATS_VISIBLE_LIMIT чатов видны всегда, остальные —
     // по кнопке «Показать ещё». Поиск показывает все совпадения.
-    const expanded = !query && expandedChatLists.has(path);
-    const visibleChats = query || expanded ? chats : chats.slice(0, PROJECT_CHATS_VISIBLE_LIMIT);
-    const keep = new Set(visibleChats.map((chat) => chat.id));
-    for (const [id, row] of rows) {
-      if (!keep.has(id)) row.remove();
-    }
-    const foreign = ([...list.children] as HTMLElement[]).find((child) => !child.dataset.chatId);
-    if (!chats.length) {
-      const empty = document.createElement("p");
-      empty.className = "desktop-project-empty";
-      if (chatLoadsFailed.has(path)) empty.textContent = "Не удалось загрузить чаты.";
-      else if (!saved) empty.textContent = "Загрузка чатов…";
-      else empty.textContent = query ? "Ничего не найдено" : "Пока нет чатов";
-      list.insertBefore(empty, foreign || null);
-      return;
-    }
-    for (const chat of visibleChats) {
-      const row = rows.get(chat.id) || chatRow(path, chat);
-      updateChatRow(row, path, chat);
-      list.insertBefore(row, foreign || null);
-    }
-    if (!query && chats.length > PROJECT_CHATS_VISIBLE_LIMIT) {
+    const showMore = !query && chats.length > PROJECT_CHATS_VISIBLE_LIMIT;
+    if (showMore) {
       const hiddenCount = chats.length - visibleChats.length;
       const label = expanded ? "Свернуть" : `Показать ещё · ${hiddenCount}`;
-      const more = button("desktop-chats-more", label, () => {
-        if (expandedChatLists.has(path)) expandedChatLists.delete(path);
-        else expandedChatLists.add(path);
-        renderProjectChats(list, path);
-      });
-      more.append(icon(expanded ? "expand_less" : "expand_more"));
-      const text = document.createElement("span");
-      text.className = "desktop-chats-more-label";
-      text.textContent = label;
-      more.append(text);
-      list.insertBefore(more, foreign || null);
+      if (ui.moreLabel.textContent !== label) {
+        ui.moreLabel.textContent = label;
+        ui.more.setAttribute("aria-label", label);
+      }
+      const iconName = expanded ? "expand_less" : "expand_more";
+      if (ui.moreIcon.textContent !== iconName) ui.moreIcon.textContent = iconName;
+      managed.push(ui.more);
+    } else if (ui.more.parentElement === list) {
+      ui.more.remove();
+    }
+    // Переставляем только узлы, которые реально стоят не на своём месте.
+    let previous: Element | null = null;
+    for (const element of managed) {
+      const expected: Element | null = previous ? previous.nextElementSibling : list.firstElementChild;
+      if (expected !== element) {
+        if (previous) previous.after(element);
+        else list.insertBefore(element, list.firstElementChild);
+      }
+      previous = element;
     }
   }
 
   function renderTree(): void {
     const paths = new Set(folders.map(({ path }) => path));
-    for (const [path, { section }] of treeFolders) {
+    for (const [path, entry] of treeFolders) {
       if (paths.has(path)) continue;
-      section.remove();
+      entry.section.remove();
+      chatListUi.delete(entry.list);
+      dirtyChatLists.delete(path);
       treeFolders.delete(path);
     }
 
-    folders.forEach(({ path, expanded }, index) => {
+    folders.forEach((folder, index) => {
+      const { path, expanded } = folder;
       let entry = treeFolders.get(path);
       if (!entry) {
         const section = document.createElement("section");
@@ -1181,7 +1440,7 @@ type TreeEntry = {
         const list = document.createElement("div");
         list.className = "desktop-project-chats agents-list is-v2";
         const name = nameOf(path);
-        const { row, toggle, folderIcon: glyph } = folderToggle(path, expanded, "");
+        const { row, toggle, folderIcon: glyph, runDot } = folderToggle(path, expanded, "");
         const addChat = button("icon-btn desktop-add-chat", `Новый чат в ${name}`, () => openProject(path, { type: "newChat" }));
         addChat.title = "Новый чат";
         addChat.append(icon("add"));
@@ -1195,7 +1454,7 @@ type TreeEntry = {
         heading.append(row, colorBtn, addChat);
         section.append(heading, list);
         setupFolderDrag(heading, path);
-        entry = { section, heading, row, toggle, colorBtn, folderIcon: glyph, list };
+        entry = { section, heading, row, toggle, colorBtn, folderIcon: glyph, runDot, list };
         treeFolders.set(path, entry);
       }
 
@@ -1210,13 +1469,13 @@ type TreeEntry = {
         row.removeAttribute("aria-current");
       }
       positionChild(projectTree, section, index);
-      updateProjectTreeFolder(path, entry.live !== live);
+      updateProjectTreeFolder(path, entry.live !== live, folder);
       entry.live = live;
     });
   }
 
-  function updateProjectTreeFolder(path: string, refreshChats = false): void {
-    const folder = folders.find((item) => item.path === path);
+  function updateProjectTreeFolder(path: string, refreshChats = false, knownFolder?: ProjectFolder): void {
+    const folder = knownFolder ?? folders.find((item) => item.path === path);
     const entry = treeFolders.get(path);
     if (!folder || !entry) return;
     const { toggle, list, colorBtn } = entry;
@@ -1232,7 +1491,14 @@ type TreeEntry = {
         : `Настройки папки ${nameOf(path)}`
     );
     updateFolderStatus(path, folder.expanded);
-    if (refreshChats && path !== activePath) renderProjectChats(list, path, chatQuery);
+    if (folder.expanded && path !== activePath) {
+      if (refreshChats || dirtyChatLists.has(path)) {
+        dirtyChatLists.delete(path);
+        renderProjectChats(list, path, chatQuery);
+      }
+    } else if (refreshChats) {
+      dirtyChatLists.add(path);
+    }
   }
 
   function loadSavedChats(path: string): void {
@@ -1261,11 +1527,7 @@ type TreeEntry = {
     void core.invoke<ProjectChat[]>("project_chats", { path }).then((chats) => {
       chatsByProject.set(path, chats);
       chatLoadsFailed.delete(path);
-      const entry = treeFolders.get(path);
-      if (entry) {
-        renderProjectChats(entry.list, path, chatQuery);
-        updateProjectTreeFolder(path, true);
-      }
+      updateProjectTreeFolder(path, true);
     }).catch(() => undefined);
   }
 
@@ -1277,17 +1539,23 @@ type TreeEntry = {
 
   async function toggleProject(path: string, expanded: boolean): Promise<void> {
     if (savingFolders.has(path)) return;
+    const folder = folders.find((item) => item.path === path);
+    if (!folder || folder.expanded === expanded) return;
+    const previous = folder.expanded;
     savingFolders.add(path);
+    folder.expanded = expanded;
+    updateProjectTreeFolder(path, true);
+    if (expanded) loadSavedChats(path);
     try {
       await core.invoke("set_project_expanded", { path, expanded });
-      const folder = folders.find((item) => item.path === path);
-      if (folder) folder.expanded = expanded;
-      if (expanded) loadSavedChats(path);
     } catch (error) {
+      const current = folders.find((item) => item.path === path);
+      if (current) current.expanded = previous;
+      updateProjectTreeFolder(path, true);
       showError(error);
     } finally {
       savingFolders.delete(path);
-      updateProjectTreeFolder(path, true);
+      updateProjectTreeFolder(path);
     }
   }
 
@@ -1476,16 +1744,41 @@ type TreeEntry = {
       attributeFilter: ["placeholder", "aria-label"],
     });
 
-    const update = () => {
-      chatQuery = input.value.trim().toLowerCase();
-      for (const { path } of folders) {
-        if (chatQuery) loadSavedChats(path);
-        updateProjectTreeFolder(path, true);
+    let chatFilterTimer: number | null = null;
+    let chatFilterFrame: number | null = null;
+    const applyUpdate = () => {
+      const next = input.value.trim().toLowerCase();
+      if (next === chatQuery) return;
+      chatQuery = next;
+      for (const folder of folders) {
+        if (chatQuery) loadSavedChats(folder.path);
+        updateProjectTreeFolder(folder.path, true, folder);
       }
     };
-    input.addEventListener("input", update);
+    const scheduleUpdate = (immediate = false) => {
+      if (chatFilterTimer !== null) {
+        window.clearTimeout(chatFilterTimer);
+        chatFilterTimer = null;
+      }
+      if (chatFilterFrame !== null) {
+        cancelAnimationFrame(chatFilterFrame);
+        chatFilterFrame = null;
+      }
+      if (immediate) {
+        applyUpdate();
+        return;
+      }
+      chatFilterTimer = window.setTimeout(() => {
+        chatFilterTimer = null;
+        chatFilterFrame = window.requestAnimationFrame(() => {
+          chatFilterFrame = null;
+          applyUpdate();
+        });
+      }, 140);
+    };
+    input.addEventListener("input", () => scheduleUpdate());
     input.addEventListener("keydown", (keyEvent) => {
-      if (keyEvent.key === "Escape") update();
+      if (keyEvent.key === "Escape") scheduleUpdate(true);
     });
   }
 
@@ -2150,6 +2443,11 @@ type TreeEntry = {
     if (tab.kind === "changes" || tab.kind === "git") tab.pane.hidden = true;
     else tab.pane.remove();
     if (tab.kind === "git") gitScreen.hidden = true;
+    if (tab.kind === "browser") {
+      tab.browserLoadToken = (tab.browserLoadToken ?? 0) + 1;
+      tab.browserCleanup?.();
+      tab.browserCleanup = undefined;
+    }
   }
 
   function closeTabInDock(dock: SessionDock, id: number): void {
@@ -2680,6 +2978,24 @@ type TreeEntry = {
     }
   }
 
+  /** Страницы, для которых поднимается прокси-аннотатор (loopback-хосты). */
+  function isLoopbackBrowserUrl(raw: string): boolean {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+      const host = parsed.hostname.toLowerCase();
+      return (
+        host === "localhost" ||
+        host.endsWith(".localhost") ||
+        host === "::1" ||
+        host === "[::1]" ||
+        /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
+      );
+    } catch {
+      return false;
+    }
+  }
+
   function buildBrowserTab(
     restore?: { history?: BrowserHistory; url?: string }
   ): DockTab {
@@ -2716,13 +3032,38 @@ type TreeEntry = {
     go.title = "Перейти";
     go.setAttribute("aria-label", "Перейти");
     go.append(icon("chevron_right"));
+    const annotate = document.createElement("button");
+    annotate.type = "button";
+    annotate.className = "desktop-pane-icon-btn desktop-browser-annotate";
+    annotate.title = "Комментарии к элементам доступны только для страниц на localhost";
+    annotate.setAttribute("aria-label", "Комментировать элементы");
+    annotate.setAttribute("aria-pressed", "false");
+    annotate.disabled = true;
+    annotate.append(icon("edit_note"));
     const external = document.createElement("button");
     external.type = "button";
     external.className = "desktop-pane-icon-btn";
     external.title = "Открыть в системном браузере";
     external.setAttribute("aria-label", "Открыть в системном браузере");
     external.append(icon("open_in_new"));
-    bar.append(back, forward, reload, input, go, external);
+    bar.append(back, forward, reload, input, go, annotate, external);
+    const notesBar = document.createElement("div");
+    notesBar.className = "desktop-browser-notes";
+    notesBar.hidden = true;
+    const notesList = document.createElement("div");
+    notesList.className = "desktop-browser-notes-list";
+    const notesActions = document.createElement("div");
+    notesActions.className = "desktop-browser-notes-actions";
+    const sendButton = document.createElement("button");
+    sendButton.type = "button";
+    sendButton.className = "desktop-browser-note-send";
+    sendButton.textContent = "Отправить в чат";
+    const clearButton = document.createElement("button");
+    clearButton.type = "button";
+    clearButton.className = "desktop-browser-note-clear";
+    clearButton.textContent = "Очистить";
+    notesActions.append(sendButton, clearButton);
+    notesBar.append(notesList, notesActions);
     const body = document.createElement("div");
     body.className = "desktop-browser-body";
     const hint = document.createElement("div");
@@ -2742,13 +3083,159 @@ type TreeEntry = {
     frame.setAttribute("referrerpolicy", "no-referrer");
     frame.hidden = true;
     body.append(hint, frame);
-    tab.pane.append(bar, body);
+    tab.pane.append(bar, notesBar, body);
     tab.browserFrame = frame;
     tab.browserInput = input;
+
+    const postToFrame = (message: Record<string, unknown>): void => {
+      const win = frame.contentWindow;
+      const origin = tab.browserProxyOrigin;
+      if (!win || !origin) return;
+      try {
+        win.postMessage(message, origin);
+      } catch {
+        // iframe уже перешёл на другой адрес
+      }
+    };
+
+    const syncAnnotateButton = (): void => {
+      const on = tab.browserAnnotate === true;
+      annotate.classList.toggle("is-active", on);
+      annotate.setAttribute("aria-pressed", String(on));
+      annotate.title = tab.browserProxyOrigin
+        ? on
+          ? "Выключить комментарии (Esc на странице)"
+          : "Комментировать элементы страницы"
+        : "Комментарии к элементам доступны только для страниц на localhost";
+    };
+
+    const renderNotes = (): void => {
+      const notes = tab.browserNotes ?? [];
+      notesList.replaceChildren();
+      notesBar.hidden = notes.length === 0;
+      notes.forEach((note, index) => {
+        const row = document.createElement("div");
+        row.className = "desktop-browser-note";
+        const badge = document.createElement("span");
+        badge.className = "desktop-browser-note-index";
+        badge.textContent = String(index + 1);
+        const textCol = document.createElement("div");
+        textCol.className = "desktop-browser-note-body";
+        const comment = document.createElement("div");
+        comment.className = "desktop-browser-note-comment";
+        comment.textContent = note.comment;
+        comment.title = note.comment;
+        const meta = document.createElement("div");
+        meta.className = "desktop-browser-note-meta";
+        const target = [note.selector, note.text ? `«${note.text}»` : ""]
+          .filter(Boolean)
+          .join(" · ");
+        meta.textContent = target || note.tag;
+        meta.title = target;
+        textCol.append(comment, meta);
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "desktop-browser-note-remove";
+        remove.title = "Убрать замечание";
+        remove.setAttribute("aria-label", "Убрать замечание");
+        remove.append(icon("close"));
+        remove.addEventListener("click", () => {
+          tab.browserNotes = (tab.browserNotes ?? []).filter((item) => item.id !== note.id);
+          postToFrame({ source: "harbor-annotator-host", type: "remove-note", id: note.id });
+          renderNotes();
+        });
+        row.append(badge, textCol, remove);
+        notesList.append(row);
+      });
+    };
+
+    const setAnnotateState = (next: boolean): void => {
+      tab.browserAnnotate = next;
+      syncAnnotateButton();
+      if (tab.browserProxyOrigin) {
+        postToFrame({ source: "harbor-annotator-host", type: "set-active", active: next });
+      }
+    };
+
+    const sendNotesToChat = (): void => {
+      const notes = tab.browserNotes ?? [];
+      if (!notes.length) return;
+      const pageUrl = tab.browserOriginalUrl || input.value.trim() || frame.src;
+      const lines: string[] = [`Замечания по странице ${pageUrl}:`, ""];
+      notes.forEach((note, index) => {
+        const details: string[] = [];
+        if (note.selector) details.push(`\`${note.selector}\``);
+        if (note.text) details.push(`текст: «${note.text}»`);
+        const suffix = details.length ? ` (${details.join(", ")})` : "";
+        lines.push(`${index + 1}. ${note.comment}${suffix}`);
+      });
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "insertComposerText", text: lines.join("\n") },
+        }),
+      );
+    };
+
+    const onWindowMessage = (event: MessageEvent): void => {
+      if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+      const data = event.data as
+        | { source?: string; type?: string; note?: BrowserNote; id?: number; path?: string }
+        | null
+        | undefined;
+      if (!data || data.source !== "harbor-annotator") return;
+      if (data.type === "ready") {
+        // Страница могла уйти по ссылке внутри прокси — подтягиваем её путь
+        // к исходному адресу для списка замечаний и адресной строки.
+        if (tab.browserTargetOrigin && typeof data.path === "string") {
+          const resolved = tab.browserTargetOrigin + data.path;
+          if (resolved !== tab.browserOriginalUrl) {
+            tab.browserOriginalUrl = resolved;
+            input.value = resolved;
+          }
+        }
+        if (tab.browserAnnotate) {
+          postToFrame({ source: "harbor-annotator-host", type: "set-active", active: true });
+        }
+      } else if (data.type === "note-added" && data.note) {
+        tab.browserNotes = [...(tab.browserNotes ?? []), data.note];
+        renderNotes();
+      } else if (data.type === "deactivate-request") {
+        setAnnotateState(false);
+      }
+    };
+    window.addEventListener("message", onWindowMessage);
+    tab.browserCleanup = () => window.removeEventListener("message", onWindowMessage);
+
+    frame.addEventListener("load", () => {
+      // Новая страница — прежние замечания к ней не относятся.
+      if (tab.browserNotes && tab.browserNotes.length) {
+        tab.browserNotes = [];
+        renderNotes();
+      }
+      if (tab.browserAnnotate && tab.browserProxyOrigin) {
+        postToFrame({ source: "harbor-annotator-host", type: "set-active", active: true });
+      }
+    });
+
+    annotate.addEventListener("click", () => {
+      if (!tab.browserProxyOrigin) return;
+      setAnnotateState(!tab.browserAnnotate);
+    });
+    sendButton.addEventListener("click", sendNotesToChat);
+    clearButton.addEventListener("click", () => {
+      const notes = tab.browserNotes ?? [];
+      tab.browserNotes = [];
+      renderNotes();
+      for (const note of notes) {
+        postToFrame({ source: "harbor-annotator-host", type: "remove-note", id: note.id });
+      }
+    });
+
     const history: BrowserHistory = restore?.history
       ? { entries: [...restore.history.entries], index: restore.history.index }
       : { entries: [], index: -1 };
     tab.browserHistory = history;
+    tab.browserNotes = [];
     const syncButtons = () => {
       back.disabled = history.index <= 0;
       forward.disabled = history.index < 0 || history.index >= history.entries.length - 1;
@@ -2762,7 +3249,16 @@ type TreeEntry = {
       input.value = url;
       hint.hidden = true;
       frame.hidden = false;
-      frame.src = url;
+      tab.browserOriginalUrl = url;
+      tab.browserProxyOrigin = null;
+      tab.browserTargetOrigin = null;
+      tab.browserAnnotate = false;
+      tab.browserNotes = [];
+      renderNotes();
+      syncAnnotateButton();
+      annotate.disabled = true;
+      const token = (tab.browserLoadToken ?? 0) + 1;
+      tab.browserLoadToken = token;
       let title = "Браузер";
       try {
         const parsed = new URL(url);
@@ -2772,6 +3268,37 @@ type TreeEntry = {
       }
       setTabTitle(tab, title || "Браузер");
       syncButtons();
+
+      // Комментировать можно только localhost-страницы (и только когда есть
+      // активный проект, чей sidecar поднимет прокси).
+      if (!isLoopbackBrowserUrl(url) || !activePath) {
+        frame.src = url;
+        return;
+      }
+      const projectPath = activePath;
+      void core
+        .invoke<{ origin?: string; targetOrigin?: string }>("browser_proxy", { path: projectPath, url })
+        .then((res) => {
+          if (tab.browserLoadToken !== token) return;
+          const origin = res && typeof res.origin === "string" ? res.origin : "";
+          if (!origin) throw new Error("Прокси недоступен.");
+          const target = new URL(url);
+          tab.browserProxyOrigin = origin;
+          tab.browserTargetOrigin =
+            res && typeof res.targetOrigin === "string" ? res.targetOrigin : target.origin;
+          annotate.disabled = false;
+          syncAnnotateButton();
+          frame.src = origin + target.pathname + target.search + target.hash;
+        })
+        .catch(() => {
+          // Прокси не поднялся — открываем страницу напрямую, без комментариев.
+          if (tab.browserLoadToken !== token) return;
+          tab.browserProxyOrigin = null;
+          tab.browserAnnotate = false;
+          annotate.disabled = true;
+          syncAnnotateButton();
+          frame.src = url;
+        });
     };
     const navigate = (raw: string) => {
       const url = normalizeBrowserUrl(raw);
@@ -2903,7 +3430,7 @@ type TreeEntry = {
     if (token !== tab.overviewToken || !tabs.includes(tab) || activePath !== projectPath) return;
     const chats = chatsByProject.get(projectPath) || [];
     const chat = chats.find((item) => item.id === activeAgentId);
-    const runLabels: Record<string, string> = { running: "Работает", error: "Ошибка", success: "Готово" };
+    const runLabels: Record<string, string> = { question: "Ждёт ответа", running: "Работает", error: "Ошибка", success: "Готово" };
     const chatChanges = collectChatChanges(projectFiles, chatPaths);
     const chatAdded = chatChanges.reduce((sum, file) => sum + (file.added || 0), 0);
     const chatRemoved = chatChanges.reduce((sum, file) => sum + (file.removed || 0), 0);

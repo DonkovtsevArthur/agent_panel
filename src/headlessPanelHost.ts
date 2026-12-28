@@ -113,6 +113,7 @@ import {
 import type { ChatSession } from "./sessionStore";
 import { HarborHeadless, env as headlessEnv } from "./vscodeHeadlessStub";
 import {
+  attachmentsFromUris,
   enrichAttachmentsForUi,
   persistIncomingAttachments,
   stripAttachmentPayload,
@@ -677,6 +678,84 @@ export class HeadlessPanelHost {
     await this.postGitPanelData();
   }
 
+  /**
+   * Run one scheduler prompt (Harbor Desktop Tauri/Web) in a task-owned chat.
+   * Does not switch the active chat; a new chat is created silently when
+   * `newChat` is set (or the stored chat is gone).
+   */
+  async runScheduledTurn(
+    msg: {
+      text?: unknown;
+      model?: unknown;
+      agentMode?: unknown;
+      reasoningEffort?: unknown;
+      chatId?: unknown;
+      newChat?: unknown;
+      taskName?: unknown;
+      hideUser?: unknown;
+    },
+    onChat?: (chatId: string) => void
+  ): Promise<{
+    ok: boolean;
+    chatId: string;
+    agentId: string;
+    assistantText?: string;
+    error?: string;
+  }> {
+    const text = String(msg.text || "").trim();
+    if (!text) {
+      return { ok: false, chatId: "", agentId: "", error: "empty" };
+    }
+    const requestedChatId = String(msg.chatId || "").trim();
+    const wantsNew = msg.newChat === true || !requestedChatId || !this.store.chats[requestedChatId];
+    let runChatId = requestedChatId;
+    let agentId = "";
+    const taskName = String(msg.taskName || "").trim().slice(0, 80) || "Scheduled task";
+    if (wantsNew) {
+      this.flushActiveChatToStore();
+      const model = String(msg.model || "").trim() || this.selectedModel;
+      const created = createEmptyAgent(model);
+      this.store.agents.unshift(created.agent);
+      this.store.chats[created.chat.id] = created.chat;
+      applyAgentName(this.store, created.agent.id, taskName, "user");
+      runChatId = created.chat.id;
+      agentId = created.agent.id;
+      this.persist();
+      this.postAgentsList();
+    } else {
+      runChatId = requestedChatId;
+      agentId = findAgentByChatId(this.store, runChatId)?.id || "";
+    }
+    onChat?.(runChatId);
+    const res = (await this.onSend({
+      text,
+      model: msg.model,
+      agentMode: msg.agentMode,
+      reasoningEffort: msg.reasoningEffort,
+      chatId: runChatId,
+      hideUser: msg.hideUser === true,
+    })) as { ok?: boolean; error?: string } | undefined;
+    let assistantText = "";
+    const chat = this.store.chats[runChatId];
+    const list = Array.isArray(chat?.uiMessages) ? chat!.uiMessages : [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      const item = list[i] as { role?: string; text?: string };
+      if (item?.role === "assistant" && String(item.text || "").trim()) {
+        assistantText = String(item.text || "").trim();
+        break;
+      }
+    }
+    this.postAgentsList();
+    const ok = res?.ok !== false;
+    return {
+      ok,
+      chatId: runChatId,
+      agentId,
+      ...(assistantText ? { assistantText: assistantText.slice(0, 4000) } : {}),
+      ...(ok ? {} : { error: String(res?.error || "") }),
+    };
+  }
+
   async handleWebviewMessage(msg: {
     type: string;
     [key: string]: unknown;
@@ -1132,6 +1211,27 @@ export class HeadlessPanelHost {
         // Folder picker is IDE-native (VS Code dialog / JetBrains FileChooser).
         return { ok: true, deferred: true, type: msg.type };
       case "skillsOpenPath":
+        return { ok: true, deferred: true, type: msg.type };
+      case "attachFiles": {
+        // Desktop / веб: панель прикрепила байты сама (input[type=file],
+        // drag&drop или вставка из буфера) — сохраняем и отдаём превью.
+        const files = Array.isArray(msg.files)
+          ? (msg.files as IncomingAttachment[])
+          : [];
+        return this.handleAttachFiles(files);
+      }
+      case "attachUris": {
+        const uris = Array.isArray(msg.uris)
+          ? msg.uris.map((uri) => String(uri || "")).filter(Boolean)
+          : [];
+        const dropId =
+          typeof msg.dropId === "string" && msg.dropId ? msg.dropId : undefined;
+        return this.handleAttachUris(uris, dropId);
+      }
+      case "pickAttachments":
+        // Нативный диалог выбора файлов есть только в IDE-хостах (VS Code /
+        // JetBrains). Desktop и веб открывают локальный input[type=file] в
+        // панели и присылают байты через attachFiles.
         return { ok: true, deferred: true, type: msg.type };
       case "pluginsRefreshList":
         this.postPluginsList();
@@ -3485,6 +3585,73 @@ export class HeadlessPanelHost {
     );
   }
 
+  /** VS Code parity: отдать панели сохранённые вложения с превью. */
+  private async postAttachmentsAdded(
+    attachments: MessageAttachment[]
+  ): Promise<void> {
+    if (!attachments.length) {
+      return;
+    }
+    const enriched = await enrichAttachmentsForUi(
+      attachments,
+      this.storageUri()
+    );
+    this.post({ type: "attachmentsAdded", attachments: enriched });
+  }
+
+  private postAttachmentError(error: unknown): string {
+    const text = error instanceof Error ? error.message : String(error);
+    this.post({ type: "status", text });
+    return text;
+  }
+
+  /** Байты вложений из панели: picker (input[type=file]), drop, буфер. */
+  private async handleAttachFiles(
+    incoming: IncomingAttachment[]
+  ): Promise<{ ok: boolean; count: number; error?: string }> {
+    try {
+      const persisted = await persistIncomingAttachments(
+        incoming,
+        this.storageUri()
+      );
+      await this.postAttachmentsAdded(persisted);
+      return { ok: true, count: persisted.length };
+    } catch (error) {
+      return { ok: false, count: 0, error: this.postAttachmentError(error) };
+    }
+  }
+
+  /**
+   * Drop с file://-URI без байтов. Нечитаемые пути (временный файл миниатюры
+   * macOS) отдаём панели обратно через attachUrisEmpty — она прикрепит свои
+   * File-байты через attachFiles.
+   */
+  private async handleAttachUris(
+    uris: string[],
+    dropId?: string
+  ): Promise<{ ok: boolean; count: number; error?: string }> {
+    try {
+      const fromUris = uris.length ? await attachmentsFromUris(uris) : [];
+      if (fromUris.length) {
+        const persisted = await persistIncomingAttachments(
+          fromUris as IncomingAttachment[],
+          this.storageUri()
+        );
+        if (persisted.length) {
+          await this.postAttachmentsAdded(persisted);
+          return { ok: true, count: persisted.length };
+        }
+      }
+    } catch (error) {
+      return { ok: false, count: 0, error: this.postAttachmentError(error) };
+    }
+    this.post({
+      type: "attachUrisEmpty",
+      ...(dropId ? { dropId } : {}),
+    });
+    return { ok: true, count: 0 };
+  }
+
   private async onSend(msg: {
     text?: unknown;
     model?: unknown;
@@ -3494,9 +3661,13 @@ export class HeadlessPanelHost {
     attachments?: unknown;
     hideUser?: unknown;
     resetSession?: unknown;
+    /** Optional explicit chat (scheduler background runs); defaults to active. */
+    chatId?: unknown;
   }): Promise<unknown> {
     const text = String(msg.text || "").trim();
-    if (this.chatRuns.has(this.store.activeChatId || "")) {
+    const targetChatId =
+      String(msg.chatId || "").trim() || this.store.activeChatId || "";
+    if (this.chatRuns.has(targetChatId)) {
       // The webview renders the user bubble optimistically before this RPC
       // returns; a silent rejection ghosts the message with no feedback.
       const lang = resolveUiLanguage(getConfig().language);
@@ -3506,7 +3677,7 @@ export class HeadlessPanelHost {
           lang === "ru"
             ? "Предыдущий ход ещё выполняется — сначала остановите его"
             : "Previous turn is still running — stop it first",
-        chatId: this.store.activeChatId,
+        chatId: targetChatId,
       });
       return { ok: false, error: "busy" };
     }
@@ -3520,28 +3691,32 @@ export class HeadlessPanelHost {
       this.post({
         type: "runFailed",
         text: messageText,
-        chatId: this.store.activeChatId,
+        chatId: targetChatId,
       });
-      this.post({ type: "idle", chatId: this.store.activeChatId });
+      this.post({ type: "idle", chatId: targetChatId });
       return { ok: false, error: messageText };
     }
     if (!text && !attachments.length) {
       return { ok: false, error: "empty" };
     }
 
-    const runChatId = this.store.activeChatId;
+    const runChatId = targetChatId;
     if (!runChatId || !this.store.chats[runChatId]) {
       return { ok: false, error: "no chat" };
     }
+    const activeAtStart = this.store.activeChatId === runChatId;
 
     const sourceChat = this.store.chats[runChatId];
     const model =
       String(msg.model || "").trim() ||
-      this.selectedModel ||
+      (activeAtStart ? this.selectedModel : sourceChat.selectedModel) ||
       sourceChat.selectedModel ||
       getConfig().defaultModel;
     const agentMode = String(
-      msg.agentMode || this.selectedMode || sourceChat.selectedMode || "auto"
+      msg.agentMode ||
+        (activeAtStart ? this.selectedMode : sourceChat.selectedMode) ||
+        sourceChat.selectedMode ||
+        "auto"
     );
     // Auto: resolve the engine per turn (VS Code parity, src/autoMode.ts).
     // agentMode stays "auto" for the picker/store; runs carry a concrete id.
@@ -3552,14 +3727,17 @@ export class HeadlessPanelHost {
     const runModeId = autoResolvedMode || agentMode;
     const reasoningEffort = String(
       msg.reasoningEffort ||
-        this.selectedReasoningEffort ||
+        (activeAtStart
+          ? this.selectedReasoningEffort
+          : sourceChat.selectedReasoningEffort) ||
         sourceChat.selectedReasoningEffort ||
         ""
     );
     const tddMode =
       msg.tddMode !== undefined
         ? msg.tddMode === true
-        : this.selectedTddMode || sourceChat.tddMode === true;
+        : (activeAtStart ? this.selectedTddMode : sourceChat.tddMode === true) ||
+          sourceChat.tddMode === true;
     if (this.store.activeChatId === runChatId) {
       this.selectedModel = model;
       this.selectedMode = agentMode;

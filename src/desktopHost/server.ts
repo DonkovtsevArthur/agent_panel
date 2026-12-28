@@ -12,11 +12,13 @@
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as http from "http";
+import * as https from "https";
 import * as os from "os";
 import * as path from "path";
 import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "child_process";
 import {
   activateProject,
+  addProject,
   loadDockState,
   loadProjects,
   moveProject,
@@ -38,6 +40,28 @@ import {
   readProjectFile,
   writeFileContent,
 } from "./gitFiles";
+import { SchedulerService } from "../scheduler/service";
+import { schedulerFilePath } from "../scheduler/store";
+import {
+  AttemptLimiter,
+  DEVICE_COOKIE_NAME,
+  DeviceStore,
+  MAX_ACTIVE_PAIR_CODES,
+  PAIR_CODE_LENGTH,
+  DEFAULT_PAIR_CODE_TTL_MS,
+  DEFAULT_DEVICE_IDLE_MS,
+  formatPairCode,
+  generatePairCode,
+  hostWithoutPort,
+  isAllowedOrigin,
+  isAllowedRequestHost,
+  isLoopbackAddress,
+  isWildcardHost,
+  normalizePairCode,
+  remotePairUrls,
+  safeEqual,
+  type DeviceRecord,
+} from "./remoteAccess";
 
 export interface DesktopWebServerOptions {
   /** Каталог desktop/dist (index.html, desktop.js, panel.js, ...). */
@@ -50,8 +74,25 @@ export interface DesktopWebServerOptions {
   nodeBinary?: string;
   /** Проект, который открыть при старте (`--project`). */
   initialProject?: string | null;
-  /** Фиксированный порт на 127.0.0.1 (`--port`); 0 или не задан — случайный свободный. */
+  /** Фиксированный порт на host (`--port`); 0 или не задан — случайный свободный. */
   port?: number;
+  /**
+   * Адрес прослушивания (по умолчанию 127.0.0.1 — только локальная петля).
+   * `0.0.0.0`/`::` — все интерфейсы (доступ из локальной сети с телефона),
+   * либо конкретный IP/имя хоста. С не-петлевого адреса нужен токен
+   * сопряжённого устройства (страница /pair), локальный токен — только с петли.
+   */
+  host?: string;
+  /** TLS-ключ и сертификат для HTTPS (обязательно для недоверенной сети). */
+  tls?: { key: string | Buffer; cert: string | Buffer };
+  /** Доп. имена хостов, по которым приходят запросы (туннель, домен LAN). */
+  allowedHosts?: string[];
+  /** Время жизни кода сопряжения, мс (по умолчанию 5 минут). */
+  pairCodeTtlMs?: number;
+  /** Сколько дней без активности живёт токен устройства (по умолчанию 30). */
+  deviceIdleDays?: number;
+  /** Разрешить локальный токен с не-петлевых адресов (по умолчанию нельзя). */
+  allowLocalTokenOverNetwork?: boolean;
   /** Нативный выбор папки (VS Code); без него — запрос через stdio (JetBrains). */
   pickFolder?: () => Promise<string | null>;
   /** Открыть внешнюю ссылку; по умолчанию системный обработчик. */
@@ -64,7 +105,17 @@ export interface DesktopWebServerOptions {
 export interface DesktopWebServer {
   url: string;
   port: number;
+  /** Фактический адрес прослушивания. */
+  host: string;
+  /** Страницы сопряжения, доступные с других устройств (пусто для localhost). */
+  pairUrls: string[];
   close(): Promise<void>;
+}
+
+interface PendingSidecarRequest {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  timer: NodeJS.Timeout;
 }
 
 interface SidecarProcess {
@@ -72,6 +123,7 @@ interface SidecarProcess {
   generation: number;
   requestId: number;
   alive: boolean;
+  pending: Map<number, PendingSidecarRequest>;
 }
 
 interface TerminalProcess {
@@ -81,6 +133,7 @@ interface TerminalProcess {
 
 interface SseClient {
   res: http.ServerResponse;
+  deviceId?: string;
 }
 
 const SIDECAR_EVENT = "harbor-sidecar";
@@ -208,6 +261,105 @@ export async function startDesktopWebServer(
   const sseClients = new Set<SseClient>();
   let nextGeneration = 0;
 
+  const envHost = (process.env.HARBOR_WEB_HOST ?? "").trim();
+  const listenHost =
+    typeof options.host === "string" && options.host.trim()
+      ? options.host.trim()
+      : envHost || "127.0.0.1";
+  const envAllowedHosts = (process.env.HARBOR_WEB_ALLOW_HOSTS ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const allowedHosts =
+    options.allowedHosts && options.allowedHosts.length > 0
+      ? options.allowedHosts
+      : envAllowedHosts;
+  let tlsOptions = options.tls;
+  if (!tlsOptions && process.env.HARBOR_WEB_TLS_CERT && process.env.HARBOR_WEB_TLS_KEY) {
+    try {
+      tlsOptions = {
+        cert: fs.readFileSync(process.env.HARBOR_WEB_TLS_CERT),
+        key: fs.readFileSync(process.env.HARBOR_WEB_TLS_KEY),
+      };
+    } catch (error) {
+      log(`tls from env failed: ${(error as Error).message}`);
+    }
+  }
+  const scheme: "http" | "https" = tlsOptions ? "https" : "http";
+  const hostCheckOptions = {
+    allowedHosts,
+  };
+  const deviceStore = new DeviceStore(path.join(dataDir, "remote-devices.json"), {
+    idleTtlMs:
+      options.deviceIdleDays && options.deviceIdleDays > 0
+        ? options.deviceIdleDays * 24 * 60 * 60_000
+        : DEFAULT_DEVICE_IDLE_MS,
+  });
+  const pairLimiter = new AttemptLimiter();
+  const pairCodeTtlMs =
+    options.pairCodeTtlMs && options.pairCodeTtlMs > 0
+      ? options.pairCodeTtlMs
+      : DEFAULT_PAIR_CODE_TTL_MS;
+  /** Активные одноразовые коды сопряжения: код (без дефисов) → срок действия. */
+  const pairingCodes = new Map<string, number>();
+  let actualPort = 0;
+
+  function prunePairingCodes(): void {
+    const now = Date.now();
+    for (const [code, expiresAt] of pairingCodes) {
+      if (expiresAt <= now) pairingCodes.delete(code);
+    }
+    while (pairingCodes.size > MAX_ACTIVE_PAIR_CODES) {
+      const oldest = pairingCodes.keys().next().value;
+      if (oldest === undefined) break;
+      pairingCodes.delete(oldest);
+    }
+  }
+
+  function createPairingCode(): { code: string; expiresAt: number } {
+    prunePairingCodes();
+    let code = generatePairCode();
+    let guard = 0;
+    while (pairingCodes.has(code) && guard++ < 100) code = generatePairCode();
+    const expiresAt = Date.now() + pairCodeTtlMs;
+    pairingCodes.set(code, expiresAt);
+    return { code, expiresAt };
+  }
+
+  function currentPairUrls(): string[] {
+    if (!actualPort) return [];
+    return remotePairUrls({ scheme, port: actualPort, host: listenHost });
+  }
+
+  interface RequestAuth {
+    ok: boolean;
+    via?: "local" | "device";
+    device?: DeviceRecord;
+    /** Сырой токен из cookie (для продления срока cookie при активности). */
+    deviceToken?: string;
+  }
+
+  function readCookie(req: http.IncomingMessage, name: string): string | null {
+    const cookie = req.headers.cookie ?? "";
+    for (const part of cookie.split(";")) {
+      const index = part.indexOf("=");
+      if (index < 0) continue;
+      if (part.slice(0, index).trim() !== name) continue;
+      try {
+        return decodeURIComponent(part.slice(index + 1).trim());
+      } catch {
+        return part.slice(index + 1).trim();
+      }
+    }
+    return null;
+  }
+
+  function bearerToken(req: http.IncomingMessage): string | null {
+    const header = req.headers.authorization ?? "";
+    const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+    return match ? match[1].trim() : null;
+  }
+
   function emitEvent(name: string, payload: unknown): void {
     const chunk = `data: ${JSON.stringify({ name, payload })}\n\n`;
     for (const client of sseClients) {
@@ -278,13 +430,18 @@ export async function startDesktopWebServer(
     folder: string,
     requireRegistered: boolean,
     reveal: boolean,
+    makeActive = true,
   ): Record<string, unknown> {
     let projects = loadProjects(dataDir);
     if (requireRegistered && !projectsContains(projects, folder)) {
       throw new Error("Этот проект не добавлен.");
     }
     const canonical = canonicalProjectFolder(folder);
-    activateProject(projects, canonical, reveal);
+    if (makeActive) {
+      activateProject(projects, canonical, reveal);
+    } else if (!projectsContains(projects, canonical)) {
+      addProject(projects, canonical, reveal);
+    }
     const existing = sidecars.get(canonical);
     if (existing && existing.alive) {
       saveProjects(dataDir, projects);
@@ -303,6 +460,7 @@ export async function startDesktopWebServer(
       HARBOR_SETTINGS_PATH: path.join(dataDir, "settings.json"),
       HARBOR_SESSION_PATH: sessionPath(dataDir, canonical),
       HARBOR_PI_RUNTIME_DIR: path.join(dataDir, "pi", projectKeyFor(canonical)),
+      HARBOR_SCHEDULER_PATH: schedulerFilePath(dataDir),
     };
     const child = spawn(options.nodeBinary ?? process.execPath, [sidecarScript], {
       cwd: runtimeDir,
@@ -312,7 +470,20 @@ export async function startDesktopWebServer(
       // видимое окно терминала.
       windowsHide: true,
     });
-    const sidecar: SidecarProcess = { child, generation, requestId: 0, alive: true };
+    const sidecar: SidecarProcess = {
+      child,
+      generation,
+      requestId: 0,
+      alive: true,
+      pending: new Map(),
+    };
+    const rejectPending = (message: string) => {
+      for (const [, pending] of sidecar.pending) {
+        clearTimeout(pending.timer);
+        pending.reject(new Error(message));
+      }
+      sidecar.pending.clear();
+    };
     let buffer = "";
     child.stdout.on("data", (chunk: Buffer) => {
       buffer += chunk.toString("utf8");
@@ -322,7 +493,23 @@ export async function startDesktopWebServer(
         buffer = buffer.slice(index + 1);
         if (!line) continue;
         try {
-          const payload = JSON.parse(line) as unknown;
+          const payload = JSON.parse(line) as Record<string, unknown>;
+          if (
+            payload &&
+            typeof payload === "object" &&
+            typeof payload.id === "number" &&
+            ("result" in payload || "error" in payload)
+          ) {
+            const pending = sidecar.pending.get(payload.id);
+            if (pending) {
+              sidecar.pending.delete(payload.id);
+              clearTimeout(pending.timer);
+              const err = payload.error as { message?: string } | undefined;
+              if (err) pending.reject(new Error(String(err.message || "Ошибка sidecar")));
+              else pending.resolve(payload.result);
+              continue;
+            }
+          }
           emitEvent(SIDECAR_EVENT, { generation, payload });
         } catch {
           /* не JSON — игнорируем строку */
@@ -332,10 +519,12 @@ export async function startDesktopWebServer(
     child.stderr.on("data", (chunk: Buffer) => log(`[sidecar ${generation}] ${chunk.toString("utf8").trim()}`));
     child.on("exit", () => {
       sidecar.alive = false;
+      rejectPending("Процесс Pi завершился.");
       emitEvent(SIDECAR_EVENT, { generation, exited: true });
     });
     child.on("error", (error) => {
       sidecar.alive = false;
+      rejectPending("Процесс Pi недоступен.");
       log(`sidecar ${generation} error: ${error.message}`);
       emitEvent(SIDECAR_EVENT, { generation, exited: true });
     });
@@ -346,6 +535,143 @@ export async function startDesktopWebServer(
 
   function projectKeyFor(folder: string): string {
     return crypto.createHash("sha256").update(folder, "utf8").digest("hex");
+  }
+
+  function sidecarRequest(
+    sidecar: SidecarProcess,
+    method: string,
+    params: Record<string, unknown>,
+    timeoutMs: number,
+  ): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      if (!sidecar.alive) {
+        reject(new Error("Процесс Pi недоступен."));
+        return;
+      }
+      const id = ++sidecar.requestId;
+      const timer = setTimeout(() => {
+        sidecar.pending.delete(id);
+        reject(new Error("Таймаут ответа от Pi."));
+      }, Math.max(1000, timeoutMs));
+      timer.unref?.();
+      sidecar.pending.set(id, { resolve, reject, timer });
+      try {
+        sidecar.child.stdin.write(
+          `${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`,
+        );
+      } catch (error) {
+        clearTimeout(timer);
+        sidecar.pending.delete(id);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
+  let schedulerService: SchedulerService | null = null;
+  schedulerService = new SchedulerService({
+    dataDir,
+    getProjects: () => {
+      try {
+        return loadProjects(dataDir).folders.map((folder) => folder.path);
+      } catch {
+        return [];
+      }
+    },
+    triggerPrompt: async (task, _run, signal) => {
+      if (task.action.type !== "prompt") {
+        return { ok: false, error: "Ожидалась задача типа prompt." };
+      }
+      let folder: string;
+      try {
+        folder = requireProject(task.projectPath);
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+      let workspace: Record<string, unknown>;
+      try {
+        workspace = startWorkspace(folder, true, false, false);
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+      const generation = Number(workspace.generation);
+      const sidecar = [...sidecars.values()].find(
+        (item) => item.generation === generation && item.alive,
+      );
+      if (!sidecar) {
+        return { ok: false, error: "Не удалось запустить процесс Pi для проекта." };
+      }
+      const newChat = task.action.chatStrategy === "new-chat" || !task.chatId;
+      const timeoutMs = task.timeoutMs ?? 20 * 60_000;
+      const onAbort = () => {
+        if (!sidecar.alive) return;
+        try {
+          sidecar.child.stdin.write(
+            `${JSON.stringify({
+              jsonrpc: "2.0",
+              method: "scheduler.abort",
+              params: { taskId: task.id },
+            })}\n`,
+          );
+        } catch {
+          /* ignore */
+        }
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      try {
+        const raw = await sidecarRequest(
+          sidecar,
+          "scheduler.turn",
+          {
+            taskId: task.id,
+            taskName: task.name,
+            text: task.action.prompt,
+            model: task.action.model,
+            agentMode: task.action.agentMode,
+            reasoningEffort: task.action.reasoningEffort,
+            chatId: newChat ? undefined : task.chatId,
+            newChat,
+          },
+          timeoutMs + 30_000,
+        );
+        const res = (raw && typeof raw === "object" ? raw : {}) as {
+          ok?: boolean;
+          chatId?: string;
+          agentId?: string;
+          assistantText?: string;
+          error?: string;
+        };
+        const text =
+          typeof res.assistantText === "string" ? res.assistantText.trim() : "";
+        return {
+          ok: res.ok !== false,
+          ...(text ? { summary: text.slice(0, 300), output: text } : {}),
+          ...(res.chatId ? { chatId: res.chatId } : {}),
+          ...(res.agentId ? { agentId: res.agentId } : {}),
+          ...(res.ok === false
+            ? { error: String(res.error || "Ошибка выполнения задачи.") }
+            : {}),
+        };
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      } finally {
+        signal.removeEventListener("abort", onAbort);
+      }
+    },
+    onChange: (payload) => emitEvent("harbor-scheduler", payload),
+    log: (line) => log(`[scheduler] ${line}`),
+  });
+  function requireScheduler(): SchedulerService {
+    if (!schedulerService) throw new Error("Планировщик недоступен.");
+    return schedulerService;
   }
 
   async function chooseWorkspace(): Promise<Record<string, unknown> | null> {
@@ -425,7 +751,11 @@ export async function startDesktopWebServer(
     terminals.set(id, session);
   }
 
-  async function handleRpc(cmd: string, args: Record<string, unknown>): Promise<unknown> {
+  async function handleRpc(
+    cmd: string,
+    args: Record<string, unknown>,
+    auth: RequestAuth,
+  ): Promise<unknown> {
     switch (cmd) {
       case "get_projects":
         return loadProjects(dataDir);
@@ -463,6 +793,11 @@ export async function startDesktopWebServer(
         sidecars.delete(folder);
         if (sidecar) {
           sidecar.alive = false;
+          for (const [, pending] of sidecar.pending) {
+            clearTimeout(pending.timer);
+            pending.reject(new Error("Проект убран из списка."));
+          }
+          sidecar.pending.clear();
           sidecar.child.kill();
         }
         saveProjects(dataDir, projects);
@@ -504,6 +839,17 @@ export async function startDesktopWebServer(
         };
         found.child.stdin.write(`${JSON.stringify(rpc)}\n`);
         return null;
+      }
+      case "browser_proxy": {
+        const folder = canonicalProjectFolder(requireProject(String(args.path ?? "")));
+        const sidecar = sidecars.get(folder);
+        if (!sidecar || !sidecar.alive) throw new Error("Процесс Pi для проекта недоступен.");
+        return sidecarRequest(
+          sidecar,
+          "browser.proxy",
+          { url: String(args.url ?? "") },
+          15_000,
+        );
       }
       case "open_external": {
         const raw = String(args.url ?? "");
@@ -581,6 +927,60 @@ export async function startDesktopWebServer(
         const folder = requireProject(String(args.path ?? ""));
         return readProjectFile(folder, String(args.file ?? ""));
       }
+      case "scheduler_state":
+        return requireScheduler().getState();
+      case "scheduler_describe":
+        return requireScheduler().describe(args);
+      case "scheduler_save_task":
+        return requireScheduler().saveTask(
+          (args.task as Record<string, unknown>) ?? args,
+        );
+      case "scheduler_delete_task":
+        return requireScheduler().deleteTask(String(args.id ?? ""));
+      case "scheduler_set_enabled":
+        return requireScheduler().setEnabled(
+          String(args.id ?? ""),
+          args.enabled === true,
+        );
+      case "scheduler_run_now":
+        return requireScheduler().runNow(String(args.id ?? ""));
+      case "scheduler_stop_run":
+        return requireScheduler().stopRun(String(args.runId ?? ""));
+      case "remote_info": {
+        const pairUrls = currentPairUrls();
+        return {
+          host: listenHost,
+          port: actualPort,
+          scheme,
+          tls: Boolean(tlsOptions),
+          loopbackOnly: isLoopbackAddress(hostWithoutPort(listenHost)),
+          allowedHosts: allowedHosts ?? [],
+          pairUrls,
+          devices: deviceStore.list().length,
+        };
+      }
+      case "remote_pair_create": {
+        const { code, expiresAt } = createPairingCode();
+        const pairUrls = currentPairUrls();
+        log(`pairing code created (expires ${new Date(expiresAt).toISOString()})`);
+        return {
+          code: formatPairCode(code),
+          expiresAt: new Date(expiresAt).toISOString(),
+          pairUrls,
+          loopbackOnly: pairUrls.length === 0,
+        };
+      }
+      case "remote_devices_list":
+        return deviceStore.list().map((device) => ({
+          ...device,
+          current: auth.device?.id === device.id,
+        }));
+      case "remote_device_revoke": {
+        const id = String(args.id ?? "").trim();
+        if (!id) throw new Error("Не указан идентификатор устройства.");
+        if (!disconnectDevice(id)) throw new Error("Устройство не найдено.");
+        return true;
+      }
       default:
         throw new Error(`Неизвестная команда: ${cmd}`);
     }
@@ -596,14 +996,293 @@ export async function startDesktopWebServer(
     }
   }
 
-  function isAuthorized(req: http.IncomingMessage, url: URL): boolean {
-    if (url.searchParams.get("token") === token) return true;
-    const cookie = req.headers.cookie ?? "";
-    for (const part of cookie.split(";")) {
-      const [name, value] = part.trim().split("=");
-      if (name === "harbor_desktop_token" && value && decodeURIComponent(value) === token) return true;
+  /**
+   * Авторизация запроса:
+   *  - токен сопряжённого устройства (cookie harbor_device_token или Bearer) —
+   *    с любого адреса;
+   *  - локальный токен из URL/cookie — только с локальной петли (если не
+   *    разрешено явно опцией allowLocalTokenOverNetwork).
+   */
+  function authorize(req: http.IncomingMessage, url: URL): RequestAuth {
+    const cookieDeviceToken = readCookie(req, DEVICE_COOKIE_NAME);
+    const deviceToken = cookieDeviceToken ?? bearerToken(req);
+    if (deviceToken) {
+      const device = deviceStore.findByToken(deviceToken);
+      if (device) {
+        return {
+          ok: true,
+          via: "device",
+          device,
+          ...(cookieDeviceToken ? { deviceToken: cookieDeviceToken } : {}),
+        };
+      }
     }
-    return false;
+    const queryToken = url.searchParams.get("token");
+    const cookieToken = readCookie(req, "harbor_desktop_token");
+    const localToken = queryToken ?? cookieToken;
+    if (localToken && safeEqual(localToken, token)) {
+      if (options.allowLocalTokenOverNetwork || isLoopbackAddress(req.socket.remoteAddress)) {
+        return { ok: true, via: "local" };
+      }
+    }
+    return { ok: false };
+  }
+
+  function deviceCookieHeader(deviceToken: string): string {
+    const parts = [
+      `${DEVICE_COOKIE_NAME}=${encodeURIComponent(deviceToken)}`,
+      "Path=/",
+      "HttpOnly",
+      "SameSite=Strict",
+      "Max-Age=2592000",
+    ];
+    if (scheme === "https") parts.push("Secure");
+    return parts.join("; ");
+  }
+
+  function localCookieHeader(): string {
+    const parts = [
+      `harbor_desktop_token=${encodeURIComponent(token)}`,
+      "Path=/",
+      "SameSite=Strict",
+    ];
+    if (scheme === "https") parts.push("Secure");
+    return parts.join("; ");
+  }
+
+  function applySecurityHeaders(res: http.ServerResponse): void {
+    res.setHeader("x-content-type-options", "nosniff");
+    res.setHeader("referrer-policy", "no-referrer");
+    res.setHeader("x-frame-options", "SAMEORIGIN");
+  }
+
+  function escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  /** Название устройства по умолчанию, если пользователь не ввёл своё. */
+  function defaultDeviceName(req: http.IncomingMessage): string {
+    const ua = String(req.headers["user-agent"] ?? "");
+    if (/iPhone/i.test(ua)) return "iPhone";
+    if (/iPad/i.test(ua)) return "iPad";
+    if (/Android/i.test(ua)) return "Android";
+    if (/Windows/i.test(ua)) return "Windows";
+    if (/Macintosh|Mac OS X/i.test(ua)) return "Mac";
+    if (/Linux/i.test(ua)) return "Linux";
+    return "Телефон";
+  }
+
+  /** Мобильная страница ввода кода сопряжения (без внешних ресурсов). */
+  function renderPairPage(
+    prefillCode: string,
+    errorMessage: string,
+    prefillName = "",
+    auto = false,
+  ): string {
+    const code = escapeHtml(prefillCode);
+    const name = escapeHtml(prefillName.slice(0, 64));
+    const error = errorMessage ? `<p class="error" role="alert">${escapeHtml(errorMessage)}</p>` : "";
+    // Автоподключение после сканирования QR: форма отправляется скриптом
+    // (краулеры превью ссылок обычно не исполняют JS и код не «сжигают»).
+    const autoScript =
+      auto && prefillCode.length === PAIR_CODE_LENGTH
+        ? `<script>
+(function () {
+  var form = document.getElementById("pairForm");
+  if (form) { try { form.submit(); } catch (e) {} }
+})();
+</script>`
+        : "";
+    return `<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbor — сопряжение устройства</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 24px 16px; font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; display: flex; justify-content: center; }
+  main { width: 100%; max-width: 420px; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  p { margin: 0 0 16px; opacity: 0.8; }
+  label { display: block; font-size: 14px; margin: 14px 0 6px; }
+  input { box-sizing: border-box; width: 100%; padding: 14px; font-size: 20px; border-radius: 10px; border: 1px solid #8886; background: transparent; color: inherit; }
+  input[name="code"] { letter-spacing: 2px; text-transform: uppercase; font-family: ui-monospace, monospace; }
+  button { margin-top: 20px; width: 100%; padding: 14px; font-size: 17px; border: 0; border-radius: 10px; background: #2563eb; color: #fff; }
+  .error { color: #dc2626; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Сопряжение устройства</h1>
+  <p>Введите код из Harbor Desktop (команда <code>harbor pair</code> или настройки на компьютере).</p>
+  ${error}
+  <form id="pairForm" method="post" action="/pair" autocomplete="off">
+    <label for="code">Код</label>
+    <input id="code" name="code" value="${code}" placeholder="ABCD-EFGH" autocapitalize="characters" spellcheck="false" required>
+    <label for="name">Название устройства</label>
+    <input id="name" name="name" value="${name}" placeholder="Телефон" maxlength="64">
+    <button type="submit">Подключиться</button>
+  </form>
+</main>
+${autoScript}
+</body>
+</html>`;
+  }
+
+  function sendHtml(res: http.ServerResponse, status: number, html: string, extra?: Record<string, string>): void {
+    const headers: Record<string, string> = {
+      "content-type": MIME[".html"],
+      "cache-control": "no-store",
+      ...(extra ?? {}),
+    };
+    res.writeHead(status, headers);
+    res.end(html);
+  }
+
+  function redirect(res: http.ServerResponse, location: string, extra?: Record<string, string>): void {
+    res.writeHead(303, { location, "cache-control": "no-store", ...(extra ?? {}) });
+    res.end();
+  }
+
+  function clientKey(req: http.IncomingMessage): string {
+    return req.socket.remoteAddress || "unknown";
+  }
+
+  async function readBody(req: http.IncomingMessage, limit: number): Promise<string> {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      size += (chunk as Buffer).length;
+      if (size > limit) throw new Error("Слишком большой запрос.");
+      chunks.push(chunk as Buffer);
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  }
+
+  /** Сопряжение по одноразовому коду: выдаёт cookie устройства. */
+  async function handlePair(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void> {
+    if (req.method === "GET") {
+      const prefill = normalizePairCode(url.searchParams.get("code") ?? "").slice(0, PAIR_CODE_LENGTH);
+      const prefillName = url.searchParams.get("name") ?? "";
+      const auto = url.searchParams.get("auto") === "1";
+      sendHtml(res, 200, renderPairPage(prefill, "", prefillName, auto));
+      return;
+    }
+    if (req.method !== "POST") {
+      res.writeHead(405, { allow: "GET, POST" }).end("Method not allowed");
+      return;
+    }
+    // /pair не требует авторизации (защита — одноразовый код + лимит попыток).
+    // Android-сканеры и встроенные браузеры нередко шлют Origin: null —
+    // такой запрос пропускаем, а вот чужой Origin по-прежнему отклоняем.
+    const originHeader = req.headers.origin;
+    const originAllowed =
+      !originHeader ||
+      originHeader === "null" ||
+      isAllowedOrigin(originHeader, req.headers.host, hostCheckOptions);
+    if (!originAllowed) {
+      log(
+        `rejected cross-origin /pair request: origin=${String(originHeader ?? "")} host=${String(req.headers.host ?? "")}` +
+          " (для туннеля/прокси добавьте имя из Origin в --allow-host)",
+      );
+      sendHtml(res, 403, renderPairPage("", "Запрос с другого сайта отклонён."));
+      return;
+    }
+    const key = clientKey(req);
+    const blockedUntil = pairLimiter.blockedUntil(key);
+    if (blockedUntil) {
+      const retry = Math.max(1, Math.ceil((blockedUntil - Date.now()) / 1000));
+      res.writeHead(429, { "retry-after": String(retry), "content-type": MIME[".html"] });
+      res.end(
+        renderPairPage("", `Слишком много попыток. Повторите через ${Math.ceil(retry / 60)} мин.`),
+      );
+      return;
+    }
+    const contentType = String(req.headers["content-type"] ?? "").toLowerCase();
+    const wantsJson =
+      contentType.includes("application/json") || String(req.headers.accept ?? "").includes("application/json");
+    let codeRaw = "";
+    let name = "";
+    try {
+      const raw = await readBody(req, 16 * 1024);
+      if (contentType.includes("application/json")) {
+        const parsed = JSON.parse(raw || "{}") as { code?: unknown; name?: unknown };
+        codeRaw = String(parsed.code ?? "");
+        name = String(parsed.name ?? "");
+      } else {
+        const params = new URLSearchParams(raw);
+        codeRaw = params.get("code") ?? "";
+        name = params.get("name") ?? "";
+      }
+    } catch {
+      pairLimiter.fail(key);
+      if (wantsJson) {
+        res.writeHead(400, { "content-type": MIME[".json"], "cache-control": "no-store" });
+        res.end(JSON.stringify({ ok: false, error: "Некорректный запрос." }));
+      } else {
+        sendHtml(res, 400, renderPairPage("", "Некорректный запрос."));
+      }
+      return;
+    }
+    const code = normalizePairCode(codeRaw);
+    const expiresAt = pairingCodes.get(code);
+    const expired = expiresAt !== undefined && expiresAt <= Date.now();
+    if (expired) pairingCodes.delete(code);
+    const valid = code.length === PAIR_CODE_LENGTH && expiresAt !== undefined && !expired;
+    if (!valid) {
+      pairLimiter.fail(key);
+      const reason =
+        expired || expiresAt !== undefined
+          ? "Код истёк — создайте новый на компьютере: harbor pair."
+          : "Код не подходит или уже использован.";
+      if (wantsJson) {
+        res.writeHead(401, { "content-type": MIME[".json"], "cache-control": "no-store" });
+        res.end(JSON.stringify({ ok: false, error: reason }));
+      } else {
+        sendHtml(
+          res,
+          401,
+          renderPairPage(normalizePairCode(codeRaw).slice(0, PAIR_CODE_LENGTH), reason, name),
+        );
+      }
+      return;
+    }
+    pairLimiter.reset(key);
+    pairingCodes.delete(code);
+    const label = name.trim() || defaultDeviceName(req);
+    const { device, token: deviceToken } = deviceStore.create(label, clientKey(req));
+    log(`paired device ${device.id} (${device.name}) from ${clientKey(req)}`);
+    const cookie = deviceCookieHeader(deviceToken);
+    if (wantsJson) {
+      res.writeHead(200, {
+        "content-type": MIME[".json"],
+        "cache-control": "no-store",
+        "set-cookie": cookie,
+      });
+      res.end(JSON.stringify({ ok: true, device }));
+    } else {
+      redirect(res, "/", { "set-cookie": cookie });
+    }
+  }
+
+  function disconnectDevice(id: string): boolean {
+    const removed = deviceStore.revoke(id);
+    if (!removed) return false;
+    for (const client of sseClients) {
+      if (client.deviceId !== id) continue;
+      sseClients.delete(client);
+      try {
+        client.res.end();
+      } catch {
+        /* ignore */
+      }
+    }
+    return true;
   }
 
   function serveStatic(res: http.ServerResponse, urlPath: string): void {
@@ -634,14 +1313,42 @@ export async function startDesktopWebServer(
     res.end(content);
   }
 
-  const server = http.createServer((req, res) => {
+  const requestHandler = (req: http.IncomingMessage, res: http.ServerResponse): void => {
     void (async () => {
       try {
+        applySecurityHeaders(res);
         const url = new URL(req.url ?? "/", "http://127.0.0.1");
-        if (!isAuthorized(req, url)) {
-          res.writeHead(403, { "content-type": "text/html; charset=utf-8" });
-          res.end("<h1>403</h1><p>Откройте Harbor Desktop по ссылке из плагина.</p>");
+        const hostHeader = req.headers.host;
+        if (hostHeader && !isAllowedRequestHost(hostHeader, hostCheckOptions)) {
+          sendHtml(res, 403, "<h1>403</h1><p>Недопустимый адрес хоста.</p>");
           return;
+        }
+        if (url.pathname === "/pair") {
+          await handlePair(req, res, url);
+          return;
+        }
+        const auth = authorize(req, url);
+        if (!auth.ok) {
+          const remotePeer = !isLoopbackAddress(req.socket.remoteAddress);
+          const hint = remotePeer
+            ? '<p>Откройте <a href="/pair">страницу сопряжения</a> и введите код с компьютера.</p>'
+            : "<p>Откройте Harbor Desktop по ссылке из плагина.</p>";
+          res.writeHead(403, { "content-type": MIME[".html"], "cache-control": "no-store" });
+          res.end(`<h1>403</h1>${hint}`);
+          return;
+        }
+        if (req.method === "POST" && !isAllowedOrigin(req.headers.origin, hostHeader, hostCheckOptions)) {
+          log(
+            `rejected cross-origin ${url.pathname} request: origin=${String(req.headers.origin ?? "")} host=${String(hostHeader ?? "")}` +
+              " (для туннеля/прокси добавьте имя из Origin в --allow-host)",
+          );
+          res.writeHead(403, { "content-type": MIME[".json"], "cache-control": "no-store" });
+          res.end(JSON.stringify({ ok: false, error: "Запрос с другого сайта отклонён." }));
+          return;
+        }
+        // Пока устройство активно, срок жизни его cookie продлевается (30 дней).
+        if (auth.via === "device" && auth.deviceToken) {
+          res.setHeader("Set-Cookie", deviceCookieHeader(auth.deviceToken));
         }
         if (req.method === "GET" && url.pathname === "/events") {
           res.writeHead(200, {
@@ -650,7 +1357,7 @@ export async function startDesktopWebServer(
             connection: "keep-alive",
           });
           res.write(": connected\n\n");
-          const client: SseClient = { res };
+          const client: SseClient = { res, deviceId: auth.device?.id };
           sseClients.add(client);
           req.on("close", () => sseClients.delete(client));
           return;
@@ -667,17 +1374,14 @@ export async function startDesktopWebServer(
           let args: Record<string, unknown> = {};
           const raw = Buffer.concat(chunks).toString("utf8").trim();
           if (raw) args = JSON.parse(raw) as Record<string, unknown>;
-          const result = await handleRpc(cmd, args);
-          res.writeHead(200, { "content-type": MIME[".json"] });
+          const result = await handleRpc(cmd, args, auth);
+          res.writeHead(200, { "content-type": MIME[".json"], "cache-control": "no-store" });
           res.end(JSON.stringify({ ok: true, result: result === undefined ? null : result }));
           return;
         }
         if (req.method === "GET") {
-          if (url.searchParams.get("token") === token) {
-            res.setHeader(
-              "Set-Cookie",
-              `harbor_desktop_token=${encodeURIComponent(token)}; Path=/; SameSite=Strict`,
-            );
+          if (auth.via === "local" && url.searchParams.get("token") && safeEqual(url.searchParams.get("token") || "", token)) {
+            res.setHeader("Set-Cookie", localCookieHeader());
           }
           serveStatic(res, url.pathname);
           return;
@@ -686,23 +1390,28 @@ export async function startDesktopWebServer(
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (req.method === "POST") {
-          res.writeHead(200, { "content-type": MIME[".json"] });
+          res.writeHead(200, { "content-type": MIME[".json"], "cache-control": "no-store" });
           res.end(JSON.stringify({ ok: false, error: message }));
         } else {
           res.writeHead(500).end(message);
         }
       }
     })();
-  });
+  };
+
+  const server: http.Server = tlsOptions
+    ? https.createServer({ key: tlsOptions.key, cert: tlsOptions.cert }, requestHandler)
+    : http.createServer(requestHandler);
 
   const port = await new Promise<number>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(options.port && options.port > 0 ? options.port : 0, "127.0.0.1", () => {
+    server.listen(options.port && options.port > 0 ? options.port : 0, listenHost, () => {
       const address = server.address();
       if (address && typeof address === "object") resolve(address.port);
       else reject(new Error("Не удалось определить порт сервера."));
     });
   });
+  actualPort = port;
 
   const keepAlive = setInterval(() => {
     for (const client of sseClients) {
@@ -715,9 +1424,21 @@ export async function startDesktopWebServer(
   }, 20_000);
   keepAlive.unref?.();
 
-  const url = `http://127.0.0.1:${port}/?token=${token}`;
+  const urlHost = isWildcardHost(listenHost) ? "127.0.0.1" : hostWithoutPort(listenHost);
+  const urlAuthority =
+    urlHost.includes(":") && !urlHost.startsWith("[") ? `[${urlHost}]` : urlHost;
+  const url = `${scheme}://${urlAuthority}:${port}/?token=${token}`;
+  const pairUrls = currentPairUrls();
+  if (pairUrls.length > 0) {
+    log(`remote access: ${pairUrls.join(", ")} (${scheme.toUpperCase()}, pairing required)`);
+  }
+  if (!isLoopbackAddress(urlHost) && !tlsOptions) {
+    log("warning: server is reachable over the network without TLS — use --tls-cert/--tls-key or a tunnel");
+  }
+  schedulerService.start();
 
   async function close(): Promise<void> {
+    schedulerService?.stop();
     clearInterval(keepAlive);
     if (sessionsChangedTimer) clearTimeout(sessionsChangedTimer);
     try {
@@ -735,6 +1456,11 @@ export async function startDesktopWebServer(
     sseClients.clear();
     for (const sidecar of sidecars.values()) {
       sidecar.alive = false;
+      for (const [, pending] of sidecar.pending) {
+        clearTimeout(pending.timer);
+        pending.reject(new Error("Сервер закрывается."));
+      }
+      sidecar.pending.clear();
       try {
         sidecar.child.kill();
       } catch {
@@ -754,5 +1480,5 @@ export async function startDesktopWebServer(
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 
-  return { url, port, close };
+  return { url, port, host: listenHost, pairUrls, close };
 }

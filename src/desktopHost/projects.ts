@@ -23,6 +23,14 @@ export interface SavedChat {
   name: string;
   pinned: boolean;
   ts: number;
+  /** Модель чата (id) — для карточки при наведении в дереве проектов. */
+  model?: string;
+  /** Режим чата (agent / plan / ask / custom id). */
+  mode?: string;
+  /** Папка проекта: worktree-папка, если чат в отдельной ветке. */
+  folder?: string;
+  /** В чате ещё нет сообщений. */
+  empty?: boolean;
 }
 
 const PROJECTS_FILE = "projects.json";
@@ -184,6 +192,10 @@ interface SavedThread {
   title?: string | null;
   createdAt?: number;
   updatedAt?: number;
+  selectedModel?: string;
+  selectedMode?: string;
+  worktree?: { path?: string };
+  uiMessages?: Array<{ role?: string; text?: string }>;
 }
 
 /** Открытые (неархивные) чаты проекта для дерева — как saved_chats в projects.rs. */
@@ -216,6 +228,14 @@ export function savedChats(data: string, folder: string): SavedChat[] {
     const name = agentName.includes("```")
       ? thread.title ?? agentName
       : agentName;
+    const uiMessages = Array.isArray(thread.uiMessages) ? thread.uiMessages : [];
+    const empty = !uiMessages.some(
+      (m) =>
+        (m?.role === "user" || m?.role === "assistant") &&
+        String(m?.text || "").trim().length > 0,
+    );
+    const worktreePath =
+      typeof thread.worktree?.path === "string" ? thread.worktree.path : "";
     out.push({
       ts,
       chat: {
@@ -223,6 +243,13 @@ export function savedChats(data: string, folder: string): SavedChat[] {
         name,
         pinned: (agent.pinnedAt ?? 0) !== 0,
         ts,
+        model: typeof thread.selectedModel === "string" ? thread.selectedModel : "",
+        mode:
+          typeof thread.selectedMode === "string" && thread.selectedMode.trim()
+            ? thread.selectedMode.trim()
+            : "agent",
+        folder: worktreePath ? path.basename(worktreePath) : path.basename(folder),
+        empty,
       },
     });
   }

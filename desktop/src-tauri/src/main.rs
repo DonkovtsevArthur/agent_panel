@@ -1,4 +1,5 @@
 mod projects;
+mod scheduler;
 
 use portable_pty::{native_pty_system, Child as PtyChild, CommandBuilder, MasterPty, PtySize};
 use projects::{project_key, session_path, Projects, SavedChat};
@@ -10,8 +11,8 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{
-        atomic::{AtomicU64, Ordering},
-        Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc, Arc, Mutex,
     },
     thread,
     time::Duration,
@@ -43,6 +44,7 @@ struct Sidecar {
     input: ChildStdin,
     generation: u64,
     request_id: u64,
+    pending: Arc<Mutex<HashMap<u64, mpsc::Sender<Value>>>>,
 }
 
 impl Drop for Sidecar {
@@ -78,7 +80,7 @@ impl Drop for TerminalSession {
 #[derive(Default)]
 struct TerminalState(Mutex<HashMap<u64, TerminalSession>>);
 
-fn runtime_directory(window: &WebviewWindow) -> Result<PathBuf, String> {
+pub(crate) fn runtime_directory(window: &WebviewWindow) -> Result<PathBuf, String> {
     let packaged = window
         .path()
         .resource_dir()
@@ -371,12 +373,13 @@ fn spawn_session_watcher(window: WebviewWindow, data: PathBuf) {
     });
 }
 
-fn start_workspace(
+pub(crate) fn start_workspace(
     window: WebviewWindow,
     state: &WorkspaceState,
     folder: PathBuf,
     require_registered: bool,
     reveal: bool,
+    make_active: bool,
 ) -> Result<Value, String> {
     let data = data_directory(&window)?;
     let mut state = state.lock().map_err(|error| error.to_string())?;
@@ -386,7 +389,11 @@ fn start_workspace(
     }
     let folder = canonical_project_folder(folder)?;
     let folder_str = folder.to_str().ok_or("Путь к папке должен быть в UTF-8.")?;
-    projects.activate(folder_str, reveal);
+    if make_active {
+        projects.activate(folder_str, reveal);
+    } else if !projects.contains(folder_str) {
+        projects.add(folder_str, reveal);
+    }
     if let Some(sidecar) = state.sidecars.get_mut(folder_str) {
         if matches!(sidecar.child.try_wait(), Ok(None)) {
             projects.save(&data)?;
@@ -410,6 +417,7 @@ fn start_workspace(
             "HARBOR_PI_RUNTIME_DIR",
             data.join("pi").join(project_key(folder_str)),
         )
+        .env("HARBOR_SCHEDULER_PATH", data.join("scheduler.json"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -417,11 +425,14 @@ fn start_workspace(
         .map_err(|error| format!("Не удалось запустить Pi: {error}"))?;
     let input = child.stdin.take().expect("piped sidecar stdin");
     let output = child.stdout.take().expect("piped sidecar stdout");
+    let pending = Arc::new(Mutex::new(HashMap::new()));
+    let pending_reader = Arc::clone(&pending);
     let sidecar = Sidecar {
         child,
         input,
         generation,
         request_id: 0,
+        pending,
     };
     projects.save(&data)?;
     state.sidecars.insert(folder_str.into(), sidecar);
@@ -430,11 +441,24 @@ fn start_workspace(
     thread::spawn(move || {
         for line in BufReader::new(output).lines().map_while(Result::ok) {
             if let Ok(payload) = serde_json::from_str::<Value>(&line) {
+                if let Some(id) = payload.get("id").and_then(Value::as_u64) {
+                    let sender = pending_reader
+                        .lock()
+                        .ok()
+                        .and_then(|mut map| map.remove(&id));
+                    if let Some(tx) = sender {
+                        let _ = tx.send(payload);
+                        continue;
+                    }
+                }
                 let _ = window.emit(
                     SIDECAR_EVENT,
                     json!({ "generation": generation, "payload": payload }),
                 );
             }
+        }
+        if let Ok(mut map) = pending_reader.lock() {
+            map.clear();
         }
         let _ = window.emit(
             SIDECAR_EVENT,
@@ -479,7 +503,7 @@ async fn choose_workspace(
                 }
             }
             drop(workspace);
-            start_workspace(window, state.inner(), folder, false, true)
+            start_workspace(window, state.inner(), folder, false, true, true)
         })
         .transpose()
 }
@@ -493,13 +517,13 @@ fn initial_workspace(
     while let Some(arg) = args.next() {
         if arg == "--project" {
             let folder = args.next().ok_or("Укажите папку после --project.")?;
-            return start_workspace(window, state.inner(), folder.into(), false, true).map(Some);
+            return start_workspace(window, state.inner(), folder.into(), false, true, true).map(Some);
         }
     }
     let projects = Projects::load(&data_directory(&window)?)?;
     projects
         .active
-        .map(|folder| start_workspace(window, state.inner(), folder.into(), true, false))
+        .map(|folder| start_workspace(window, state.inner(), folder.into(), true, false, true))
         .transpose()
 }
 
@@ -526,7 +550,7 @@ fn select_project(
     state: State<'_, WorkspaceState>,
     path: String,
 ) -> Result<Value, String> {
-    start_workspace(window, state.inner(), path.into(), true, true)
+    start_workspace(window, state.inner(), path.into(), true, true, true)
 }
 
 #[tauri::command]
@@ -627,6 +651,143 @@ fn panel_message(
     });
     let result = writeln!(sidecar.input, "{rpc}");
     result.map_err(|error| format!("Не удалось отправить сообщение в Pi: {error}"))
+}
+
+/// Локальный прокси-аннотатор для вкладки «Браузер» (см. `src/browserProxy.ts`):
+/// sidecar поднимает прокси для localhost-страницы и возвращает его origin.
+#[tauri::command]
+fn browser_proxy(window: WebviewWindow, path: String, url: String) -> Result<Value, String> {
+    let folder = canonical_project_folder(require_project(&window, &path)?)?;
+    let folder_str = folder
+        .to_str()
+        .ok_or("Путь к папке должен быть в UTF-8.")?;
+    sidecar_request(
+        &window,
+        folder_str,
+        "browser.proxy",
+        json!({ "url": url }),
+        Duration::from_secs(15),
+        None,
+    )
+}
+
+pub(crate) fn sidecar_notify(
+    window: &WebviewWindow,
+    folder: &str,
+    method: &str,
+    params: Value,
+) -> Result<(), String> {
+    let state = window.state::<WorkspaceState>();
+    let mut workspace = state.lock().map_err(|error| error.to_string())?;
+    let sidecar = workspace
+        .sidecars
+        .get_mut(folder)
+        .ok_or("Процесс Pi для проекта недоступен.")?;
+    let rpc = json!({
+        "jsonrpc": "2.0",
+        "method": method,
+        "params": params
+    });
+    writeln!(sidecar.input, "{rpc}")
+        .map_err(|error| format!("Не удалось отправить сообщение в Pi: {error}"))
+}
+
+pub(crate) fn sidecar_request(
+    window: &WebviewWindow,
+    folder: &str,
+    method: &str,
+    params: Value,
+    timeout: Duration,
+    abort: Option<(&Arc<AtomicBool>, String)>,
+) -> Result<Value, String> {
+    let state = window.state::<WorkspaceState>();
+    let (tx, rx) = mpsc::channel();
+    let request_id;
+    {
+        let mut workspace = state.lock().map_err(|error| error.to_string())?;
+        let sidecar = workspace
+            .sidecars
+            .get_mut(folder)
+            .ok_or("Процесс Pi для проекта недоступен.")?;
+        request_id = sidecar.request_id + 1;
+        sidecar.request_id = request_id;
+        sidecar
+            .pending
+            .lock()
+            .map_err(|error| error.to_string())?
+            .insert(request_id, tx);
+        let rpc = json!({
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "method": method,
+            "params": params
+        });
+        if let Err(error) = writeln!(sidecar.input, "{rpc}") {
+            if let Ok(mut map) = sidecar.pending.lock() {
+                map.remove(&request_id);
+            }
+            return Err(format!("Не удалось отправить сообщение в Pi: {error}"));
+        }
+    }
+    let started = std::time::Instant::now();
+    let mut abort_sent = false;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(200)) {
+            Ok(payload) => {
+                if let Some(err) = payload.get("error") {
+                    let message = err
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Ошибка Pi");
+                    return Err(message.to_string());
+                }
+                return Ok(payload.get("result").cloned().unwrap_or(Value::Null));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if let Some((flag, task_id)) = abort.as_ref() {
+                    if flag.load(Ordering::SeqCst) && !abort_sent {
+                        abort_sent = true;
+                        let _ = sidecar_notify(
+                            window,
+                            folder,
+                            "scheduler.abort",
+                            json!({ "taskId": task_id }),
+                        );
+                    }
+                    if abort_sent && started.elapsed() > timeout + Duration::from_secs(10) {
+                        return Err("Запуск остановлен".into());
+                    }
+                }
+                if started.elapsed() > timeout {
+                    if let Some((flag, task_id)) = abort.as_ref() {
+                        if !abort_sent && flag.load(Ordering::SeqCst) {
+                            let _ = sidecar_notify(
+                                window,
+                                folder,
+                                "scheduler.abort",
+                                json!({ "taskId": task_id }),
+                            );
+                        }
+                    }
+                    return Err("Превышен таймаут".into());
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("Процесс Pi завершился.".into());
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn scheduler_notify(app: tauri::AppHandle, title: String, body: String) -> Result<(), String> {
+    use tauri_plugin_notification::NotificationExt;
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -1326,8 +1487,10 @@ fn read_project_file(
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(WorkspaceState::default())
         .manage(TerminalState::default())
+        .manage(scheduler::SchedulerBridgeState::default())
         .invoke_handler(tauri::generate_handler![
             choose_workspace,
             initial_workspace,
@@ -1341,6 +1504,7 @@ fn main() {
             move_project,
             project_chats,
             panel_message,
+            browser_proxy,
             open_external,
             terminal_open,
             terminal_write,
@@ -1351,7 +1515,15 @@ fn main() {
             file_diff,
             write_file_content,
             project_files,
-            read_project_file
+            read_project_file,
+            scheduler::scheduler_state,
+            scheduler::scheduler_describe,
+            scheduler::scheduler_save_task,
+            scheduler::scheduler_delete_task,
+            scheduler::scheduler_set_enabled,
+            scheduler::scheduler_run_now,
+            scheduler::scheduler_stop_run,
+            scheduler_notify
         ])
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
@@ -1370,7 +1542,8 @@ fn main() {
                     _ => {}
                 });
                 if let Ok(data) = data_directory(&window) {
-                    spawn_session_watcher(window.clone(), data);
+                    spawn_session_watcher(window.clone(), data.clone());
+                    scheduler::start_bridge(app.handle().clone(), window.clone(), data);
                 }
                 let _ = window.show();
             }
@@ -1389,6 +1562,9 @@ fn main() {
                 }
                 if let Ok(mut terminal) = app.state::<TerminalState>().0.lock() {
                     terminal.clear();
+                }
+                if let Ok(mut bridge) = app.state::<scheduler::SchedulerBridgeState>().0.lock() {
+                    bridge.take();
                 }
             }
         });

@@ -67,6 +67,7 @@ try {
       ? []
       : [
           copyFile(path.join(out, "harborSidecar.js"), path.join(runtime, "harborSidecar.js")),
+          copyFile(path.join(out, "schedulerBridge.js"), path.join(runtime, "schedulerBridge.js")),
           cp(path.join(out, "pi"), path.join(runtime, "pi"), { recursive: true, filter: (file) => !file.endsWith(".map") }),
           copyFile(process.execPath, path.join(runtime, nodeBinary)),
         ]),

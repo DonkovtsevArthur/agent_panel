@@ -927,7 +927,7 @@
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "clean": "node scripts/clean-out.js",
-    "compile": "npm run build:core && node scripts/clean-out.js && tsc -p ./ && node scripts/sync-bundled-skills.js && node scripts/sync-bundled-plugins.js && node scripts/bundle-mcp.js && node scripts/bundle-sidecar.js && node scripts/bundle-desktop-server.js && node desktop/prepare.mjs --web-only && node scripts/build-panel-esbuild.js && node scripts/bundle-pi.js",
+    "compile": "npm run build:core && node scripts/clean-out.js && tsc -p ./ && node scripts/sync-bundled-skills.js && node scripts/sync-bundled-plugins.js && node scripts/bundle-mcp.js && node scripts/bundle-sidecar.js && node scripts/bundle-desktop-server.js && node scripts/bundle-scheduler-bridge.js && node desktop/prepare.mjs --web-only && node scripts/build-panel-esbuild.js && node scripts/bundle-pi.js",
     "build:protocol": "tsc -p packages/harbor-host-protocol/tsconfig.json",
     "build:core": "npm run build:protocol && tsc -p packages/harbor-core/tsconfig.json",
     "build:sidecar": "npm run compile",
@@ -960,6 +960,8 @@
     "@earendil-works/pi-coding-agent": "^1.5.2",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "animejs": "^5.1.0",
+    "croner": "^11.2.1",
+    "cronstrue": "^3.71.0",
     "zod": "^4.4.3"
   }
 }

@@ -448,6 +448,11 @@ html[data-desktop-folder-drop] {
   background: var(--mode-auto);
 }
 
+.agents-list .agent-list-status.is-question .agent-run-dot {
+  background: var(--vscode-charts-yellow, #cca700);
+  animation: harbor-run-dot-pulse 1.2s ease-in-out infinite;
+}
+
 .agents-list .agent-list-status.is-error .agent-run-dot {
   background: var(--vscode-errorForeground, #f14c4c);
 }
@@ -477,6 +482,10 @@ html[data-desktop-folder-drop] {
 
 .desktop-folder-run-dot[data-mode="auto"] {
   background: var(--mode-auto);
+}
+
+.desktop-folder-run-dot[data-status="question"] {
+  background: var(--vscode-charts-yellow, #cca700);
 }
 
 .desktop-folder-run-dot[data-status="error"] {
@@ -1916,6 +1925,129 @@ html.desktop-dock-open #workspaceShell {
   outline-offset: 0;
 }
 
+.desktop-browser-annotate.is-active {
+  background: var(--desktop-selected-background);
+  color: var(--vscode-foreground);
+}
+
+.desktop-browser-notes {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-sideBar-background);
+  font-size: 12px;
+}
+
+.desktop-browser-notes[hidden] {
+  display: none;
+}
+
+.desktop-browser-notes-list {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 140px;
+  overflow: auto;
+}
+
+.desktop-browser-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.desktop-browser-note-index {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  font: 600 11px/1 "JetBrains Mono", ui-monospace, monospace;
+}
+
+.desktop-browser-note-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.desktop-browser-note-comment {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-browser-note-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--vscode-descriptionForeground);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 11px;
+}
+
+.desktop-browser-note-remove,
+.desktop-browser-note-clear,
+.desktop-browser-note-send {
+  border: 1px solid var(--vscode-input-border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.desktop-browser-note-remove {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+}
+
+.desktop-browser-note-remove .material-symbols-outlined {
+  font-size: 14px;
+}
+
+.desktop-browser-note-remove:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.desktop-browser-notes-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.desktop-browser-note-send,
+.desktop-browser-note-clear {
+  padding: 4px 8px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.desktop-browser-note-send {
+  border-color: var(--vscode-button-background);
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+.desktop-browser-note-send:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+
 .desktop-browser-body {
   position: relative;
   flex: 1 1 auto;
@@ -2141,5 +2273,651 @@ html[data-shell="desktop"] .feed-turn-tip {
   .desktop-dock-tab-close {
     animation: none;
     transition: none;
+  }
+}
+
+/* —— Планировщик задач (desktop/ui/scheduler.ts) —— */
+.desktop-scheduler-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(20, 21, 24, 0.42);
+  backdrop-filter: blur(2px);
+}
+
+.desktop-scheduler-overlay[hidden] {
+  display: none;
+}
+
+.desktop-scheduler-dialog [hidden] {
+  display: none !important;
+}
+
+.desktop-scheduler-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(1040px, 100%);
+  height: min(760px, 100%);
+  min-height: 420px;
+  overflow: hidden;
+  border: 1px solid var(--vscode-editorWidget-border);
+  border-radius: 12px;
+  background: var(--vscode-editor-background);
+  color: var(--vscode-foreground);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.28);
+}
+
+.desktop-scheduler-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: 0 0 auto;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.desktop-scheduler-head-titles {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.desktop-scheduler-head-titles > .material-symbols-outlined {
+  font-size: 22px;
+}
+
+.desktop-scheduler-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.desktop-scheduler-sub,
+.desktop-scheduler-empty-sub {
+  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+}
+
+.desktop-scheduler-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.desktop-scheduler-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: 0 0 auto;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.desktop-scheduler-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.desktop-scheduler-filter select,
+.desktop-scheduler-field input,
+.desktop-scheduler-field select,
+.desktop-scheduler-field textarea {
+  font: inherit;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border);
+  border-radius: 6px;
+  padding: 5px 7px;
+}
+
+.desktop-scheduler-field textarea {
+  resize: vertical;
+  min-height: 84px;
+}
+
+.desktop-scheduler-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.desktop-scheduler-btn:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.desktop-scheduler-btn .material-symbols-outlined {
+  font-size: 17px;
+}
+
+.desktop-scheduler-btn-primary {
+  border-color: var(--vscode-button-background);
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+.desktop-scheduler-btn-primary:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+
+.desktop-scheduler-btn-danger {
+  color: var(--vscode-errorForeground);
+}
+
+.desktop-scheduler-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.desktop-scheduler-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.desktop-scheduler-icon-btn:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.desktop-scheduler-icon-btn .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.desktop-scheduler-layout {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.desktop-scheduler-list {
+  flex: 0 0 330px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  overflow: auto;
+  border-right: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-sideBar-background);
+}
+
+.desktop-scheduler-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 14px 16px;
+  overflow: auto;
+}
+
+.desktop-scheduler-card {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 8px;
+  background: var(--vscode-editor-background);
+  padding: 8px;
+}
+
+.desktop-scheduler-card.is-selected {
+  border-color: var(--desktop-selected-border);
+  background: var(--desktop-selected-background);
+}
+
+.desktop-scheduler-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.desktop-scheduler-card-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.desktop-scheduler-card-name {
+  font-weight: 600;
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.desktop-scheduler-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.desktop-scheduler-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--vscode-list-hoverBackground);
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-scheduler-chip.is-warn {
+  color: var(--vscode-errorForeground);
+}
+
+.desktop-scheduler-card-schedule {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.desktop-scheduler-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.desktop-scheduler-card-actions {
+  margin-left: auto;
+}
+
+.desktop-scheduler-next {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desktop-scheduler-switch {
+  position: relative;
+  width: 26px;
+  height: 15px;
+  flex: 0 0 auto;
+  margin-top: 2px;
+  cursor: pointer;
+}
+
+.desktop-scheduler-switch input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+
+.desktop-scheduler-switch span {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--vscode-panel-border);
+  transition: background 0.15s;
+}
+
+.desktop-scheduler-switch span::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--vscode-editor-background);
+  transition: transform 0.15s;
+}
+
+.desktop-scheduler-switch input:checked + span {
+  background: var(--vscode-button-background);
+}
+
+.desktop-scheduler-switch input:checked + span::after {
+  transform: translateX(11px);
+}
+
+.desktop-scheduler-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+  background: var(--vscode-list-hoverBackground);
+}
+
+.desktop-scheduler-status.is-success {
+  color: #1d7a3a;
+}
+
+.desktop-scheduler-status.is-error {
+  color: var(--vscode-errorForeground);
+}
+
+.desktop-scheduler-status.is-running {
+  color: var(--vscode-button-background);
+}
+
+.desktop-scheduler-status.is-muted,
+.desktop-scheduler-status.is-idle {
+  color: var(--vscode-descriptionForeground);
+}
+
+.desktop-scheduler-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 14px;
+  text-align: center;
+  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+}
+
+.desktop-scheduler-empty .material-symbols-outlined {
+  font-size: 26px;
+  opacity: 0.65;
+}
+
+.desktop-scheduler-empty--content {
+  height: 100%;
+  justify-content: center;
+}
+
+.desktop-scheduler-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.desktop-scheduler-detail-title {
+  font-size: 15px;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.desktop-scheduler-detail-sub {
+  margin-top: 2px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.desktop-scheduler-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.desktop-scheduler-section {
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.desktop-scheduler-section:last-child {
+  border-bottom: 0;
+}
+
+.desktop-scheduler-k {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 4px;
+  display: inline-block;
+}
+
+.desktop-scheduler-kv-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.desktop-scheduler-pre {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--vscode-sideBar-background);
+  border: 1px solid var(--vscode-panel-border);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.desktop-scheduler-last {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.desktop-scheduler-last .is-error-text {
+  color: var(--vscode-errorForeground);
+}
+
+.desktop-scheduler-history {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.desktop-scheduler-run {
+  padding: 7px 9px;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+.desktop-scheduler-run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.desktop-scheduler-run-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.desktop-scheduler-run-meta {
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+}
+
+.desktop-scheduler-run-summary {
+  margin-top: 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.desktop-scheduler-run-summary.is-error {
+  color: var(--vscode-errorForeground);
+}
+
+.desktop-scheduler-run-output {
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+.desktop-scheduler-run-output summary {
+  cursor: pointer;
+  color: var(--vscode-descriptionForeground);
+}
+
+.desktop-scheduler-run-output pre {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: var(--vscode-sideBar-background);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 200px;
+  overflow: auto;
+}
+
+.desktop-scheduler-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--vscode-textLink-foreground);
+  font: inherit;
+  cursor: pointer;
+}
+
+.desktop-scheduler-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.desktop-scheduler-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.desktop-scheduler-field > span {
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+}
+
+.desktop-scheduler-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.desktop-scheduler-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  align-self: flex-end;
+  padding-bottom: 6px;
+  font-size: 12px;
+}
+
+.desktop-scheduler-preview {
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: var(--vscode-sideBar-background);
+  border: 1px solid var(--vscode-panel-border);
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.desktop-scheduler-preview.is-error,
+.desktop-scheduler-form-error {
+  color: var(--vscode-errorForeground);
+}
+
+.desktop-scheduler-form-error {
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--vscode-errorForeground) 10%, transparent);
+  font-size: 12px;
+}
+
+.desktop-scheduler-toasts {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 260;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.desktop-scheduler-toast {
+  width: min(340px, calc(100vw - 28px));
+  padding: 9px 11px;
+  border: 1px solid var(--vscode-editorWidget-border);
+  border-radius: 8px;
+  background: var(--vscode-editorWidget-background);
+  color: var(--vscode-foreground);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  font-size: 12px;
+  transition: opacity 0.25s, transform 0.25s;
+  pointer-events: auto;
+}
+
+.desktop-scheduler-toast.is-error {
+  border-color: var(--vscode-errorForeground);
+}
+
+.desktop-scheduler-toast.is-hiding {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.desktop-scheduler-toast-title {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.desktop-scheduler-toast-body {
+  color: var(--vscode-descriptionForeground);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 760px) {
+  .desktop-scheduler-overlay {
+    padding: 8px;
+  }
+  .desktop-scheduler-layout {
+    flex-direction: column;
+  }
+  .desktop-scheduler-list {
+    flex: 0 0 auto;
+    max-height: 38%;
+    border-right: 0;
+    border-bottom: 1px solid var(--vscode-panel-border);
   }
 }

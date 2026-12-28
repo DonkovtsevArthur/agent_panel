@@ -940,6 +940,40 @@
       });
     }
   }
+
+  export function isDesktopShell() {
+    return document.documentElement.getAttribute("data-shell") === "desktop";
+  }
+
+  /**
+   * Desktop/веб: у headless-хоста нет нативного диалога выбора файлов —
+   * открываем локальный input[type=file] и отдаём файлы тем же путём, что
+   * drag&drop и вставка из буфера (host `attachFiles`).
+   */
+  export function pickDesktopFiles(onCancel) {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.style.display = "none";
+    document.body.appendChild(input);
+    let settled = false;
+    const finish = (cancelled) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      const files = cancelled ? [] : Array.from(input.files || []);
+      input.remove();
+      if (files.length) {
+        void ingestDroppedFiles(files);
+      } else if (typeof onCancel === "function") {
+        onCancel();
+      }
+    };
+    input.addEventListener("change", () => finish(false));
+    input.addEventListener("cancel", () => finish(true));
+    input.click();
+  }
   /**
    * Load-time side effects of 07-composer-dom.js (docs/ui-ts-remaining-work.md, §4).
    * Called from 23-panel-init.js in MODULES order — module bodies must stay

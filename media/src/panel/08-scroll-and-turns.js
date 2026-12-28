@@ -4,7 +4,7 @@
   import { BRANCH_ICON, CHECK_ICON, COPY_ICON, HEART_ICON, localizeModeMeta, MAX_PENDING_ATTACHMENTS, NEAR_BOTTOM_PX, REGENERATE_ICON } from "./04-i18n-apply.js";
   import { attachmentPayload } from "./05-composer-core.js";
   import { forceHarborUiRepaint } from "./06-jetbrains-polyfills.js";
-  import { attachmentLooksLikeImage, attachmentPreviewSrc, renderFileTypeChip } from "./07-composer-dom.js";
+  import { attachmentLooksLikeImage, attachmentPreviewSrc, isDesktopShell, pickDesktopFiles, renderFileTypeChip } from "./07-composer-dom.js";
   import { applyModeAccentToElement, DEFAULT_CHAT_MODES } from "./13-settings-persist-modes.js";
   import { shortModelChip } from "./14-agents-archive.js";
   import { escapeHtml } from "./lib/markdown-prep.js";
@@ -1388,7 +1388,13 @@
     closeEditPlusMenu();
     if (action === "file") {
       panelState.pickAttachmentsForEdit = true;
-      host.postMessage({ type: "pickAttachments" });
+      if (isDesktopShell()) {
+        pickDesktopFiles(() => {
+          panelState.pickAttachmentsForEdit = false;
+        });
+      } else {
+        host.postMessage({ type: "pickAttachments" });
+      }
     }
     return true;
   }

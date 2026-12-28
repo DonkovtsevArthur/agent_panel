@@ -1,6 +1,6 @@
 {
   "productName": "Harbor Desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "com.harbor.agents.desktop",
   "build": {
     "frontendDist": "../dist",
