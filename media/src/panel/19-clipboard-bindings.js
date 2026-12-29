@@ -720,7 +720,7 @@
       }
       if (
         target.closest(
-          "#settingsSystemPrompt, #settingsCommitPrompt, #settingsFontSize, #settingsSoundSuccessPath, #settingsSoundErrorPath"
+          "#settingsSystemPrompt, #settingsCommitPrompt, #settingsFontSize, #settingsSoundSuccessPath, #settingsSoundErrorPath, #settingsWorktreeDirectory, #settingsWorktreeBaseBranch, #settingsWorktreeBranchPrefix"
         )
       ) {
         if (target.closest("#settingsSystemPrompt")) {
@@ -742,7 +742,7 @@
       }
       if (
         target.closest(
-          "#settingsRejectUnauthorized, #settingsSoundNotificationsEnabled, #settingsSoundSuccess, #settingsSoundError, #settingsSoundSuccessPath, #settingsSoundErrorPath, #settingsSoundQuietEnabled, #settingsSoundQuietStart, #settingsSoundQuietEnd, #settingsSubagentsEnabled, #settingsSubagentsMaxConcurrent, #settingsSubagentsTimeoutMs, #settingsSubagentsMaxResultChars, #settingsSubagentsMaxDepth, #settingsParallelToolCallsEnabled, #settingsAutoCompactEnabled, #settingsPromptSuggestionsEnabled, #settingsToolsAutoApprove, #settingsApprovalReads, #settingsApprovalWeb, #settingsApprovalEdits, #settingsApprovalCommands, #settingsApprovalMcp, #settingsApprovalSubagents, #settingsApprovalPlan, #settingsCheckpointsEnabled, #settingsSelectionHintsEnabled, #settingsCommitScope, #settingsCommitLanguage, #settingsCommitModelList, #settingsVisionModelList, #settingsAppearanceTheme, #settingsAppearanceBrightness, #settingsAppearanceBackdrop"
+          "#settingsRejectUnauthorized, #settingsSoundNotificationsEnabled, #settingsSoundSuccess, #settingsSoundError, #settingsSoundSuccessPath, #settingsSoundErrorPath, #settingsSoundQuietEnabled, #settingsSoundQuietStart, #settingsSoundQuietEnd, #settingsSubagentsEnabled, #settingsSubagentsMaxConcurrent, #settingsSubagentsTimeoutMs, #settingsSubagentsMaxResultChars, #settingsSubagentsMaxDepth, #settingsParallelToolCallsEnabled, #settingsAutoCompactEnabled, #settingsPromptSuggestionsEnabled, #settingsToolsAutoApprove, #settingsApprovalReads, #settingsApprovalWeb, #settingsApprovalEdits, #settingsApprovalCommands, #settingsApprovalMcp, #settingsApprovalSubagents, #settingsApprovalPlan, #settingsCheckpointsEnabled, #settingsWorktreeEnabled, #settingsWorktreeDirectory, #settingsWorktreeBaseBranch, #settingsWorktreeBranchPrefix, #settingsSelectionHintsEnabled, #settingsCommitScope, #settingsCommitLanguage, #settingsCommitModelList, #settingsVisionModelList, #settingsAppearanceTheme, #settingsAppearanceBrightness, #settingsAppearanceBackdrop"
         )
       ) {
         if (target.closest("#settingsCommitModelList")) {

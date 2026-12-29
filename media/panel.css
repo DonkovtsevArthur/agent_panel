@@ -1119,6 +1119,7 @@ body.vscode-dark .md-pre .syntax-property {
   border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
   vertical-align: top;
   word-break: break-word;
+  text-align: left;
 }
 
 .msg.assistant .md-table tr:last-child .md-td {
@@ -2919,6 +2920,7 @@ body.vscode-dark .md-pre .syntax-property {
   border: 1px solid color-mix(in srgb, var(--vscode-foreground) 16%, transparent);
   vertical-align: top;
   word-break: break-word;
+  text-align: left;
 }
 
 .proposed-plan-body .md-table th.md-td {

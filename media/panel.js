@@ -4911,7 +4911,7 @@ ${t("worktreeRemoveDirtyConfirm")}`);
           return;
         }
         if (target.closest(
-          "#settingsSystemPrompt, #settingsCommitPrompt, #settingsFontSize, #settingsSoundSuccessPath, #settingsSoundErrorPath"
+          "#settingsSystemPrompt, #settingsCommitPrompt, #settingsFontSize, #settingsSoundSuccessPath, #settingsSoundErrorPath, #settingsWorktreeDirectory, #settingsWorktreeBaseBranch, #settingsWorktreeBranchPrefix"
         )) {
           if (target.closest("#settingsSystemPrompt")) {
             updateSystemPromptPreview();
@@ -4931,7 +4931,7 @@ ${t("worktreeRemoveDirtyConfirm")}`);
           return;
         }
         if (target.closest(
-          "#settingsRejectUnauthorized, #settingsSoundNotificationsEnabled, #settingsSoundSuccess, #settingsSoundError, #settingsSoundSuccessPath, #settingsSoundErrorPath, #settingsSoundQuietEnabled, #settingsSoundQuietStart, #settingsSoundQuietEnd, #settingsSubagentsEnabled, #settingsSubagentsMaxConcurrent, #settingsSubagentsTimeoutMs, #settingsSubagentsMaxResultChars, #settingsSubagentsMaxDepth, #settingsParallelToolCallsEnabled, #settingsAutoCompactEnabled, #settingsPromptSuggestionsEnabled, #settingsToolsAutoApprove, #settingsApprovalReads, #settingsApprovalWeb, #settingsApprovalEdits, #settingsApprovalCommands, #settingsApprovalMcp, #settingsApprovalSubagents, #settingsApprovalPlan, #settingsCheckpointsEnabled, #settingsSelectionHintsEnabled, #settingsCommitScope, #settingsCommitLanguage, #settingsCommitModelList, #settingsVisionModelList, #settingsAppearanceTheme, #settingsAppearanceBrightness, #settingsAppearanceBackdrop"
+          "#settingsRejectUnauthorized, #settingsSoundNotificationsEnabled, #settingsSoundSuccess, #settingsSoundError, #settingsSoundSuccessPath, #settingsSoundErrorPath, #settingsSoundQuietEnabled, #settingsSoundQuietStart, #settingsSoundQuietEnd, #settingsSubagentsEnabled, #settingsSubagentsMaxConcurrent, #settingsSubagentsTimeoutMs, #settingsSubagentsMaxResultChars, #settingsSubagentsMaxDepth, #settingsParallelToolCallsEnabled, #settingsAutoCompactEnabled, #settingsPromptSuggestionsEnabled, #settingsToolsAutoApprove, #settingsApprovalReads, #settingsApprovalWeb, #settingsApprovalEdits, #settingsApprovalCommands, #settingsApprovalMcp, #settingsApprovalSubagents, #settingsApprovalPlan, #settingsCheckpointsEnabled, #settingsWorktreeEnabled, #settingsWorktreeDirectory, #settingsWorktreeBaseBranch, #settingsWorktreeBranchPrefix, #settingsSelectionHintsEnabled, #settingsCommitScope, #settingsCommitLanguage, #settingsCommitModelList, #settingsVisionModelList, #settingsAppearanceTheme, #settingsAppearanceBrightness, #settingsAppearanceBackdrop"
         )) {
           if (target.closest("#settingsCommitModelList")) {
             readCommitMessageModelIdsFromDom();
@@ -15324,6 +15324,7 @@ ${a.preview || ""}`.toLowerCase();
       "modes",
       "language",
       "appearance",
+      "notifications",
       "commit",
       "mcp",
       "skills",
@@ -18164,7 +18165,11 @@ ${text}`;
   function argsPreviewFromToolText(text) {
     const raw = String(text || "").replace(/^⚙\s*/, "").trim();
     const match = raw.match(/^[a-zA-Z0-9_]+\(([\s\S]*)\)$/);
-    return match ? match[1] : "";
+    if (match) {
+      return match[1];
+    }
+    const partial = raw.match(/^[a-zA-Z0-9_]+\(([\s\S]*)/);
+    return partial ? partial[1] : "";
   }
   __name(argsPreviewFromToolText, "argsPreviewFromToolText");
   function toolStepMatchKey(name, argsPreview, label) {
@@ -20402,6 +20407,17 @@ ${text}`;
       if (match && String(match.dataset.stepId || "").startsWith("tool-text-")) {
         el = match;
         el.dataset.stepId = step.stepId;
+      } else if (!step.parentToolCallId) {
+        const twin = findToolStepByArgsPreview(
+          body,
+          step.name,
+          step.argsPreview,
+          true
+        );
+        if (twin) {
+          el = twin;
+          el.dataset.stepId = step.stepId;
+        }
       }
     }
     if (step.kind === "thinking") {
@@ -21023,6 +21039,34 @@ ${text}`;
     return null;
   }
   __name(findMatchingToolStep, "findMatchingToolStep");
+  function findToolStepByArgsPreview(body, name, argsPreview, twinsOnly) {
+    if (!body || !name) {
+      return null;
+    }
+    const wantName = canonicalToolName(name);
+    const wantArgs = String(argsPreview || "");
+    const cards = body.querySelectorAll(
+      ".agent-step[data-step-kind='tool'][data-tool-name]"
+    );
+    for (let i = cards.length - 1; i >= 0; i -= 1) {
+      const el = cards[i];
+      if (twinsOnly && !String(el.dataset.stepId || "").startsWith("tool-text-")) {
+        continue;
+      }
+      if (el.dataset.parentToolCallId) {
+        continue;
+      }
+      if (canonicalToolName(el.dataset.toolName) !== wantName) {
+        continue;
+      }
+      if (String(el.dataset.argsPreview || "") !== wantArgs) {
+        continue;
+      }
+      return el;
+    }
+    return null;
+  }
+  __name(findToolStepByArgsPreview, "findToolStepByArgsPreview");
   function dropRawToolRows(group) {
     const body = group?.querySelector(".tool-group-body");
     if (!body) {
@@ -21050,7 +21094,7 @@ ${text}`;
     const key = toolStepMatchKey(toolName, argsPreview, formatToolLine(text));
     const group = ensureActiveToolGroup();
     const body = group.querySelector(".tool-group-body");
-    const existing = findMatchingToolStep(body, key);
+    const existing = findMatchingToolStep(body, key) || findToolStepByArgsPreview(body, toolName, argsPreview, false);
     if (existing) {
       if (typeof index === "number") {
         existing.dataset.index = String(index);

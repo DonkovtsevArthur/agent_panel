@@ -51,7 +51,14 @@
   function argsPreviewFromToolText(text) {
     const raw = String(text || "").replace(/^⚙\s*/, "").trim();
     const match = raw.match(/^[a-zA-Z0-9_]+\(([\s\S]*)\)$/);
-    return match ? match[1] : "";
+    if (match) {
+      return match[1];
+    }
+    // Truncated preview ("⚙ name({...…") — no closing paren. Keep the raw
+    // tail so the twin carries the exact args preview of its structured step
+    // (the adoption fallback in upsertAgentStep matches on that string).
+    const partial = raw.match(/^[a-zA-Z0-9_]+\(([\s\S]*)/);
+    return partial ? partial[1] : "";
   }
 
   function toolStepMatchKey(name, argsPreview, label) {
@@ -2923,6 +2930,22 @@
       if (match && String(match.dataset.stepId || "").startsWith("tool-text-")) {
         el = match;
         el.dataset.stepId = step.stepId;
+      } else if (!step.parentToolCallId) {
+        // Adoption fallback: "⚙ name(args)" twins of tools whose args carry no
+        // path-like field (tools_activate, mcp, …) get an empty match key and
+        // never merge above — the twin and its structured step would render as
+        // two identical cards. The twin is created from the very same host line
+        // that carries this args preview, so match it exactly.
+        const twin = findToolStepByArgsPreview(
+          body,
+          step.name,
+          step.argsPreview,
+          true
+        );
+        if (twin) {
+          el = twin;
+          el.dataset.stepId = step.stepId;
+        }
       }
     }
 
@@ -3732,6 +3755,44 @@
     return null;
   }
 
+  /**
+   * Tool card with exactly this name + args preview. Used when the match key
+   * is empty (args carry no path-like field — tools_activate, mcp, …) and the
+   * key-based merge cannot work. Newest match first: the twin of the current
+   * call is always the latest one. Sub-agent child cards are never matched —
+   * their steps carry parentToolCallId and have no text twins.
+   */
+  function findToolStepByArgsPreview(body, name, argsPreview, twinsOnly) {
+    if (!body || !name) {
+      return null;
+    }
+    const wantName = canonicalToolName(name);
+    const wantArgs = String(argsPreview || "");
+    const cards = body.querySelectorAll(
+      ".agent-step[data-step-kind='tool'][data-tool-name]"
+    );
+    for (let i = cards.length - 1; i >= 0; i -= 1) {
+      const el = cards[i];
+      if (
+        twinsOnly &&
+        !String(el.dataset.stepId || "").startsWith("tool-text-")
+      ) {
+        continue;
+      }
+      if (el.dataset.parentToolCallId) {
+        continue;
+      }
+      if (canonicalToolName(el.dataset.toolName) !== wantName) {
+        continue;
+      }
+      if (String(el.dataset.argsPreview || "") !== wantArgs) {
+        continue;
+      }
+      return el;
+    }
+    return null;
+  }
+
   function dropRawToolRows(group) {
     const body = group?.querySelector(".tool-group-body");
     if (!body) {
@@ -3764,7 +3825,9 @@
     const key = toolStepMatchKey(toolName, argsPreview, formatToolLine(text));
     const group = ensureActiveToolGroup();
     const body = group.querySelector(".tool-group-body");
-    const existing = findMatchingToolStep(body, key);
+    const existing =
+      findMatchingToolStep(body, key) ||
+      findToolStepByArgsPreview(body, toolName, argsPreview, false);
     if (existing) {
       if (typeof index === "number") {
         existing.dataset.index = String(index);

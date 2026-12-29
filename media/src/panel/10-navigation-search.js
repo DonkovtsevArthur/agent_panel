@@ -39,6 +39,7 @@
       "modes",
       "language",
       "appearance",
+      "notifications",
       "commit",
       "mcp",
       "skills",
