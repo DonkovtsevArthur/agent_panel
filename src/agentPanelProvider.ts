@@ -99,7 +99,15 @@ import {
   isAbortNoticeText,
   reasonFromAbortSignal,
 } from "./abortReason";
-import { commitTurnPair } from "./runtime/turnTranscript";
+import {
+  ChatRunSerializer,
+  commitTurnPair,
+  fillAbortedTurnSlot,
+  fillTurnSlot,
+  planTurnTerminal,
+  type ChatRunTicket,
+} from "./runtime/turnTranscript";
+import { logTimingLine } from "./turnTimingLog";
 import { reloadEditorsAfterCheckpointRestore } from "./checkpointEditors";
 import {
   expandUserSlashCommand,
@@ -1964,10 +1972,17 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     await this.postInit();
   }
 
+  /**
+   * Сериализация запусков чата (SDD-HIST-001, FR-HST-03): каждый запуск
+   * резолвит `settled` в `finally` после терминального персиста транскрипта.
+   */
+  private readonly chatRunSerializer = new ChatRunSerializer();
+
   private beginChatRun(chatId: string): {
     controller: AbortController;
     token: number;
     workspaceGeneration: number;
+    turnTicket: ChatRunTicket;
   } {
     this.abortChatRun(chatId, "new-run");
     retainChatSession(chatId);
@@ -1980,6 +1995,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       controller,
       token,
       workspaceGeneration: this.workspaceGeneration,
+      turnTicket: this.chatRunSerializer.begin(chatId),
     };
   }
 
@@ -2023,8 +2039,14 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       controller: AbortController;
       token: number;
       workspaceGeneration: number;
+      turnTicket?: ChatRunTicket;
     }
   ): void {
+    // SDD-HIST-001 (FR-HST-03): терминальный персист транскрипта уже сделан —
+    // резолвим `settled`, чтобы следующий запуск чата снапшотил свежую
+    // историю. Идемпотентно и НЕ зависит от владения: superseded-ход тоже
+    // завершается и дозаписывает свой слот дельтой.
+    run.turnTicket?.settle();
     // Clear even when the signal is aborted — otherwise a mid-turn abort that
     // did not go through abortChatRun could leave chatRuns stuck "running".
     if (!this.isChatRunOwned(chatId, run)) {
@@ -2137,9 +2159,45 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       totalOutputTokens?: number;
       totalCacheReadTokens?: number;
       totalCacheWriteTokens?: number;
+      /** SDD-HIST-001: индекс assistant-слота этого хода. */
+      turnSlot: number;
+      /** SDD-HIST-001: текст user-сообщения хода (фолбэк дельта-записи). */
+      userText: string;
     },
-    abortSignal?: AbortSignal
+    abortSignal?: AbortSignal,
+    ownership: { owned: boolean; hasNewRun: boolean } = {
+      owned: true,
+      hasNewRun: false,
+    }
   ): void {
+    const lang = resolveUiLanguage(getConfig().language);
+    const signalCode = reasonFromAbortSignal(abortSignal) || "user-stop";
+    // SDD-HIST-001 (Д-3/FR-HST-02): слот хода финализируется на ЛЮБОМ
+    // терминальном пути — частичный ответ прерванного хода не выбрасывается,
+    // под ним abort-notice (US-1: best-effort «ответ/уведомление»).
+    fillAbortedTurnSlot(snapshot.history, snapshot.turnSlot, {
+      userText: snapshot.userText,
+      lang,
+      code: signalCode,
+    });
+    // Race guard «продолжи» поверх идущего хода (Д-3): новый раннер уже
+    // владеет чатом — дозаписываем транскрипт дельтой по своему слоту и молчим
+    // в webview (никаких stopped/idle/splice шагов от старого хода), но обмен
+    // больше не выбрасывается: следующий ход видит его в истории.
+    const plan = planTurnTerminal({
+      outcome: "abort",
+      owned: ownership.owned,
+      hasNewRun: ownership.hasNewRun,
+    });
+    if (plan.persist === "delta") {
+      this.persistTurnSlotDelta(
+        chatId,
+        snapshot.history,
+        snapshot.turnSlot,
+        snapshot.userText
+      );
+      return;
+    }
     const todoIx = runUiMessages.findIndex(
       (m) =>
         m.role === "tool" &&
@@ -2177,8 +2235,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
 
     // onAssistant is gated on !aborted, so Stop never delivered the finale
     // bubble — surface the reason here from the AbortSignal / history.
-    const lang = resolveUiLanguage(getConfig().language);
-    const signalCode = reasonFromAbortSignal(abortSignal) || "user-stop";
     const fromHistory = [...snapshot.history]
       .reverse()
       .find((m) => m.role === "assistant");
@@ -2259,6 +2315,33 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       this.postRegenerateState();
       this.postChat({ type: "stopped", chatId });
     }
+  }
+
+  /**
+   * SDD-HIST-001 (Д-3/FR-HST-02): дельта-запись слота superseded-хода —
+   * заменяем свой assistant-слот в store по индексу пары, зафиксированному на
+   * старте хода, а не перезаписываем историю wholesale: чужой хвост (нового
+   * раннера) не трогается. Это же защита таймаут-фолбэка сериализации.
+   */
+  private persistTurnSlotDelta(
+    chatId: string,
+    runHistory: ChatMessage[],
+    turnSlot: number,
+    userText: string
+  ): void {
+    const text = String(runHistory[turnSlot]?.content ?? "");
+    const targets = new Set<ChatMessage[]>([runHistory]);
+    const storeHistory = this.store.chats[chatId]?.history;
+    if (Array.isArray(storeHistory)) {
+      targets.add(storeHistory);
+    }
+    if (this.isActiveChat(chatId) && Array.isArray(this.history)) {
+      targets.add(this.history);
+    }
+    for (const target of targets) {
+      fillTurnSlot(target, turnSlot, text, { userText });
+    }
+    void this.writeStoreOnly();
   }
 
   private saveSession(): void {
@@ -4640,10 +4723,29 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       return;
     }
 
+    // Own the chat run before any await so persistActiveChat won't stomp
+    // uiMessages with a wrong-chat snapshot while attachments are writing.
+    const runRef = this.beginChatRun(runChatId);
+    const currentRun = runRef.controller;
+    // SDD-HIST-001 (FR-HST-03): запуски чата сериализованы — новый запуск
+    // дожидается терминального персиста предыдущего хода (bounded wait ~2 с,
+    // NFR-05); по таймауту идём дальше со старым поведением + диагностика,
+    // а дельта-запись слота старого хода (planTurnTerminal) защищает его
+    // транскрипт от перезаписи.
+    const drain = await runRef.turnTicket.awaitPrevious();
+    if (drain.timedOut) {
+      logTimingLine(
+        `[turn] chat=${String(runChatId).slice(0, 12)} drain wait timed out after ${drain.waitedMs} ms — стартуем без дозаписи предыдущего хода (SDD-HIST-001)`
+      );
+    }
+
     const sourceChat = this.store.chats[runChatId];
-    // Snapshot BEFORE any await. Reading this.history/uiMessages after a yield
-    // can pick up another chat after the user switches, and syncRunChat would
-    // then overwrite runChatId with the wrong transcript (user bubbles vanish).
+    // Snapshot BEFORE any await (the bounded previous-turn drain wait above is
+    // the one allowed exception — FR-HST-01/FR-HST-03: старый ход к этому
+    // моменту уже дозаписал свой транскрипт). Reading this.history/uiMessages
+    // after a yield can pick up another chat after the user switches, and
+    // syncRunChat would then overwrite runChatId with the wrong transcript
+    // (user bubbles vanish).
     let runHistory: ChatMessage[] = this.isActiveChat(runChatId)
       ? this.history.slice()
       : (sourceChat.history || []).slice();
@@ -4804,10 +4906,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       });
     }
 
-    // Own the chat run before any await so persistActiveChat won't stomp
-    // uiMessages with a wrong-chat snapshot while attachments are writing.
-    const runRef = this.beginChatRun(runChatId);
-    const currentRun = runRef.controller;
     // Refresh Keycloak access token (30 min TTL) before talking to the
     // gateway. Started here so it overlaps the attachment writes and slash
     // expansion below (a cached token resolves immediately) — but it no
@@ -5454,16 +5552,11 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       // the write — finalize + persist the partial turn directly so it
       // survives reload and a follow-up "continue" sees it in history.
       if (currentRun.signal.aborted) {
-        // Race guard: if "продолжи" already started a newer run (chatRuns has
-        // a new controller for this chat), the old draining turn must NOT
-        // post "stopped" or splice tool rows — that would kill the new run's
-        // preloader and reset visible steps. Bail out silently instead.
-        if (
-          !this.isChatRunOwned(runChatId, runRef) &&
-          this.chatRuns.has(runChatId)
-        ) {
-          return;
-        }
+        // SDD-HIST-001 (Д-3/FR-HST-02): прежний race guard («продолжи» поверх
+        // идущего хода → молча bail out и выбросить транскрипт) заменён
+        // честной финализацией: superseded-ход дозаписывает свой слот дельтой
+        // и молчит в webview (зона нового раннера: без "stopped"/splice шагов),
+        // Stop без resend — как раньше, с abort-notice в UI.
         this.finalizeAbortedTurn(
           runChatId,
           runUiMessages,
@@ -5477,8 +5570,14 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
             totalOutputTokens: runTotalOutputTokens,
             totalCacheReadTokens: runTotalCacheReadTokens,
             totalCacheWriteTokens: runTotalCacheWriteTokens,
+            turnSlot: runTurnSlot,
+            userText: promptText,
           },
-          currentRun.signal
+          currentRun.signal,
+          {
+            owned: this.isChatRunOwned(runChatId, runRef),
+            hasNewRun: this.chatRuns.has(runChatId),
+          }
         );
         return;
       }
@@ -5499,8 +5598,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       }
     } catch (error) {
       const owned = this.isChatRunOwned(runChatId, runRef);
-      const superseded =
-        !owned && this.chatRuns.get(runChatId) !== runRef.controller;
       const rawMessage =
         error instanceof Error ? error.message : String(error);
       const transportKind = classifyModelFallbackError(error)?.kind;
@@ -5516,12 +5613,9 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       }
 
       if (aborted) {
-        // Race guard (same as success path): if a newer run already started
-        // (e.g. "продолжи" after Stop), don't post "stopped" / splice UI —
-        // the new run owns the chat now.
-        if (!owned && this.chatRuns.has(runChatId)) {
-          return;
-        }
+        // SDD-HIST-001 (Д-3/FR-HST-02): честная финализация вместо молчаливого
+        // bail out — superseded-ход дозаписывает свой слот дельтой и молчит в
+        // webview (решает planTurnTerminal внутри finalizeAbortedTurn).
         this.finalizeAbortedTurn(
           runChatId,
           runUiMessages,
@@ -5535,14 +5629,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
             totalOutputTokens: runTotalOutputTokens,
             totalCacheReadTokens: runTotalCacheReadTokens,
             totalCacheWriteTokens: runTotalCacheWriteTokens,
+            turnSlot: runTurnSlot,
+            userText: promptText,
           },
-          currentRun.signal
+          currentRun.signal,
+          { owned, hasNewRun: this.chatRuns.has(runChatId) }
         );
-        return;
-      }
-
-      // A newer run replaced this one — do not paint error into the new turn.
-      if (superseded) {
         return;
       }
 
@@ -5562,6 +5654,24 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
             : `Connection to the model was interrupted: ${reason}. Send the request again.`;
         }
       }
+      // SDD-HIST-001 (Д-4/FR-HST-02): слот упавшего хода заполняется текстом
+      // ошибки (тот же текст, что error-бабл — решение №3): user-сообщение
+      // хода остаётся в истории и после пересоздания сессии.
+      fillTurnSlot(runHistory, runTurnSlot, messageText, { userText: promptText });
+
+      // A newer run replaced this one (Д-3): do not paint error into the new
+      // turn — только дельта-персист своего слота (чужой хвост нового раннера
+      // не трогаем), webview молчит.
+      const plan = planTurnTerminal({
+        outcome: "error",
+        owned,
+        hasNewRun: this.chatRuns.has(runChatId),
+      });
+      if (plan.persist === "delta") {
+        this.persistTurnSlotDelta(runChatId, runHistory, runTurnSlot, promptText);
+        return;
+      }
+
       const detail = providerErrorDetail(error, messageText);
       const lastUi = runUiMessages[runUiMessages.length - 1];
       if (
@@ -5905,6 +6015,9 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     }
 
     const runRef = this.beginChatRun(runChatId);
+    // SDD-HIST-001 (FR-HST-03): дожидаемся терминального персиста предыдущего
+    // запуска чата (bounded), чтобы прогон коммита не перетёр его снапшот.
+    await runRef.turnTicket.awaitPrevious();
     let runUiMessages = this.isViewingChat(runChatId)
       ? this.uiMessages
       : [...(this.store.chats[runChatId]?.uiMessages || [])];
@@ -6029,8 +6142,10 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     } finally {
       if (this.isChatRunCurrent(runChatId, runRef)) {
         this.postChat({ type: "idle", chatId: runChatId });
-        this.finishChatRun(runChatId, runRef);
       }
+      // SDD-HIST-001 (FR-HST-03): settle внутри идемпотентен и не зависит от
+      // владения — прогон завершается и когда его уже сменил новый запуск.
+      this.finishChatRun(runChatId, runRef);
     }
   }
 

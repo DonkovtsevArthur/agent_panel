@@ -18,6 +18,11 @@
  * (tests/turnHistoryContinuity.test.js, tests/piSessionSeed.test.js).
  */
 import type { ChatMessage } from "../openaiTypes";
+import type { UiLanguage } from "../i18n";
+import {
+  formatAbortedAssistantText,
+  harborAbortInfoFromCode,
+} from "../abortReason";
 
 // ---------------------------------------------------------------------------
 // Слоты транскрипта (ADR-1)
@@ -221,4 +226,150 @@ export function sessionSeedMessages(
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Терминальные пути (ADR-2, FR-HST-02/03/06)
+// ---------------------------------------------------------------------------
+
+export type TurnOutcome = "success" | "abort" | "error";
+
+export interface TurnTerminalPlan {
+  /**
+   * Слот хода к концу пути заполнен: success — это делает
+   * `finalizeAssistantAnswer`, abort/error — хост (`fillAbortedTurnSlot` /
+   * `fillTurnSlot`), потому что на этих путях финал рантайма не выполнялся.
+   */
+  fillSlot: boolean;
+  /**
+   * `delta` — superseded-ход пишет только свой слот (дельтой по индексу пары),
+   * `wholesale` — обычный персист снапшота хода, как раньше.
+   */
+  persist: "wholesale" | "delta";
+  /**
+   * `silent` — superseded-ход не постит в webview (зона race guard нового
+   * раннера: никаких assistantDone / runFinished / idle / splice шагов).
+   */
+  ui: "normal" | "silent";
+}
+
+/**
+ * План терминального пути хода (Д-3): единая семантика success / abort /
+ * error / superseded для обоих хостов (FR-HST-06) — VS Code раньше молча
+ * `return`-ил без записи транскрипта, WebStorm пытался finalize, но сам
+ * выходил при живом новом раннере.
+ */
+export function planTurnTerminal(input: {
+  outcome: TurnOutcome;
+  /** Этот запуск всё ещё владеет чатом (не superseded и не снят). */
+  owned: boolean;
+  /** В чате уже зарегистрирован более новый запуск. */
+  hasNewRun: boolean;
+}): TurnTerminalPlan {
+  const superseded = input.hasNewRun && !input.owned;
+  if (superseded) {
+    return { fillSlot: true, persist: "delta", ui: "silent" };
+  }
+  return { fillSlot: true, persist: "wholesale", ui: "normal" };
+}
+
+/** Abort-notice уже в конце слота — повторная финализация ничего не пишет. */
+const ABORT_NOTICE_TAIL = /\((?:остановлено|stopped)(?:: [^)]*)?\)\s*$/i;
+
+/**
+ * Финализация слота прерванного хода (Stop / new-run / regenerate …):
+ * частичный ответ прерванного хода не выбрасывается (US-1 — best-effort
+ * «ответ/уведомление»), под ним — существующий abort-notice
+ * (`formatAbortedAssistantText`, тот же текст, что видит пользователь).
+ * Идемпотентно: notice у хвоста слота не дублируется.
+ */
+export function fillAbortedTurnSlot(
+  history: ChatMessage[],
+  slotIndex: number,
+  options: { userText?: string; lang: UiLanguage; code: string }
+): number {
+  const current = String(history[slotIndex]?.content ?? "").trim();
+  const notice = formatAbortedAssistantText(
+    options.lang,
+    harborAbortInfoFromCode(options.code || "unknown")
+  );
+  const text = !current
+    ? notice
+    : ABORT_NOTICE_TAIL.test(current)
+      ? current
+      : `${current}\n\n${notice}`;
+  return fillTurnSlot(history, slotIndex, text, { userText: options.userText });
+}
+
+/**
+ * Bound ожидания терминального персиста предыдущего хода (NFR-05, ~2 с):
+ * по таймауту новый запуск идёт дальше со старым поведением + диагностикой.
+ */
+export const CHAT_TURN_DRAIN_WAIT_MS = 2000;
+
+export interface ChatRunTicket {
+  /**
+   * Дождаться терминального персиста предыдущего запуска этого чата
+   * (FR-HST-03). Ожидание ограничено `timeoutMs` (по умолчанию
+   * {@link CHAT_TURN_DRAIN_WAIT_MS}); `timedOut` — сигнал диагностике.
+   */
+  awaitPrevious(timeoutMs?: number): Promise<{ waitedMs: number; timedOut: boolean }>;
+  /**
+   * Запуск дозаписал свой транскрипт (вызывается в `finally` после
+   * терминального персиста). Идемпотентно.
+   */
+  settle(): void;
+}
+
+/**
+ * Сериализация запусков одного чата (ADR-2): каждый запуск резолвит
+ * `settled` в своём `finally` ПОСЛЕ финализации транскрипта, следующий
+ * запуск дожидается его (bounded) и только затем снапшотит историю — гонка
+ * «продолжи» устранена сериализацией, а не персистом.
+ */
+export class ChatRunSerializer {
+  private readonly tail = new Map<
+    string,
+    { promise: Promise<void>; resolve: () => void }
+  >();
+
+  begin(chatId: string): ChatRunTicket {
+    const previous = this.tail.get(chatId);
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => {
+      resolve = r;
+    });
+    this.tail.set(chatId, { promise, resolve });
+    let settled = false;
+    return {
+      awaitPrevious: async (timeoutMs = CHAT_TURN_DRAIN_WAIT_MS) => {
+        const startedAt = Date.now();
+        if (!previous) {
+          return { waitedMs: 0, timedOut: false };
+        }
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<"timeout">((r) => {
+          timer = setTimeout(() => r("timeout"), Math.max(0, timeoutMs));
+        });
+        const outcome = await Promise.race([
+          previous.promise.then(() => "settled" as const),
+          timeout,
+        ]);
+        if (timer) {
+          clearTimeout(timer);
+        }
+        return {
+          waitedMs: Date.now() - startedAt,
+          timedOut: outcome === "timeout",
+        };
+      },
+      settle: () => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        resolve();
+      },
+    };
+  }
 }

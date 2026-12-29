@@ -171,7 +171,14 @@ import {
   isAbortNoticeText,
   reasonFromAbortSignal,
 } from "./abortReason";
-import { commitTurnPair } from "./runtime/turnTranscript";
+import {
+  ChatRunSerializer,
+  commitTurnPair,
+  fillAbortedTurnSlot,
+  fillTurnSlot,
+  planTurnTerminal,
+} from "./runtime/turnTranscript";
+import { logTimingLine } from "./turnTimingLog";
 import { modePhaseStatusLabel, modeThinkingLabel } from "./modes";
 import { applyHarborTlsPolicy } from "./tlsPolicy";
 import type { FileEditStat } from "./diffStats";
@@ -3306,13 +3313,43 @@ export class HeadlessPanelHost {
       selectedMode: string;
       contextTokens: number;
       lastAgentEditedPaths?: string[];
+      /** SDD-HIST-001: индекс assistant-слота этого хода. */
+      turnSlot: number;
+      /** SDD-HIST-001: текст user-сообщения хода (фолбэк дельта-записи). */
+      userText: string;
     },
-    abortSignal?: AbortSignal
+    abortSignal?: AbortSignal,
+    ownership: { owned: boolean; hasNewRun: boolean } = {
+      owned: true,
+      hasNewRun: false,
+    }
   ): void {
+    const lang = resolveUiLanguage(getConfig().language);
+    const signalCode = reasonFromAbortSignal(abortSignal) || "user-stop";
+    // SDD-HIST-001 (Д-3/FR-HST-02, VS Code parity): слот хода финализируется
+    // на ЛЮБОМ терминальном пути — частичный ответ прерванного хода не
+    // выбрасывается, под ним abort-notice (US-1).
+    fillAbortedTurnSlot(snapshot.history, snapshot.turnSlot, {
+      userText: snapshot.userText,
+      lang,
+      code: signalCode,
+    });
     // A newer run already owns this chat (Stop → immediate resend, edit+rerun):
     // its snapshot, run state and webview busy belong to it — ours must not
-    // clobber them.
-    if (this.chatRuns.has(chatId)) {
+    // clobber them. SDD-HIST-001 (Д-3): но транскрипт дозаписываем дельтой по
+    // своему слоту (обмен больше не выбрасывается), webview молчит.
+    const plan = planTurnTerminal({
+      outcome: "abort",
+      owned: ownership.owned,
+      hasNewRun: ownership.hasNewRun,
+    });
+    if (plan.persist === "delta") {
+      this.persistTurnSlotDelta(
+        chatId,
+        snapshot.history,
+        snapshot.turnSlot,
+        snapshot.userText
+      );
       return;
     }
     // Find and remove the todo plan card (may be anywhere in the array).
@@ -3352,8 +3389,6 @@ export class HeadlessPanelHost {
     }
 
     // onAssistant is gated on !aborted — surface the stop reason here.
-    const lang = resolveUiLanguage(getConfig().language);
-    const signalCode = reasonFromAbortSignal(abortSignal) || "user-stop";
     const fromHistory = [...snapshot.history]
       .reverse()
       .find((m) => m.role === "assistant");
@@ -3433,6 +3468,34 @@ export class HeadlessPanelHost {
       this.post({ type: "stopped", chatId });
       this.post({ type: "idle", chatId });
     }
+  }
+
+  /**
+   * SDD-HIST-001 (Д-3/FR-HST-02, VS Code parity): дельта-запись слота
+   * superseded-хода — заменяем свой assistant-слот в store по индексу пары,
+   * зафиксированному на старте хода, а не перезаписываем историю wholesale:
+   * чужой хвост (нового раннера) не трогается. Защита таймаут-фолбэка
+   * сериализации.
+   */
+  private persistTurnSlotDelta(
+    chatId: string,
+    runHistory: ChatMessage[],
+    turnSlot: number,
+    userText: string
+  ): void {
+    const text = String(runHistory[turnSlot]?.content ?? "");
+    const targets = new Set<ChatMessage[]>([runHistory]);
+    const storeHistory = this.store.chats[chatId]?.history;
+    if (Array.isArray(storeHistory)) {
+      targets.add(storeHistory);
+    }
+    if (this.store.activeChatId === chatId && Array.isArray(this.history)) {
+      targets.add(this.history);
+    }
+    for (const target of targets) {
+      fillTurnSlot(target, turnSlot, text, { userText });
+    }
+    this.persist();
   }
 
   private async onEditUserMessage(msg: {
@@ -3664,6 +3727,12 @@ export class HeadlessPanelHost {
     return { ok: true, count: 0 };
   }
 
+  /**
+   * Сериализация запусков чата (SDD-HIST-001, FR-HST-03) — VS Code parity:
+   * каждый запуск резолвит `settled` в `finally` после терминального персиста.
+   */
+  private readonly chatRunSerializer = new ChatRunSerializer();
+
   private async onSend(msg: {
     text?: unknown;
     model?: unknown;
@@ -3775,6 +3844,28 @@ export class HeadlessPanelHost {
       auth: modelEndpoint.auth,
     });
 
+    // Own the run before the first syncRunChat call — syncRunChat checks
+    // runActive(), and runActive must already be initialized there (TDZ).
+    // Replaces any zombie run still registered for this chat.
+    // SDD-HIST-001 (FR-HST-03, VS Code parity): запуски чата сериализованы —
+    // после abort старого хода дожидаемся его терминального персиста
+    // (bounded wait ~2 с, NFR-05) и только затем снапшотим копии.
+    const turnTicket = this.chatRunSerializer.begin(runChatId);
+    const ac = new AbortController();
+    /** False after Stop (signal.aborted) or after a newer run replaced us. */
+    const runActive = (): boolean =>
+      !ac.signal.aborted && this.chatRuns.get(runChatId) === ac;
+    this.abortChatRun(runChatId, "new-run");
+    this.chatRuns.set(runChatId, ac);
+    this.chatRunStartedAt.set(runChatId, Date.now());
+    retainChatSession(runChatId);
+    const drain = await turnTicket.awaitPrevious();
+    if (drain.timedOut) {
+      logTimingLine(
+        `[turn] chat=${String(runChatId).slice(0, 12)} drain wait timed out after ${drain.waitedMs} ms — стартуем без дозаписи предыдущего хода (SDD-HIST-001)`
+      );
+    }
+
     // Copies pinned to runChatId — do not re-read this.history after awaits.
     let runHistory = (
       this.store.activeChatId === runChatId
@@ -3828,18 +3919,6 @@ export class HeadlessPanelHost {
       }
       this.post({ ...message, chatId: runChatId });
     };
-
-    // Own the run before the first syncRunChat call — syncRunChat checks
-    // runActive(), and runActive must already be initialized there (TDZ).
-    // Replaces any zombie run still registered for this chat.
-    const ac = new AbortController();
-    /** False after Stop (signal.aborted) or after a newer run replaced us. */
-    const runActive = (): boolean =>
-      !ac.signal.aborted && this.chatRuns.get(runChatId) === ac;
-    this.abortChatRun(runChatId, "new-run");
-    this.chatRuns.set(runChatId, ac);
-    this.chatRunStartedAt.set(runChatId, Date.now());
-    retainChatSession(runChatId);
 
     if (!msg.hideUser) {
       const userUi: UiMessage = {
@@ -4243,7 +4322,9 @@ export class HeadlessPanelHost {
       // Race guard: if Stop+continue already started a newer run, the old
       // draining turn must not post assistantDone / runFinished / idle —
       // that would kill the new run's preloader and reset visible steps.
-      // Clean up transient rows and persist so the aborted turn survives reload.
+      // SDD-HIST-001 (Д-3/FR-HST-02): транскрипт при этом дозаписывается
+      // дельтой (внутри finalizeAbortedTurn по planTurnTerminal), обмен
+      // переживает reload и виден следующему ходу.
       if (!runActive()) {
         this.finalizeAbortedTurn(
           runChatId,
@@ -4257,8 +4338,14 @@ export class HeadlessPanelHost {
               ? [...new Set(editedPaths)]
               : this.store.chats[runChatId]?.lastAgentEditedPaths,
             contextTokens: runContextTokens,
+            turnSlot: runTurnSlot,
+            userText: text,
           },
-          ac.signal
+          ac.signal,
+          {
+            owned: runActive(),
+            hasNewRun: this.chatRuns.has(runChatId),
+          }
         );
         return { ok: true };
       }
@@ -4292,7 +4379,8 @@ export class HeadlessPanelHost {
         message === "aborted";
       // Race guard: if a newer run started (Stop+continue), do not post
       // runFailed / set error state — the new run owns the chat now.
-      // Clean up transient rows and persist so the aborted turn survives reload.
+      // SDD-HIST-001 (Д-3/FR-HST-02): транскрипт дозаписывается дельтой
+      // внутри finalizeAbortedTurn — обмен переживает reload (VS Code parity).
       if (aborted && !runActive()) {
         this.finalizeAbortedTurn(
           runChatId,
@@ -4303,8 +4391,14 @@ export class HeadlessPanelHost {
             selectedModel: model,
             selectedMode: agentMode,
             contextTokens: runContextTokens,
+            turnSlot: runTurnSlot,
+            userText: text,
           },
-          ac.signal
+          ac.signal,
+          {
+            owned: runActive(),
+            hasNewRun: this.chatRuns.has(runChatId),
+          }
         );
         return { ok: true };
       }
@@ -4351,6 +4445,21 @@ export class HeadlessPanelHost {
           lang === "ru"
             ? `Провайдер «${label}»: требуется авторизация. Авто-refresh токена даёт плагин gennadiy-provider — установите его в Settings → Plugins (или войдите в Settings → Providers & Models → «${label}»).`
             : `Provider “${label}”: authorization required. Install the gennadiy-provider plugin (Settings → Plugins) for auto-refresh — or sign in from Settings → Providers & Models → “${label}”.`;
+      }
+      // SDD-HIST-001 (Д-4/FR-HST-02): слот упавшего хода заполняется текстом
+      // ошибки (тот же, что error-бабл — решение №3): user-сообщение хода
+      // остаётся в истории и после пересоздания сессии (VS Code parity).
+      fillTurnSlot(runHistory, runTurnSlot, messageText, { userText: text });
+      // SDD-HIST-001 (Д-3/FR-HST-02): superseded-ход (новый раннер владеет
+      // чатом) — только дельта-персист своего слота, UI молчит.
+      const plan = planTurnTerminal({
+        outcome: "error",
+        owned: runActive(),
+        hasNewRun: this.chatRuns.has(runChatId),
+      });
+      if (plan.persist === "delta") {
+        this.persistTurnSlotDelta(runChatId, runHistory, runTurnSlot, text);
+        return { ok: false, error: message };
       }
       runUiMessages = [
         ...runUiMessages,
@@ -4400,6 +4509,10 @@ export class HeadlessPanelHost {
         previousChatId: runChatId,
         nextChatId: this.store.activeChatId,
       });
+      // SDD-HIST-001 (FR-HST-03): терминальный персист транскрипта сделан —
+      // резолвим `settled` для следующего запуска чата (идемпотентно, не
+      // зависит от владения — superseded-ход тоже завершается).
+      turnTicket.settle();
     }
   }
 
