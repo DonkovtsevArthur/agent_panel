@@ -413,7 +413,7 @@ export async function promptGennadiyAuthLogin(
   if (recovery === "command-login" && provider) {
     return promptPluginCommandLogin(provider);
   }
-  if (recovery !== "install-plugin" && recovery !== "keycloak-login") {
+  if (recovery !== "install-plugin") {
     return false;
   }
   const lang = resolveUiLanguage(getConfig().language);

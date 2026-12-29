@@ -227,8 +227,9 @@ test("piTurnRunner: Gennadiy key is resolved per context with a refresh fallback
   const src = fs.readFileSync(path.join(root, "src/runtime/piTurnRunner.ts"), "utf8");
   // The Pi context resolves the key per request through the shared
   // `providerAuth` seam (keycloak-cli or a plugin `command` script) instead of
-  // baking a start-time token into a long-lived session.
-  assert.match(src, /resolveProviderApiKey\(provider, force\)/);
+  // baking a start-time token into a long-lived session. `fresh || provider` —
+  // the refresh fallback: a stale key first re-resolves from a refreshed row.
+  assert.match(src, /resolveProviderApiKey\(fresh \|\| provider, force\)/);
   assert.match(src, /keyResolver\(provider\)/);
 });
 

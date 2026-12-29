@@ -145,15 +145,12 @@
     не растёт; `media/panel.js` не изменён (иначе пересборка и процесс упаковки
     по AGENTS.md, синхронизация версии в трёх точках).
   - DoD: гейты зелёные.
-  - **результат (2026-12-29):** `node --test tests/*.test.js` — **1217/1218**
-    зелёных (все тесты SDD-HIST-001 зелёные); единственный красный —
-    pre-existing `tests/gennadiyTokenRefresh.test.js` («piTurnRunner: Gennadiy
-    key is resolved…» ждёт `resolveProviderApiKey(provider, force)` — этого
-    вызова нет ни в одном дереве). `npm run lint:media` — 0 новых ошибок к
-    бейзлайну (346 known), `media/panel.js` не изменён (NFR-04). `npm run
-    compile` / `npm run lint` блокируются pre-existing ошибкой типов
-    `src/gennadiyAuthLogin.ts:416` (WIP: в union `providerAuthRecovery` нет
-    `keycloak-login`) — к SDD-HIST-001 не относится, см. итоговый отчёт.
+  - **результат (2026-12-29):** `npm test` — **1218/1218** зелёных (включая
+    полный `npm run compile`), `npm run lint` — зелёный, `npm run lint:media` —
+    0 новых ошибок к бейзлайну (346 known), `media/panel.js` не изменён
+    (NFR-04). Изначально гейты блокировали pre-existing WIP-расхождения
+    Gennadiy (тип `keycloak-login` в `providerAuthRecovery`, stale-regex теста
+    на `resolveProviderApiKey`) — устранены отдельным коммитом.
 
 - [ ] **T-5.2. Ручной чек-лист (spec §9) на VS Code и WebStorm**
   - deps: T-5.1
