@@ -137,7 +137,9 @@ import {
 } from "./providerErrors";
 import {
   createProviderApiKeyResolver,
+  providerAuthRecovery,
   providerAuthRecoveryForId,
+  providerHasInteractiveAuth,
   resolveProviderApiKey,
 } from "./providerAuth";
 import {
@@ -145,26 +147,8 @@ import {
   resetPluginAuthCache,
   runPluginAuthScript,
   runPluginAuthStatus,
+  setPluginAuthLoginUrlOpener,
 } from "./plugins/authRuntime";
-import {
-  isGennadiyProvider,
-  readGennadiyAccessToken,
-  writeGennadiyKeycloakEntry,
-  type ProviderAuthDeclaration,
-} from "./gennadiyAuth";
-import {
-  gennadiyKeycloakConfig,
-  keycloakConfigFor,
-  setGennadiyRefreshHooks,
-  startGennadiyKeepAlive,
-} from "./gennadiyTokenRefresh";
-import {
-  gennadiyDeviceLoginHint,
-  pollKeycloakDeviceToken,
-  startKeycloakDeviceFlow,
-  writeGennadiyAuthStore,
-  type KeycloakDeviceConfig,
-} from "./keycloakDeviceAuth";
 import {
   formatAbortedAssistantText,
   harborAbortInfoFromCode,
@@ -330,7 +314,7 @@ export class HeadlessPanelHost {
       /* best-effort provisioning */
     }
     this.reloadSettings();
-    this.registerGennadiyRefreshHooks();
+    this.registerProviderAuthHooks();
     const loaded = readJsonFile(opts.sessionPath);
     if (isStoreV2(loaded)) {
       this.store = loaded;
@@ -1172,11 +1156,9 @@ export class HeadlessPanelHost {
         this.post({ type: "showSettings" });
         return { ok: true };
       case "gennadiyLogin":
-        if (msg.providerId) {
-          void this.runProviderAuthLogin(String(msg.providerId || ""));
-        } else {
-          void this.runGennadiyDeviceLogin();
-        }
+        // Generic provider sign-in: the row's `auth.command.loginCommand`
+        // (plugin script); an empty id picks the first interactive row.
+        void this.runProviderAuthLogin(String(msg.providerId || ""));
         return { ok: true };
       case "providerAuthStatusRequest":
         this.postProviderAuthStatuses(
@@ -1338,11 +1320,13 @@ export class HeadlessPanelHost {
   }
 
   private async runProviderAuthLoginInner(providerId = ""): Promise<void> {
-    const provider = getConfig().providers.find(
-      (p) => p.id === String(providerId || "").trim()
-    );
+    const id = String(providerId || "").trim();
+    const providers = getConfig().providers;
+    const provider = id
+      ? providers.find((p) => p.id === id)
+      : providers.find((p) => providerHasInteractiveAuth(p));
     const command = provider?.auth?.command;
-    if (provider && provider.auth?.kind === "command" && command?.loginCommand) {
+    if (provider && command?.loginCommand) {
       const lang = resolveUiLanguage(getConfig().language);
       const label = provider.name || provider.id;
       this.post({
@@ -1404,146 +1388,40 @@ export class HeadlessPanelHost {
       this.post({ type: "showSettings", settingsCategory: "models" });
       return;
     }
-    // keycloak-cli / Gennadiy (or no id): device flow against the row's own
-    // SSO (FR-AUT-05), falling back to the synced global endpoint.
-    await this.runGennadiyDeviceLogin(keycloakConfigFor(provider?.auth));
-  }
-
-  /** Map VS Code settings UI payload → global settings file. */
-  /**
-   * JetBrains/WebStorm parity with VS Code: open the same Keycloak device
-   * form in the system browser (host.openExternal), then store tokens.
-   */
-  private async runGennadiyDeviceLogin(
-    keycloak?: KeycloakDeviceConfig
-  ): Promise<void> {
-    // FR-AUT-05: the row's own SSO endpoint; the synced global is only for
-    // rows without one.
-    const endpoint = keycloak?.url ? keycloak : gennadiyKeycloakConfig();
-    if (!endpoint.url) {
-      // Nowhere to go — fail soft like VS Code (openGennadiyAuthLoginNative)
-      // instead of building a relative URL and letting fetch throw
-      // "Invalid URL".
+    // Legacy `keycloak-cli` row (or no interactive row at all): the host
+    // ships no corporate sign-in of its own any more — the provider plugin's
+    // `loginCommand` does (same token store; docs/plugins.md → «Мост старой
+    // дистрибуции: keycloak-cli → плагин»). Name the recovery instead of a
+    // dead button (parity with the VS Code «установите плагин» hint).
+    if (provider && providerAuthRecovery(provider) === "install-plugin") {
       const lang = resolveUiLanguage(getConfig().language);
+      const label = provider.name || provider.id;
       this.post({
         type: "status",
         text:
           lang === "ru"
-            ? "Gennadiy: не задан endpoint Keycloak — установите плагин с провайдером (auth.keycloak) или войдите через gennadiy auth login."
-            : "Gennadiy: no Keycloak endpoint configured — install the provider plugin (auth.keycloak) or sign in with gennadiy auth login.",
+            ? `Провайдер «${label}»: авто-refresh токена даёт плагин gennadiy-provider — установите его в Settings → Plugins.`
+            : `Provider “${label}”: auto token refresh comes with the gennadiy-provider plugin — install it in Settings → Plugins.`,
       });
-      return;
-    }
-    try {
-      const start = await startKeycloakDeviceFlow(endpoint);
-      // Same Keycloak form as VS Code — IDE opens the system browser
-      // (sidecar → host.openExternal → BrowserUtil.browse).
-      void headlessEnv.openExternal(start.verificationUriComplete);
-      this.post({
-        type: "status",
-        text: `Gennadiy: ${gennadiyDeviceLoginHint(
-          start,
-          resolveUiLanguage(getConfig().language)
-        )}.`,
-      });
-      const tokens = await pollKeycloakDeviceToken(start, endpoint);
-      writeGennadiyAuthStore(tokens);
-      writeGennadiyKeycloakEntry({
-        access: tokens.access,
-        refresh: tokens.refresh,
-        expires: tokens.expires,
-        email: tokens.email || undefined,
-        accountId: tokens.accountId || undefined,
-      });
-      this.syncGennadiyTokenToSettingsFile(tokens.access);
-      this.gennadiyExpiredNotified = false;
-      this.post({
-        type: "status",
-        text: `Gennadiy: signed in${tokens.email ? ` (${tokens.email})` : ""}.`,
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.post({
-        type: "runFailed",
-        text: `Gennadiy login failed: ${message}`,
-      });
+      this.post({ type: "showSettings", settingsCategory: "plugins" });
     }
   }
-
-  /** One "session expired" status until the next successful sign-in. */
-  private gennadiyExpiredNotified = false;
 
   /**
-   * VS Code parity (`registerGennadiyRefreshHooks`): settings-file copy of
-   * the token after each refresh, a re-login hint once the offline session
-   * is gone, per-request keys for utility LLM calls.
+   * VS Code parity (`registerProviderAuthHooks`): per-request keys for
+   * utility LLM calls — the provider row supplies its `auth` declaration and
+   * the shared resolver runs the plugin scripts. Sign-in URLs printed by a
+   * login script open through the IDE shell (host.openExternal →
+   * BrowserUtil.browse) instead of a platform command guessed by the script.
    */
-  private registerGennadiyRefreshHooks(): void {
-    setGennadiyRefreshHooks({
-      onRefreshed: (access) => {
-        this.gennadiyExpiredNotified = false;
-        this.syncGennadiyTokenToSettingsFile(access);
-      },
-      onRejected: () => {
-        if (this.gennadiyExpiredNotified) {
-          return;
-        }
-        this.gennadiyExpiredNotified = true;
-        const lang = resolveUiLanguage(getConfig().language);
-        this.post({
-          type: "status",
-          text:
-            lang === "ru"
-              ? "Gennadiy: сессия Keycloak истекла, автообновление токена невозможно. Войдите заново (gennadiy auth login)."
-              : "Gennadiy: the Keycloak session has expired and the token cannot be refreshed. Sign in again (gennadiy auth login).",
-        });
-      },
-    });
+  private registerProviderAuthHooks(): void {
     // Utility calls know only the endpoint — the provider row supplies its
-    // auth declaration (`keycloak-cli` or plugin `command`).
+    // auth declaration (`command`, or legacy `keycloak-cli` stitched to
+    // plugin scripts by `inheritPluginAuth`).
     setOpenAIApiKeyResolver(createProviderApiKeyResolver(findProviderByBaseUrl));
-    // Keep the Keycloak offline session alive while the IDE is open
-    // (sidecar lifetime; the timer is unref'd).
-    startGennadiyKeepAlive({
-      shouldRun: () =>
-        getConfig().providers.some((p) => isGennadiyProvider(p)),
+    setPluginAuthLoginUrlOpener((url) => {
+      void headlessEnv.openExternal(url);
     });
-  }
-
-  private syncGennadiyTokenToSettingsFile(token: string): void {
-    if (!token) {
-      return;
-    }
-    const existing =
-      (readJsonFile(this.opts.settingsPath) as Record<string, unknown>) || {};
-    const agentPanel = (existing.agentPanel || {}) as Record<string, unknown>;
-    const raw = agentPanel.providers ?? existing.providers;
-    if (!Array.isArray(raw) || !raw.length) {
-      return;
-    }
-    let changed = false;
-    const next = raw.map((row) => {
-      const r = row as Record<string, unknown>;
-      if (
-        !isGennadiyProvider({
-          id: String(r?.id || ""),
-          name: String(r?.name || ""),
-          baseUrl: String(r?.baseUrl || ""),
-          // The declared `auth` is what decides — same as the VS Code probe.
-          auth: r?.auth as ProviderAuthDeclaration | undefined,
-        })
-      ) {
-        return row;
-      }
-      if (String(r?.apiKey || "") === token) {
-        return row;
-      }
-      changed = true;
-      return { ...r, apiKey: token };
-    });
-    if (changed) {
-      this.persistUiSettings({ providers: next });
-    }
   }
 
   private persistUiSettings(settings: Record<string, unknown>): void {
@@ -4018,6 +3896,14 @@ export class HeadlessPanelHost {
           },
           onTool: (t) => {
             if (!runActive()) return;
+            // Each "⚙ name(args)" line is emitted right after its structured
+            // step with identical text — skip the text-only twin so it is not
+            // rendered as a duplicate card (same guard as agentPanelProvider).
+            const hasStepTwin = runUiMessages.some(
+              (m) =>
+                m.role === "tool" && Boolean(m.step?.stepId) && m.text === t
+            );
+            if (hasStepTwin) return;
             postToRun({
               type: "append",
               role: "tool",
@@ -4410,13 +4296,7 @@ export class HeadlessPanelHost {
         getConfig().providers,
         endpoint.providerId || ""
       );
-      if (isAuthLikeProviderError(err) && authKind === "keycloak-cli") {
-        // JetBrains/WebStorm: corporate login is `gennadiy auth login`.
-        messageText =
-          lang === "ru"
-            ? "Gennadiy: требуется авторизация. Выполните в терминале: gennadiy auth login"
-            : "Gennadiy: authorization required. Run in the terminal: gennadiy auth login";
-      } else if (isAuthLikeProviderError(err) && authKind === "command") {
+      if (isAuthLikeProviderError(err) && authKind === "command") {
         const label = endpoint.providerName || endpoint.providerId || "";
         // FR-AUT-06: without `loginCommand` no «Войти» button exists — point
         // at the API-key field instead of a sign-in that cannot happen.
@@ -4439,7 +4319,10 @@ export class HeadlessPanelHost {
         authRecovery === "install-plugin"
       ) {
         // FR-AUT-01: "refresh arrives with the plugin" — name both recovery
-        // paths instead of a dead 401 (parity with the VS Code hint).
+        // paths instead of a dead 401 (parity with the VS Code hint). This is
+        // also the recovery for legacy `keycloak-cli` rows: the corporate
+        // sign-in lives in the provider plugin now (docs/plugins.md → «Мост
+        // старой дистрибуции: keycloak-cli → плагин»).
         const label = endpoint.providerName || endpoint.providerId || "";
         messageText =
           lang === "ru"

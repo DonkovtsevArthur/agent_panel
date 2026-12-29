@@ -125,16 +125,17 @@ import {
   providerErrorDetail,
 } from "./providerErrors";
 import {
-  providerNeedsKeycloakRefresh,
-  promptGennadiyAuthLogin,
-  openGennadiyAuthLogin,
   openProviderAuthLogin,
-  syncGennadiyTokenToSettings,
-  ensureGennadiyAccessToken,
-} from "./gennadiyAuthLogin";
+  promptProviderAuthLogin,
+} from "./providerAuthLogin";
 import { runPluginAuthStatus } from "./plugins/authRuntime";
-import { providerAuthRecoveryForId } from "./providerAuth";
-import { isGennadiyProvider, readGennadiyAccessToken } from "./gennadiyAuth";
+import {
+  parseProviderAuthDeclaration,
+  providerAuthRecoveryForId,
+  providerHasPluginAuth,
+  resolveProviderApiKey,
+  type ProviderAuthDeclaration,
+} from "./providerAuth";
 import type { FileEditStat } from "./diffStats";
 import {
   getEditorSelectionPayload,
@@ -991,7 +992,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
 
   /**
    * 401/Unauthorized: the row gets the recovery its auth declares — the
-   * plugin login script, the corporate Keycloak form, or the «установите
+   * plugin login script (`auth.command.loginCommand`), or the «установите
    * плагин / войдите» hint for a legacy corporate row (FR-AUT-01); otherwise
    * Models settings (API key).
    */
@@ -1004,7 +1005,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       endpoint.providerId || ""
     );
     if (recovery) {
-      const handled = await promptGennadiyAuthLogin(endpoint.providerId || "");
+      const handled = await promptProviderAuthLogin(endpoint.providerId || "");
       if (handled) {
         return;
       }
@@ -3345,7 +3346,9 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         if (message.providerId) {
           await this.handleProviderAuthLogin(message.providerId);
         } else {
-          await openGennadiyAuthLogin();
+          // No row named: the first provider with an interactive sign-in
+          // (the row's `auth.command.loginCommand`, a plugin script).
+          await openProviderAuthLogin();
         }
         break;
       case "providerAuthStatusRequest":
@@ -4906,18 +4909,21 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       });
     }
 
-    // Refresh Keycloak access token (30 min TTL) before talking to the
-    // gateway. Started here so it overlaps the attachment writes and slash
-    // expansion below (a cached token resolves immediately) — but it no
+    // Warm the provider key before talking to
+    // the gateway. Started here so it overlaps the attachment writes and
+    // slash expansion below (a cached token resolves immediately) — but it no
     // longer gates the turn: both runtimes resolve the token per request (Pi
-    // proxy `getKey`, `wrapFetchWithGennadiyAuth`) and retry once after
-    // 401, so a slow VPN round trip costs nothing up front. The stray catch
-    // keeps an early return from leaking an unhandled rejection.
-    const tokenRefresh = providerNeedsKeycloakRefresh(
-      resolveModelEndpoint(chosen).providerId || ""
-    )
-      ? ensureGennadiyAccessToken()
-      : Promise.resolve();
+    // proxy `getKey`, the shared key resolver) and retry once after 401, so a
+    // slow VPN round trip costs nothing up front. The stray catch keeps an
+    // early return from leaking an unhandled rejection.
+    const warmEndpoint = resolveModelEndpoint(chosen);
+    const warmProvider = getConfig().providers.find(
+      (p) => p.id === warmEndpoint.providerId
+    );
+    const tokenRefresh =
+      warmProvider && providerHasPluginAuth(warmProvider)
+        ? resolveProviderApiKey(warmProvider)
+        : Promise.resolve();
     void tokenRefresh.catch(() => undefined);
     touchChat(this.store, runChatId, {
       selectedMode: selectedMode.id,
@@ -7000,6 +7006,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           statusUrl?: string;
           promptCache?: boolean;
           protocol?: "openai-compatible" | "anthropic";
+          auth?: ProviderAuthDeclaration;
         } = { id, baseUrl };
         if (name) {
           row.name = name;
@@ -7022,6 +7029,18 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         ) {
           row.protocol = rawProtocol;
         }
+        // A legacy `auth.kind: "keycloak-cli"` block lives in user settings
+        // (old corporate installs) — keep it across saves so the row keeps
+        // its declaration (docs/plugins.md → «Мост старой дистрибуции»).
+        // Inherited plugin `command` auth is never persisted: it re-derives
+        // from the plugin manifest on every read (absolute script paths in a
+        // settings row would go stale).
+        const legacyAuth = parseProviderAuthDeclaration(
+          (p as Record<string, unknown>)?.auth
+        );
+        if (legacyAuth?.kind === "keycloak-cli") {
+          row.auth = legacyAuth;
+        }
         return row;
       })
       .filter(
@@ -7035,6 +7054,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           statusUrl?: string;
           promptCache?: boolean;
           protocol?: "openai-compatible" | "anthropic";
+          auth?: ProviderAuthDeclaration;
         } => Boolean(p)
       );
 
@@ -7431,16 +7451,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.postUiChatMaxWidth();
     this.providerConnStatuses.clear();
     this.ensureProviderProbe(this.selectedModel, true);
-
-    // New Gennadiy provider (or first setup): open the corporate login form
-    // right away — `gennadiy auth login` (Keycloak), no manual API key paste.
-    const gennadiyProviders = providers.filter((p) => isGennadiyProvider(p));
-    if (gennadiyProviders.length) {
-      const synced = await syncGennadiyTokenToSettings();
-      if (!synced && !readGennadiyAccessToken()) {
-        void openGennadiyAuthLogin();
-      }
-    }
 
     this.postSoundPrefs();
     this.postSettingsSaveResult(true);
