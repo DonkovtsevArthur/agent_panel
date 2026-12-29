@@ -10,6 +10,7 @@ import {
   resolveModelEndpoint,
   resolveModelSupportsReasoningEffort,
 } from "./config";
+import { endpointHasUsableKey } from "./providerAuth";
 import {
   defaultCommitMessagePromptForLanguage,
   isBuiltinCommitMessagePrompt,
@@ -560,7 +561,7 @@ export async function composeCommitMessageText(
 
   const enabled = getEnabledModels().filter((m) => {
     const endpoint = resolveModelEndpoint(m.id);
-    return Boolean(endpoint.baseUrl && endpoint.apiKey);
+    return Boolean(endpoint.baseUrl && endpointHasUsableKey(endpoint));
   });
 
   // Только модели, явно выбранные в Settings → Commit messages (порядок как в настройках).
@@ -630,7 +631,7 @@ export async function composeCommitMessageText(
       throw new Error("aborted");
     }
     const endpoint = resolveModelEndpoint(modelId);
-    if (!endpoint.baseUrl || !endpoint.apiKey) {
+    if (!endpoint.baseUrl || !endpointHasUsableKey(endpoint)) {
       continue;
     }
     const client = getOpenAICompatibleClient(

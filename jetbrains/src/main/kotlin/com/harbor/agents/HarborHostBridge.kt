@@ -430,6 +430,18 @@ class HarborHostBridge(
         val url = obj.get("url")?.asString ?: return
         BrowserUtil.browse(url)
       }
+      "openArtifact" -> {
+        // HTML-артефакт (render_artifact) — самодостаточная страница: браузер, не редактор.
+        val raw = obj.get("path")?.asString ?: return
+        ApplicationManager.getApplication().invokeLater {
+          val vf = resolvePanelFile(raw)
+          if (vf != null) {
+            BrowserUtil.browse(File(vf.path).toURI().toString())
+          } else {
+            harborNotify("File not found: $raw", NotificationType.WARNING)
+          }
+        }
+      }
       "openFile", "openFileDiff" -> {
         // JCEF JSQuery runs off the EDT; FileEditorManager.openFile asserts EDT.
         val raw = obj.get("path")?.asString ?: return
@@ -455,30 +467,6 @@ class HarborHostBridge(
         val raw = obj.get("path")?.asString ?: return
         ApplicationManager.getApplication().invokeLater {
           openSkillsPath(raw)
-        }
-      }
-      "skillsPickDirectory" -> {
-        ApplicationManager.getApplication().invokeLater {
-          val descriptor =
-            FileChooserDescriptor(
-              /* chooseFiles = */ false,
-              /* chooseFolders = */ true,
-              /* chooseJars = */ false,
-              /* chooseJarsAsFiles = */ false,
-              /* chooseJarContents = */ false,
-              /* chooseMultiple = */ false,
-            ).withTitle("Add skills folder")
-          val chosen = FileChooser.chooseFiles(descriptor, project, null)
-          val folder = chosen.firstOrNull() ?: return@invokeLater
-          sidecar.request(
-            "webview.handle",
-            gson.toJsonTree(
-              mapOf(
-                "type" to "skillsAddDirectory",
-                "path" to folder.path,
-              )
-            ),
-          ) { _ -> }
         }
       }
       "copyText" -> {

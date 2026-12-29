@@ -15,6 +15,7 @@ import * as http from "http";
 import * as https from "https";
 import * as os from "os";
 import * as path from "path";
+import { pathToFileURL } from "url";
 import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "child_process";
 import {
   activateProject,
@@ -866,6 +867,23 @@ export async function startDesktopWebServer(
           options.openExternal(parsed.toString());
         } else {
           openExternalDefault(parsed.toString());
+        }
+        return null;
+      }
+      case "open_artifact": {
+        const raw = String(args.path ?? "").trim();
+        if (!raw) throw new Error("Не указан путь к артефакту.");
+        if (!path.isAbsolute(raw)) throw new Error("Некорректный путь к артефакту.");
+        const file = raw;
+        if (!/\.html?$/i.test(file)) {
+          throw new Error("В браузере открываются только HTML-артефакты.");
+        }
+        if (!fs.existsSync(file)) throw new Error("Файл артефакта не найден.");
+        const url = pathToFileURL(file).toString();
+        if (options.openExternal) {
+          options.openExternal(url);
+        } else {
+          openExternalDefault(url);
         }
         return null;
       }

@@ -9,7 +9,7 @@
    * of the chat that is waiting for an answer.
    */
   import { host, t } from "./01-bootstrap-i18n.js";
-  import { composerEl, composerWrapEl } from "./02-dom-refs.js";
+  import { composerDockAnchor, composerWrapEl } from "./02-dom-refs.js";
   import { panelState } from "./lib/panel-state.js";
   import { escapeHtml } from "./lib/markdown-prep.js";
 
@@ -102,12 +102,16 @@
     el.setAttribute("role", "group");
     el.innerHTML =
       `<div class="question-card-head">` +
-      `<span class="material-symbols-outlined question-card-icon" aria-hidden="true">help</span>` +
+      `<span class="question-card-icon" aria-hidden="true">` +
+      `<span class="material-symbols-outlined" aria-hidden="true">help</span>` +
+      `</span>` +
       `<div class="question-card-question"></div>` +
-      `<button type="button" class="icon-btn question-card-dismiss">` +
+      `<span class="question-card-pill" hidden></span>` +
+      `<button type="button" class="question-card-dismiss">` +
       `<span class="material-symbols-outlined" aria-hidden="true">close</span>` +
       `</button>` +
       `</div>` +
+      `<div class="question-card-body">` +
       `<div class="question-card-options"></div>` +
       `<div class="question-card-answer" hidden></div>` +
       `<div class="question-card-input-row">` +
@@ -115,6 +119,7 @@
       `<button type="button" class="question-card-send primary">` +
       `<span class="material-symbols-outlined icon-send" aria-hidden="true">arrow_upward</span>` +
       `</button>` +
+      `</div>` +
       `</div>`;
 
     el.querySelector(".question-card-dismiss")?.addEventListener("click", () => {
@@ -156,8 +161,9 @@
       }
     });
 
-    if (composerEl && composerEl.parentElement === composerWrapEl) {
-      composerWrapEl.insertBefore(el, composerEl);
+    const anchor = composerDockAnchor();
+    if (anchor && anchor.parentNode === composerWrapEl) {
+      composerWrapEl.insertBefore(el, anchor);
     } else {
       composerWrapEl.appendChild(el);
     }
@@ -217,6 +223,13 @@
     if (dismiss) {
       dismiss.hidden = true;
     }
+    const pill = /** @type {HTMLElement | null} */ (
+      el.querySelector(".question-card-pill")
+    );
+    if (pill) {
+      pill.hidden = true;
+      pill.textContent = "";
+    }
   }
 
   /**
@@ -254,6 +267,13 @@
       const dismissLabel = t("questionCardDismiss");
       dismiss.title = dismissLabel;
       dismiss.setAttribute("aria-label", dismissLabel);
+    }
+    const pill = /** @type {HTMLElement | null} */ (
+      el.querySelector(".question-card-pill")
+    );
+    if (pill) {
+      pill.textContent = t("questionCardWaiting");
+      pill.hidden = false;
     }
     const answerEl = /** @type {HTMLElement | null} */ (
       el.querySelector(".question-card-answer")

@@ -1,6 +1,7 @@
   import { panelState } from "./lib/panel-state.js";
   import { applyUiLanguage, effectiveUiLangFromSetting, host, t, UI_LANG } from "./01-bootstrap-i18n.js";
-  import { applyUiFontSize, clampUiFontSize, FONT_SIZE_DEFAULT, modeEditCancelBtn, modeEditCloseBtn, modeEditColor, modeEditColorRow, modeEditDescription, modeEditDoneBtn, modeEditLabel, modeEditModal, modeEditPrompt, modeEditTitle, modeEditTools, settingsApprovalSelects, settingsAutoCompactEnabled, settingsCheckpointsEnabled, settingsCommitLanguage, settingsCommitPrompt, settingsCommitScope, settingsFontSize, settingsLanguage, settingsModesList, settingsParallelToolCallsEnabled, settingsPromptSuggestionsEnabled, settingsRejectUnauthorized, settingsSelectionHintsEnabled, settingsSoundNotificationsEnabled, settingsSubagentsEnabled, settingsSubagentsMaxConcurrent, settingsSubagentsTimeoutMs, settingsSubagentsMaxResultChars, settingsSubagentsMaxDepth, settingsSystemPrompt, settingsToolsAutoApprove, settingsTurnContextFollowUps, settingsWorktreeEnabled, settingsWorktreeDirectory, settingsWorktreeBaseBranch, settingsWorktreeBranchPrefix, renderChatWorkspaceLabel, updateCommitPromptPreview, updateCommitScopeWorkspaceOption, updateSystemPromptPreview } from "./02-dom-refs.js";
+  import { applySoundVolumeUi, applyUiAppearance, applyUiFontSize, clampSoundVolume, clampUiAppearanceBackdrop, clampUiAppearanceBrightness, clampUiAppearanceTheme, clampUiFontSize, FONT_SIZE_DEFAULT, APPEARANCE_THEME_DEFAULT, APPEARANCE_BRIGHTNESS_DEFAULT, APPEARANCE_BACKDROP_DEFAULT, SOUND_VOLUME_DEFAULT, settingsAppearanceTheme, settingsAppearanceBrightness, settingsAppearanceBackdrop, settingsSoundError, settingsSoundErrorPath, settingsSoundQuietEnabled, settingsSoundQuietEnd, settingsSoundQuietRow, settingsSoundQuietStart, settingsSoundSuccess, settingsSoundSuccessPath, settingsSoundVolume, modeEditCancelBtn, modeEditCloseBtn, modeEditColor, modeEditColorRow, modeEditDescription, modeEditDoneBtn, modeEditLabel, modeEditModal, modeEditPrompt, modeEditTitle, modeEditTools, settingsApprovalSelects, settingsAutoCompactEnabled, settingsCheckpointsEnabled, settingsCommitLanguage, settingsCommitPrompt, settingsCommitScope, settingsFontSize, settingsLanguage, settingsModesList, settingsParallelToolCallsEnabled, settingsPromptSuggestionsEnabled, settingsRejectUnauthorized, settingsSelectionHintsEnabled, settingsSoundNotificationsEnabled, settingsSubagentsEnabled, settingsSubagentsMaxConcurrent, settingsSubagentsTimeoutMs, settingsSubagentsMaxResultChars, settingsSubagentsMaxDepth, settingsSystemPrompt, settingsToolsAutoApprove, settingsTurnContextFollowUps, settingsWorktreeEnabled, settingsWorktreeDirectory, settingsWorktreeBaseBranch, settingsWorktreeBranchPrefix, renderChatWorkspaceLabel, updateCommitPromptPreview, updateCommitScopeWorkspaceOption, updateSystemPromptPreview } from "./02-dom-refs.js";
+  import { applySoundNotificationPrefs, getSoundNotificationPrefs } from "./03-notifications.js";
   import { DELETE_ICON, guessModelSupportsVision, localizeModeMeta, SETTINGS_ICON } from "./04-i18n-apply.js";
   import { clearPromptSuggestion } from "./05-composer-core.js";
   import { cloneProvider, cloneRequestOptions, closeModelEditModal, closeProviderEditModal, fillCommitMessageModelCheckboxes, fillVisionModelCheckboxes, firstEnabledSettingsModelId, ingestProviderConnStatuses, modelLabelWithProvider, primaryProviderId, readCommitMessageModelIdsFromDom, readModelsFromDom, readVisionModelIdsFromDom, renderFigmaStatus, renderSettingsModels, renderSettingsProviders } from "./11-settings-providers-models.js";
@@ -18,6 +19,96 @@
     }
     const n = typeof value === "number" ? value : Number(value);
     return Number.isFinite(n) ? n : fallback;
+  }
+
+  const SOUND_PRESET_VALUES = ["chime", "bell", "soft", "low", "buzz", "none", "custom"];
+  const SOUND_HHMM_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+  function soundPresetFromSelect(el, fallback) {
+    const value = el ? String(el.value || "") : "";
+    return SOUND_PRESET_VALUES.includes(value) ? value : fallback;
+  }
+
+  function soundClockFromInput(el, fallback) {
+    const value = el ? String(el.value || "").trim() : "";
+    return SOUND_HHMM_PATTERN.test(value) ? value : fallback;
+  }
+
+  /** Show the custom-file path / quiet-hours inputs only when relevant. */
+  export function syncSoundNotificationFieldsVisibility() {
+    if (settingsSoundSuccessPath) {
+      settingsSoundSuccessPath.hidden = !(
+        settingsSoundSuccess && settingsSoundSuccess.value === "custom"
+      );
+    }
+    if (settingsSoundErrorPath) {
+      settingsSoundErrorPath.hidden = !(
+        settingsSoundError && settingsSoundError.value === "custom"
+      );
+    }
+    if (settingsSoundQuietRow) {
+      settingsSoundQuietRow.hidden = !(
+        settingsSoundQuietEnabled && settingsSoundQuietEnabled.checked
+      );
+    }
+  }
+
+  /** Read the sound preferences currently shown in the settings form. */
+  export function readSoundNotificationPrefsFromDom() {
+    const current = getSoundNotificationPrefs();
+    return {
+      successSound: soundPresetFromSelect(
+        settingsSoundSuccess,
+        current.successSound
+      ),
+      errorSound: soundPresetFromSelect(settingsSoundError, current.errorSound),
+      successPath: settingsSoundSuccessPath
+        ? String(settingsSoundSuccessPath.value || "").trim()
+        : current.successPath,
+      errorPath: settingsSoundErrorPath
+        ? String(settingsSoundErrorPath.value || "").trim()
+        : current.errorPath,
+      volume: settingsSoundVolume
+        ? clampSoundVolume(settingsSoundVolume.value)
+        : current.volume,
+      quietHoursEnabled: Boolean(
+        settingsSoundQuietEnabled && settingsSoundQuietEnabled.checked
+      ),
+      quietStart: soundClockFromInput(
+        settingsSoundQuietStart,
+        current.quietStart
+      ),
+      quietEnd: soundClockFromInput(settingsSoundQuietEnd, current.quietEnd),
+    };
+  }
+
+  /** Hydrate the sound settings form and the live playback prefs. */
+  export function applySoundNotificationsSettings(raw) {
+    const prefs = applySoundNotificationPrefs(raw);
+    if (settingsSoundSuccess) {
+      settingsSoundSuccess.value = prefs.successSound;
+    }
+    if (settingsSoundError) {
+      settingsSoundError.value = prefs.errorSound;
+    }
+    if (settingsSoundSuccessPath) {
+      settingsSoundSuccessPath.value = prefs.successPath;
+    }
+    if (settingsSoundErrorPath) {
+      settingsSoundErrorPath.value = prefs.errorPath;
+    }
+    applySoundVolumeUi(prefs.volume);
+    if (settingsSoundQuietEnabled) {
+      settingsSoundQuietEnabled.checked = prefs.quietHoursEnabled;
+    }
+    if (settingsSoundQuietStart) {
+      settingsSoundQuietStart.value = prefs.quietStart;
+    }
+    if (settingsSoundQuietEnd) {
+      settingsSoundQuietEnd.value = prefs.quietEnd;
+    }
+    syncSoundNotificationFieldsVisibility();
+    return prefs;
   }
 
   function numericInputValue(el, fallback) {
@@ -87,6 +178,11 @@
       settingsLanguage.value = panelState.settingsLanguageValue;
     }
     applyUiFontSize(settings.fontSize);
+    applyUiAppearance(
+      settings.appearanceTheme,
+      settings.appearanceBrightness,
+      settings.appearanceBackdrop
+    );
     applyChatMaxWidth(settings.chatMaxWidth);
     settingsProviders = Array.isArray(settings.providers)
       ? settings.providers.map((p) => ({
@@ -183,6 +279,9 @@
     if (settingsSoundNotificationsEnabled) {
       settingsSoundNotificationsEnabled.checked =
         settings.soundNotificationsEnabled !== false;
+    }
+    if (settings.soundNotificationsPrefs !== undefined) {
+      applySoundNotificationsSettings(settings.soundNotificationsPrefs);
     }
     if (settingsSubagentsEnabled) {
       settingsSubagentsEnabled.checked = settings.subagentsEnabled !== false;
@@ -362,6 +461,19 @@
       language: settingsLanguage ? settingsLanguage.value : panelState.settingsLanguageValue,
       fontSize: clampUiFontSize(settingsFontSize ? settingsFontSize.value : FONT_SIZE_DEFAULT),
       chatMaxWidth: clampChatMaxWidth(panelState.chatMaxWidth),
+      appearanceTheme: clampUiAppearanceTheme(
+        settingsAppearanceTheme ? settingsAppearanceTheme.value : APPEARANCE_THEME_DEFAULT
+      ),
+      appearanceBrightness: clampUiAppearanceBrightness(
+        settingsAppearanceBrightness
+          ? settingsAppearanceBrightness.value
+          : APPEARANCE_BRIGHTNESS_DEFAULT
+      ),
+      appearanceBackdrop: clampUiAppearanceBackdrop(
+        settingsAppearanceBackdrop
+          ? settingsAppearanceBackdrop.value
+          : APPEARANCE_BACKDROP_DEFAULT
+      ),
       defaultModel: firstEnabledSettingsModelId() || panelState.settingsDefaultModelId,
       defaultContextWindow: settingsDefaultContextWindow,
       baseUrl: primary ? String(primary.baseUrl || "").replace(/\/$/, "") : "",
@@ -387,6 +499,7 @@
       soundNotificationsEnabled: settingsSoundNotificationsEnabled
         ? settingsSoundNotificationsEnabled.checked
         : true,
+      soundNotificationsPrefs: readSoundNotificationPrefsFromDom(),
       subagentsEnabled: settingsSubagentsEnabled
         ? settingsSubagentsEnabled.checked
         : true,

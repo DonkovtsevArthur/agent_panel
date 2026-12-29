@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мокап — карточка субагентов</title>
+<style>
+  :root {
+    --bg: #1e1e1e;
+    --panel: #252526;
+    --card: #2d2d30;
+    --card-2: #232325;
+    --fg: #d4d4d4;
+    --fg-dim: rgba(212, 212, 212, 0.72);
+    --fg-faint: rgba(212, 212, 212, 0.5);
+    --line: rgba(255, 255, 255, 0.14);
+    --line-soft: rgba(255, 255, 255, 0.09);
+    --accent: #3794ff;
+    --ok: #89d185;
+    --err: #f14c4c;
+    --warn: #cca700;
+    --role-explorer: #4fc3f7;
+    --role-reviewer: #ffb74d;
+    --role-tester: #81c784;
+    --role-fixer: #b39ddb;
+    --role-ui: #f48fb1;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  [data-theme="light"] {
+    --bg: #f3f3f3;
+    --panel: #ffffff;
+    --card: #ffffff;
+    --card-2: #f6f6f8;
+    --fg: #1f1f1f;
+    --fg-dim: rgba(31, 31, 31, 0.74);
+    --fg-faint: rgba(31, 31, 31, 0.52);
+    --line: rgba(0, 0, 0, 0.16);
+    --line-soft: rgba(0, 0, 0, 0.08);
+    --accent: #0066b8;
+    --ok: #1a7f37;
+    --err: #cf222e;
+    --role-explorer: #0288d1;
+    --role-reviewer: #b26a00;
+    --role-tester: #2e7d32;
+    --role-fixer: #673ab7;
+    --role-ui: #c2185b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    min-height: 100vh;
+  }
+  .mock-bar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--line-soft);
+    background: var(--panel);
+    position: sticky; top: 0; z-index: 10;
+  }
+  .mock-bar h1 { font-size: 13px; font-weight: 600; margin: 0 auto 0 0; opacity: 0.85; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button {
+    border: 0; background: transparent; color: var(--fg-dim);
+    font: inherit; font-size: 12px; padding: 5px 12px; cursor: pointer;
+  }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.is-active { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--fg); font-weight: 600; }
+  .mock-bar .ghost {
+    border: 1px solid var(--line); border-radius: 999px; background: transparent;
+    color: var(--fg-dim); font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer;
+  }
+  .feed { max-width: 760px; margin: 0 auto; padding: 18px 16px 60px; display: flex; flex-direction: column; gap: 10px; }
+  .mock-caption { font-size: 11px; letter-spacing: 0.02em; text-transform: uppercase; color: var(--fg-faint); margin: 14px 0 0; }
+  .mock-caption:first-child { margin-top: 0; }
+  .mock-note { color: var(--fg-dim); font-size: 12px; margin: 4px 0 0; }
+
+  /* ── каркас карточки (как в panel.css) ─────────────────────────── */
+  .subagent-orchestration {
+    margin: 0; border: 1px solid var(--line); border-radius: 10px;
+    background: color-mix(in srgb, var(--panel) 78%, transparent);
+    overflow: hidden;
+  }
+  .subagent-orchestration-head { display: flex; align-items: center; gap: 8px; padding: 7px 10px; }
+  .subagent-orchestration-toggle {
+    flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0;
+    border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 0;
+  }
+  .subagent-orchestration-icon { font-size: 16px; opacity: 0.8; display: inline-flex; }
+  .subagent-orchestration-title { font-weight: 600; white-space: nowrap; }
+  .subagent-orchestration-meta { opacity: 0.72; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .subagent-orchestration-stop-all {
+    display: inline-flex; align-items: center; gap: 4px;
+    border: 1px solid var(--line); border-radius: 999px; background: transparent;
+    color: inherit; font: inherit; font-size: 12px; padding: 2px 10px; cursor: pointer; white-space: nowrap;
+  }
+  .subagent-orchestration-stop-all:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .subagent-orchestration-body {
+    display: flex; align-items: stretch; gap: 12px; padding: 10px;
+    border-top: 1px solid var(--line-soft);
+  }
+  .subagent-orchestration-main {
+    display: flex; align-items: flex-start; gap: 8px; min-width: 160px; max-width: 210px;
+    padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--card-2);
+  }
+  .subagent-orchestration-main > .ic { font-size: 20px; opacity: 0.85; margin-top: 1px; }
+  .subagent-orchestration-main-text { min-width: 0; }
+  .subagent-card-title { font-weight: 600; }
+  .subagent-card-sub { opacity: 0.72; font-size: 12px; margin-top: 2px; }
+  .subagent-orchestration-children {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px;
+    padding-left: 12px;
+    border-left: 1px dashed var(--line);
+  }
+
+  .subagent-card {
+    padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--card); display: flex; flex-direction: column; gap: 5px; min-width: 0;
+    transition: border-color 120ms ease;
+  }
+  .subagent-card:hover { border-color: color-mix(in srgb, var(--fg) 26%, transparent); }
+  .subagent-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .role-ic {
+    flex: none; width: 22px; height: 22px; border-radius: 6px;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .role-ic svg { width: 15px; height: 15px; }
+  .role-explorer { color: var(--role-explorer); background: color-mix(in srgb, var(--role-explorer) 16%, transparent); }
+  .role-reviewer { color: var(--role-reviewer); background: color-mix(in srgb, var(--role-reviewer) 16%, transparent); }
+  .role-fixer { color: var(--role-fixer); background: color-mix(in srgb, var(--role-fixer) 16%, transparent); }
+  .role-tester { color: var(--role-tester); background: color-mix(in srgb, var(--role-tester) 16%, transparent); }
+  .subagent-card-title { white-space: nowrap; }
+  .subagent-card-badge {
+    opacity: 0.72; font-size: 12px; font-family: var(--mono); font-size: 11px;
+    padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 8%, transparent);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .subagent-card-model { margin-left: auto; opacity: 0.58; font-size: 11px; white-space: nowrap; }
+  .subagent-card-status { margin-left: 8px; opacity: 0.78; font-size: 12px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  .status-dot.is-live { background: var(--accent); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); animation: pulse 1.6s ease-out infinite; }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+    70% { box-shadow: 0 0 0 6px transparent; }
+    100% { box-shadow: 0 0 0 0 transparent; }
+  }
+  .subagent-card-task {
+    opacity: 0.8; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+
+  /* живая лента активности */
+  .sa-activity {
+    display: flex; align-items: center; gap: 6px; min-width: 0;
+    padding: 5px 8px; border-radius: 7px;
+    background: var(--card-2); border: 1px solid var(--line-soft);
+    font-size: 12px;
+  }
+  .sa-spinner {
+    flex: none; width: 12px; height: 12px; border-radius: 50%;
+    border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    border-top-color: var(--accent);
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .sa-tool {
+    font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 5px;
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: var(--fg); white-space: nowrap;
+  }
+  .sa-activity-text { opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .sa-activity-time { margin-left: auto; opacity: 0.55; font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  .subagent-card-foot { display: flex; align-items: center; gap: 6px; font-size: 11px; opacity: 0.85; flex-wrap: wrap; }
+  .sa-chip {
+    display: inline-flex; align-items: center; gap: 3px;
+    padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-soft);
+    background: color-mix(in srgb, var(--fg) 5%, transparent);
+    font-size: 11px; white-space: nowrap;
+  }
+  .sa-chip.is-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 30%, transparent); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+  .sa-chip svg { width: 12px; height: 12px; }
+  .subagent-card-steps { opacity: 0.65; }
+  .sa-foot-btn {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 3px;
+    border: 1px solid var(--line); border-radius: 999px; background: transparent;
+    color: inherit; font: inherit; font-size: 11px; padding: 2px 9px; cursor: pointer; white-space: nowrap;
+  }
+  .sa-foot-btn:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .sa-foot-btn.is-stop { color: var(--err); }
+  .sa-foot-btn .chev { transition: transform 120ms ease; display: inline-flex; }
+  .sa-foot-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
+
+  /* итог/дайджест */
+  .sa-digest { display: flex; flex-wrap: wrap; gap: 5px; }
+
+  /* раскрытый транскрипт */
+  .sa-transcript {
+    margin-top: 2px; border-top: 1px dashed var(--line-soft); padding-top: 6px;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .sa-step {
+    display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 4px; border-radius: 5px;
+  }
+  .sa-step:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+  .sa-step .check { color: var(--ok); display: inline-flex; }
+  .sa-step .check svg { width: 13px; height: 13px; }
+  .sa-step-tool { font-family: var(--mono); font-size: 11px; opacity: 0.9; }
+  .sa-step-arg { opacity: 0.66; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .sa-step-ms { margin-left: auto; opacity: 0.5; font-size: 11px; font-variant-numeric: tabular-nums; }
+
+  /* мини-пилюля завершённой группы */
+  .sa-pill {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--panel) 78%, transparent);
+    color: inherit; font: inherit; text-align: left; padding: 6px 12px; cursor: pointer;
+  }
+  .sa-pill:hover { border-color: color-mix(in srgb, var(--fg) 26%, transparent); }
+  .sa-pill .ok { color: var(--ok); display: inline-flex; }
+  .sa-pill .ok svg { width: 16px; height: 16px; }
+  .sa-pill-title { font-weight: 600; }
+  .sa-pill-meta { opacity: 0.68; font-size: 12px; }
+  .sa-pill-minis { margin-left: auto; display: inline-flex; gap: 3px; }
+  .sa-pill-minis .mini {
+    width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    background: color-mix(in srgb, var(--fg) 7%, transparent);
+  }
+  .sa-pill-minis .mini svg { width: 11px; height: 11px; }
+  .sa-pill .chev { display: inline-flex; opacity: 0.7; }
+  .sa-pill .chev svg { width: 16px; height: 16px; transition: transform 120ms ease; }
+  .sa-pill[aria-expanded="true"] .chev svg { transform: rotate(180deg); }
+  .sa-pill-body { margin-top: 8px; }
+
+  /* дорожки (Gantt) */
+  .sa-gantt { padding: 10px 12px 12px; border-top: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 7px; }
+  .sa-gantt-row { display: grid; grid-template-columns: 118px 1fr; align-items: center; gap: 8px; }
+  .sa-gantt-label { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; }
+  .sa-gantt-label .role-ic { width: 18px; height: 18px; border-radius: 5px; }
+  .sa-gantt-label .role-ic svg { width: 12px; height: 12px; }
+  .sa-gantt-track {
+    position: relative; height: 18px; border-radius: 5px;
+    background: color-mix(in srgb, var(--fg) 5%, transparent);
+    overflow: hidden;
+  }
+  .sa-gantt-bar {
+    position: absolute; top: 2px; bottom: 2px; border-radius: 4px;
+    background: color-mix(in srgb, var(--c, var(--accent)) 55%, transparent);
+    border: 1px solid color-mix(in srgb, var(--c, var(--accent)) 70%, transparent);
+    display: flex; align-items: center; padding: 0 5px;
+    font-size: 10px; color: var(--fg); white-space: nowrap; overflow: hidden;
+  }
+  .sa-gantt-axis {
+    display: grid; grid-template-columns: 118px 1fr; gap: 8px; font-size: 10px; color: var(--fg-faint);
+  }
+  .sa-gantt-ticks { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+  .sa-gantt-foot { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--fg-dim); margin-top: 2px; }
+  .sa-gantt-foot .sa-chip.is-ok { opacity: 0.95; }
+
+  @media (max-width: 620px) {
+    .subagent-orchestration-body { flex-direction: column; }
+    .subagent-orchestration-main { max-width: none; }
+    .subagent-orchestration-children { border-left: 0; padding-left: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sa-spinner, .status-dot.is-live { animation: none; }
+  }
+</style>
+</head>
+<body data-theme="dark">
+
+<div class="mock-bar">
+  <h1>Мокап · карточка субагентов</h1>
+  <div class="seg" id="views">
+    <button data-view="after" class="is-active">Стало</button>
+    <button data-view="gantt">Дорожки</button>
+    <button data-view="before">Было</button>
+  </div>
+  <button class="ghost" id="themeBtn">Светлая тема</button>
+</div>
+
+<main class="feed">
+
+  <!-- ───────────── СТАЛО ───────────── -->
+  <section id="view-after">
+    <div class="mock-caption">Стало · группа работает (живой тикер)</div>
+    <div class="subagent-orchestration" id="liveCard">
+      <div class="subagent-orchestration-head">
+        <button type="button" class="subagent-orchestration-toggle" aria-expanded="true">
+          <span class="subagent-orchestration-icon">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h6v4H4zM14 14h6v4h-6zM7 10v4h7"/></svg>
+          </span>
+          <span class="subagent-orchestration-title">Субагенты работают</span>
+          <span class="subagent-orchestration-meta" id="liveMeta">2 субагента · 1/2 готово · 6,0 с</span>
+        </button>
+        <button type="button" class="subagent-orchestration-stop-all">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9 9h6v6H9z" fill="currentColor" stroke="none"/></svg>
+          Остановить всех
+        </button>
+      </div>
+      <div class="subagent-orchestration-body">
+        <div class="subagent-orchestration-main">
+          <span class="ic">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9.5 16h5"/></svg>
+          </span>
+          <div class="subagent-orchestration-main-text">
+            <div class="subagent-card-title">Главный агент</div>
+            <div class="subagent-card-sub">Координирует 2 задачи</div>
+            <div class="subagent-card-sub" style="display:flex;align-items:center;gap:5px;margin-top:6px">
+              <span class="sa-spinner" style="width:10px;height:10px"></span> ждёт 1 агента
+            </div>
+          </div>
+        </div>
+        <div class="subagent-orchestration-children">
+
+          <!-- running -->
+          <div class="subagent-card">
+            <div class="subagent-card-head">
+              <span class="role-ic role-explorer">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>
+              </span>
+              <span class="subagent-card-title">explorer</span>
+              <span class="subagent-card-badge">meow-history-a</span>
+              <span class="subagent-card-model">gpt-4.1-mini</span>
+              <span class="subagent-card-status"><span class="status-dot is-live"></span>Работает · <span id="runA">4,5</span> с</span>
+            </div>
+            <div class="subagent-card-task">Задачи по проекту «МСФО» в «Готово» за ноябрь–декабрь</div>
+            <div class="sa-activity">
+              <span class="sa-spinner"></span>
+              <span class="sa-tool" id="liveTool">jira_get_issue</span>
+              <span class="sa-activity-text" id="liveText">ищет задачи по проекту «МСФО»</span>
+              <span class="sa-activity-time" id="liveTime">шаг 3</span>
+            </div>
+            <div class="subagent-card-foot">
+              <span class="sa-chip">read-only</span>
+              <span class="subagent-card-steps">3 шага</span>
+              <button type="button" class="sa-foot-btn is-stop">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9 9h6v6H9z" fill="currentColor" stroke="none"/></svg>
+                Остановить
+              </button>
+            </div>
+          </div>
+
+          <!-- done + transcript -->
+          <div class="subagent-card">
+            <div class="subagent-card-head">
+              <span class="role-ic role-explorer">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>
+              </span>
+              <span class="subagent-card-title">explorer</span>
+              <span class="subagent-card-badge">meow-history-b</span>
+              <span class="subagent-card-model">gpt-4.1-mini</span>
+              <span class="subagent-card-status"><span class="status-dot"></span>Готово · 6,0 с</span>
+            </div>
+            <div class="subagent-card-task">Задачи в «Готово» (ноябрь–декабрь, проект МСФО)</div>
+            <div class="sa-digest">
+              <span class="sa-chip is-ok">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                10 задач найдено
+              </span>
+              <span class="sa-chip">3 источника</span>
+              <span class="sa-chip">без изменений файлов</span>
+            </div>
+            <div class="subagent-card-foot">
+              <span class="sa-chip">read-only</span>
+              <span class="subagent-card-steps">5 шагов</span>
+              <button type="button" class="sa-foot-btn" data-toggle="tr-b" aria-expanded="true">
+                Транскрипт
+                <span class="chev"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></span>
+              </button>
+            </div>
+            <div class="sa-transcript" id="tr-b">
+              <div class="sa-step"><span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg></span><span class="sa-step-tool">jira_search</span><span class="sa-step-arg">project = MCFO AND status = Готово</span><span class="sa-step-ms">0,8 с</span></div>
+              <div class="sa-step"><span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg></span><span class="sa-step-tool">jira_get_issue</span><span class="sa-step-arg">MCFO-123</span><span class="sa-step-ms">1,2 с</span></div>
+              <div class="sa-step"><span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg></span><span class="sa-step-tool">jira_get_issue</span><span class="sa-step-arg">MCFO-124</span><span class="sa-step-ms">1,1 с</span></div>
+              <div class="sa-step"><span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg></span><span class="sa-step-tool">jira_get_issue</span><span class="sa-step-arg">MCFO-127</span><span class="sa-step-ms">1,3 с</span></div>
+              <div class="sa-step"><span class="check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M20 6 9 17l-5-5"/></svg></span><span class="sa-step-tool">ответ</span><span class="sa-step-arg">сводка: 10 задач в «Готово» (ноябрь–декабрь, МСФО)</span><span class="sa-step-ms">1,6 с</span></div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <div class="mock-caption">Стало · группа завершена → компактная пилюля (клик — раскрыть)</div>
+    <button type="button" class="sa-pill" id="donePill" aria-expanded="false">
+      <span class="ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg></span>
+      <span class="sa-pill-title">Субагенты</span>
+      <span class="sa-pill-meta">2/2 готово · 6,0 с · 10 шагов</span>
+      <span class="sa-pill-minis">
+        <span class="mini role-explorer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></span>
+        <span class="mini role-reviewer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l2 2 4-4M6 4h12v16l-3-2-3 2-3-2-3 2z"/></svg></span>
+      </span>
+      <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></span>
+    </button>
+    <div class="sa-pill-body" id="donePillBody" hidden>
+      <div class="subagent-orchestration">
+        <div class="subagent-orchestration-body" style="border-top:0">
+          <div class="subagent-orchestration-main">
+            <span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9.5 16h5"/></svg></span>
+            <div class="subagent-orchestration-main-text">
+              <div class="subagent-card-title">Главный агент</div>
+              <div class="subagent-card-sub">Свёл результаты 2 задач</div>
+            </div>
+          </div>
+          <div class="subagent-orchestration-children">
+            <div class="subagent-card">
+              <div class="subagent-card-head">
+                <span class="role-ic role-explorer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></span>
+                <span class="subagent-card-title">explorer</span>
+                <span class="subagent-card-badge">meow-history-a</span>
+                <span class="subagent-card-model">gpt-4.1-mini</span>
+                <span class="subagent-card-status"><span class="status-dot"></span>Готово · 4,5 с</span>
+              </div>
+              <div class="sa-digest">
+                <span class="sa-chip is-ok">10 задач</span>
+                <span class="sa-chip">5 шагов</span>
+              </div>
+            </div>
+            <div class="subagent-card">
+              <div class="subagent-card-head">
+                <span class="role-ic role-reviewer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l2 2 4-4M6 4h12v16l-3-2-3 2-3-2-3 2z"/></svg></span>
+                <span class="subagent-card-title">code-reviewer</span>
+                <span class="subagent-card-badge">review-1</span>
+                <span class="subagent-card-model">gpt-4.1</span>
+                <span class="subagent-card-status"><span class="status-dot"></span>Готово · 2,1 с</span>
+              </div>
+              <div class="sa-digest">
+                <span class="sa-chip is-ok">0 дефектов</span>
+                <span class="sa-chip">2 файла проверено</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── ДОРОЖКИ ───────────── -->
+  <section id="view-gantt" hidden>
+    <div class="mock-caption">Опция · дорожки: кто когда работал, где параллельность</div>
+    <div class="subagent-orchestration">
+      <div class="subagent-orchestration-head">
+        <button type="button" class="subagent-orchestration-toggle" aria-expanded="true">
+          <span class="subagent-orchestration-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h6v4H4zM14 14h6v4h-6zM7 10v4h7"/></svg></span>
+          <span class="subagent-orchestration-title">Субагенты работают</span>
+          <span class="subagent-orchestration-meta">2 субагента · 1/2 готово · 6,0 с</span>
+        </button>
+        <button type="button" class="subagent-orchestration-stop-all">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9 9h6v6H9z" fill="currentColor" stroke="none"/></svg>
+          Остановить всех
+        </button>
+      </div>
+      <div class="sa-gantt">
+        <div class="sa-gantt-row">
+          <div class="sa-gantt-label"><span class="subagent-card-title" style="font-size:12px">Главный агент</span></div>
+          <div class="sa-gantt-track"><div class="sa-gantt-bar" style="left:0;width:100%;--c:var(--fg);opacity:.35"><span>координирует</span></div></div>
+        </div>
+        <div class="sa-gantt-row">
+          <div class="sa-gantt-label">
+            <span class="role-ic role-explorer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></span>
+            <span>meow-history-a</span>
+          </div>
+          <div class="sa-gantt-track"><div class="sa-gantt-bar" style="left:3%;width:72%;--c:var(--role-explorer)"><span>jira_get_issue · 4,5 с</span></div></div>
+        </div>
+        <div class="sa-gantt-row">
+          <div class="sa-gantt-label">
+            <span class="role-ic role-explorer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg></span>
+            <span>meow-history-b</span>
+          </div>
+          <div class="sa-gantt-track"><div class="sa-gantt-bar" style="left:3%;width:96%;--c:var(--role-explorer)"><span>jira_search → 5 шагов · 6,0 с</span></div></div>
+        </div>
+        <div class="sa-gantt-axis">
+          <div></div>
+          <div class="sa-gantt-ticks"><span>0 с</span><span>2 с</span><span>4 с</span><span>6 с</span></div>
+        </div>
+        <div class="sa-gantt-foot">
+          <span class="sa-chip is-ok">параллельно · сэкономлено ≈6,0 с</span>
+          <span>самый долгий: meow-history-b · 6,0 с</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── БЫЛО ───────────── -->
+  <section id="view-before" hidden>
+    <div class="mock-caption">Было · текущая схема (для сравнения)</div>
+    <div class="subagent-orchestration">
+      <div class="subagent-orchestration-head">
+        <button type="button" class="subagent-orchestration-toggle" aria-expanded="true">
+          <span class="subagent-orchestration-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h6v4H4zM14 14h6v4h-6zM7 10v4h7"/></svg></span>
+          <span class="subagent-orchestration-title">Субагенты</span>
+          <span class="subagent-orchestration-meta">2 субагента · 2/2 готово · 6,0 с</span>
+        </button>
+      </div>
+      <div class="subagent-orchestration-body">
+        <div class="subagent-orchestration-main">
+          <span class="ic"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01M9.5 16h5"/></svg></span>
+          <div class="subagent-orchestration-main-text">
+            <div class="subagent-card-title">Главный агент</div>
+            <div class="subagent-card-sub">Координирует 2 делегированные задачи</div>
+          </div>
+        </div>
+        <div class="subagent-orchestration-children">
+          <div class="subagent-card">
+            <div class="subagent-card-head">
+              <span class="subagent-card-icon" style="color:var(--fg-dim)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg></span>
+              <span class="subagent-card-title">explorer</span>
+              <span class="subagent-card-badge">meow-history-a</span>
+              <span class="subagent-card-status">Готово · 4,5 с</span>
+            </div>
+            <div class="subagent-card-task">Через MCP-инструмент jira_get_issue (tool=jira_get_issue, arguments: …)</div>
+            <div class="subagent-card-foot"><span class="subagent-card-steps">5 шагов</span></div>
+          </div>
+          <div class="subagent-card">
+            <div class="subagent-card-head">
+              <span class="subagent-card-icon" style="color:var(--fg-dim)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg></span>
+              <span class="subagent-card-title">explorer</span>
+              <span class="subagent-card-badge">meow-history-b</span>
+              <span class="subagent-card-status">Готово · 6,0 с</span>
+            </div>
+            <div class="subagent-card-task">Через MCP-инструмент jira_get_issue (tool=jira_get_issue, arguments: …)</div>
+            <div class="subagent-card-foot"><span class="subagent-card-steps">5 шагов</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="mock-note">Всё, что видно: роль, имя, статус, число шагов и обрезанный превью аргументов. Не видно, что агент делает сейчас, что он вернул и сколько это стоило.</p>
+  </section>
+</main>
+
+<script>
+  // переключение вкладок мокапа
+  const views = document.getElementById("views");
+  views.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-view]");
+    if (!btn) return;
+    views.querySelectorAll("button").forEach((b) => b.classList.toggle("is-active", b === btn));
+    for (const id of ["after", "gantt", "before"]) {
+      document.getElementById("view-" + id).hidden = id !== btn.dataset.view;
+    }
+  });
+
+  // тема
+  const themeBtn = document.getElementById("themeBtn");
+  themeBtn.addEventListener("click", () => {
+    const next = document.body.dataset.theme === "dark" ? "light" : "dark";
+    document.body.dataset.theme = next;
+    themeBtn.textContent = next === "dark" ? "Светлая тема" : "Тёмная тема";
+  });
+
+  // раскрытие транскрипта
+  document.querySelectorAll("[data-toggle]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const panel = document.getElementById(btn.dataset.toggle);
+      const open = btn.getAttribute("aria-expanded") === "true";
+      btn.setAttribute("aria-expanded", String(!open));
+      panel.hidden = open;
+    });
+  });
+
+  // пилюля завершённой группы
+  const pill = document.getElementById("donePill");
+  const pillBody = document.getElementById("donePillBody");
+  pill.addEventListener("click", () => {
+    const open = pill.getAttribute("aria-expanded") === "true";
+    pill.setAttribute("aria-expanded", String(!open));
+    pillBody.hidden = open;
+  });
+
+  // живой тикер активности
+  const ticks = [
+    { tool: "jira_search", text: "ищет задачи в «Готово» (проект МСФО)", step: "шаг 1" },
+    { tool: "jira_get_issue", text: "читает MCFO-123 · «Закрытие ноября»", step: "шаг 2" },
+    { tool: "jira_get_issue", text: "ищет задачи по проекту «МСФО»", step: "шаг 3" },
+    { tool: "jira_get_issue", text: "читает MCFO-127 · «Сверка декабря»", step: "шаг 4" },
+  ];
+  let i = 2;
+  let elapsed = 4.5;
+  setInterval(() => {
+    i = (i + 1) % ticks.length;
+    elapsed = Math.round((elapsed + 0.4) * 10) / 10;
+    document.getElementById("liveTool").textContent = ticks[i].tool;
+    document.getElementById("liveText").textContent = ticks[i].text;
+    document.getElementById("liveTime").textContent = ticks[i].step;
+    document.getElementById("runA").textContent = elapsed.toFixed(1).replace(".", ",");
+    const meta = `2 субагента · 1/2 готово · ${(6.0 + (elapsed - 4.5)).toFixed(1).replace(".", ",")} с`;
+    document.getElementById("liveMeta").textContent = meta;
+  }, 1400);
+</script>
+</body>
+</html>

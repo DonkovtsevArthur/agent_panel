@@ -91,6 +91,16 @@ export const HARBOR_OPTIONAL_TOOLS: readonly LoadoutToolInfo[] = [
     readonly: false,
   },
   {
+    name: "recall",
+    description: "search project memory and learned tool-failure history",
+    readonly: true,
+  },
+  {
+    name: "web_search",
+    description: "search the public web (titles / URLs / snippets)",
+    readonly: true,
+  },
+  {
     name: "spawn_agent",
     description: "delegate a sub-task to a sub-agent",
     readonly: false,
@@ -129,11 +139,6 @@ export const PI_OPTIONAL_TOOLS: readonly LoadoutToolInfo[] = [
     readonly: true,
   },
   {
-    name: "code_nav",
-    description: "IDE code navigation: definitions, references, symbols",
-    readonly: true,
-  },
-  {
     name: "rename_symbol",
     description: "rename a symbol across the project via the IDE",
     readonly: false,
@@ -142,6 +147,16 @@ export const PI_OPTIONAL_TOOLS: readonly LoadoutToolInfo[] = [
     name: "remember",
     description: "save a short project fact to .harbor/memory.md",
     readonly: false,
+  },
+  {
+    name: "recall",
+    description: "search project memory and learned tool-failure history",
+    readonly: true,
+  },
+  {
+    name: "web_search",
+    description: "search the public web (titles / URLs / snippets)",
+    readonly: true,
   },
   {
     name: "schedule_task",

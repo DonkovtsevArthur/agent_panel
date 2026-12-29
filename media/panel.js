@@ -322,10 +322,10 @@
   var require_markdown_prep = __commonJS({
     "media/src/panel/lib/markdown-prep.js"(exports, module) {
       var FILE_EXT2 = "ts|tsx|js|jsx|mjs|cjs|json|css|scss|less|sass|md|mdx|py|go|rs|java|kt|kts|vue|svelte|html|htm|yml|yaml|toml|xml|svg|sh|bash|zsh|env|lock|swift|dart|php|rb|cs|cpp|cc|cxx|h|hpp|sql|graphql|gql|proto|txt|csv|gitignore|dockerignore|editorconfig";
-      function escapeHtml17(value) {
+      function escapeHtml18(value) {
         return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
       }
-      __name(escapeHtml17, "escapeHtml");
+      __name(escapeHtml18, "escapeHtml");
       function isFilePath3(value) {
         const s = String(value || "").trim();
         if (!s || /\s/.test(s) || s.includes("://")) {
@@ -450,7 +450,7 @@
       if (typeof module !== "undefined" && module.exports) {
         module.exports = {
           FILE_EXT: FILE_EXT2,
-          escapeHtml: escapeHtml17,
+          escapeHtml: escapeHtml18,
           isFilePath: isFilePath3,
           splitTrailingPunctuation: splitTrailingPunctuation2,
           splitFilePathPunctuation: splitFilePathPunctuation2,
@@ -594,6 +594,884 @@
     }
   });
 
+  // media/src/panel/lib/diagram-parse.js
+  var require_diagram_parse = __commonJS({
+    "media/src/panel/lib/diagram-parse.js"(exports, module) {
+      var DIAGRAM_LAYERS = ["ui", "host", "pi", "tool", "data", "shell", "neutral"];
+      var MAX_DIAGRAM_NODES = 200;
+      function cleanLabel(raw) {
+        let s = String(raw == null ? "" : raw).trim();
+        if (s.startsWith('"') && s.endsWith('"') && s.length >= 2 || s.startsWith("'") && s.endsWith("'") && s.length >= 2) {
+          s = s.slice(1, -1);
+        }
+        return s.replace(/\\n/g, "\n").replace(/\s+/g, " ").trim();
+      }
+      __name(cleanLabel, "cleanLabel");
+      function normalizeDirection(raw) {
+        const d = String(raw || "").toUpperCase();
+        if (d === "TD" || d === "TB") return "TB";
+        if (d === "LR") return "LR";
+        if (d === "BT") return "BT";
+        if (d === "RL") return "RL";
+        return "TB";
+      }
+      __name(normalizeDirection, "normalizeDirection");
+      function normalizeGraph(raw) {
+        if (!raw || typeof raw !== "object") return null;
+        const rawNodes = Array.isArray(raw.nodes) ? raw.nodes : null;
+        if (!rawNodes || rawNodes.length === 0) return null;
+        if (rawNodes.length > MAX_DIAGRAM_NODES) return null;
+        const nodes = /* @__PURE__ */ new Map();
+        for (const entry of rawNodes) {
+          if (!entry || typeof entry !== "object") continue;
+          const id = String(entry.id || "").trim();
+          if (!id || nodes.has(id)) continue;
+          const layer = String(entry.layer || "").trim().toLowerCase();
+          const node = {
+            id,
+            label: cleanLabel(entry.label) || id
+          };
+          const sub = cleanLabel(entry.sub);
+          if (sub) node.sub = sub;
+          if (DIAGRAM_LAYERS.includes(layer)) node.layer = layer;
+          const href = String(entry.href || "").trim();
+          if (href) node.href = href;
+          const shape = String(entry.shape || "").trim().toLowerCase();
+          if (shape === "box" || shape === "round" || shape === "stadium" || shape === "diamond") {
+            node.shape = shape;
+          }
+          nodes.set(id, node);
+        }
+        if (nodes.size === 0) return null;
+        const edges = [];
+        const rawEdges = Array.isArray(raw.edges) ? raw.edges : [];
+        for (const entry of rawEdges) {
+          if (!entry || typeof entry !== "object") continue;
+          const from = String(entry.from || "").trim();
+          const to = String(entry.to || "").trim();
+          if (!from || !to || !nodes.has(from) || !nodes.has(to)) continue;
+          const label = cleanLabel(entry.label);
+          const style = String(entry.style || "").trim().toLowerCase();
+          const edge = { from, to };
+          if (label) edge.label = label;
+          if (style === "solid" || style === "dashed" || style === "bold") edge.style = style;
+          if (entry.bidir) edge.bidir = true;
+          edges.push(edge);
+        }
+        return {
+          version: 1,
+          direction: normalizeDirection(raw.direction),
+          ...raw.title ? { title: cleanLabel(raw.title) } : {},
+          nodes: [...nodes.values()],
+          edges
+        };
+      }
+      __name(normalizeGraph, "normalizeGraph");
+      function readBracket(text, open) {
+        const opener = text[open];
+        const doubled = opener === "(" && text[open + 1] === "(";
+        const innerStart = open + (doubled ? 2 : 1);
+        const closer = opener === "[" ? "]" : opener === "{" ? "}" : ")";
+        const shape = opener === "[" ? "box" : opener === "{" ? "diamond" : doubled ? "stadium" : "round";
+        let depth = 1;
+        let quote = "";
+        let j = innerStart;
+        while (j < text.length) {
+          const ch = text[j];
+          if (quote) {
+            if (ch === "\\" && j + 1 < text.length) j += 2;
+            else {
+              if (ch === quote) quote = "";
+              j += 1;
+            }
+            continue;
+          }
+          if (ch === '"' || ch === "'") {
+            quote = ch;
+            j += 1;
+            continue;
+          }
+          const dblOpen = doubled && ch === opener && text[j + 1] === opener;
+          const sglOpen = !doubled && ch === opener;
+          if (dblOpen || sglOpen) {
+            depth += 1;
+            j += dblOpen ? 2 : 1;
+            continue;
+          }
+          const dblClose = doubled && ch === closer && text[j + 1] === closer;
+          const sglClose = !doubled && ch === closer;
+          if (dblClose || sglClose) {
+            depth -= 1;
+            const end = j;
+            j += dblClose ? 2 : 1;
+            if (depth === 0) return { inner: text.slice(innerStart, end), end: j, shape };
+            continue;
+          }
+          j += 1;
+        }
+        return null;
+      }
+      __name(readBracket, "readBracket");
+      function parseMermaidFlow(text) {
+        const src = String(text || "");
+        const header = /(?:^|\n)\s*(?:flowchart|graph)\s+(TD|TB|LR|RL|BT)\b/i.exec(src);
+        if (!header) return null;
+        const direction = normalizeDirection(header[1]);
+        const nodes = /* @__PURE__ */ new Map();
+        const edges = [];
+        const upsertNode = /* @__PURE__ */ __name((id, label, shape) => {
+          const existing = nodes.get(id);
+          const cleaned = cleanLabel(label);
+          if (existing) {
+            if (cleaned && (existing.label === id || !existing.label)) existing.label = cleaned;
+            if (shape && !existing.shape) existing.shape = shape;
+            return;
+          }
+          const node = { id, label: cleaned || id };
+          if (shape) node.shape = shape;
+          nodes.set(id, node);
+        }, "upsertNode");
+        for (const rawLine of src.split("\n")) {
+          const line = rawLine.trim();
+          if (!line || line.startsWith("%%") || /^subgraph\b/i.test(line) || /^end$/i.test(line)) continue;
+          if (/^(?:flowchart|graph|direction)\b/i.test(line)) continue;
+          const groups = [];
+          const edgeDefs = [];
+          let rest = line;
+          let bad = false;
+          const readGroup = /* @__PURE__ */ __name(() => {
+            const atoms = [];
+            for (; ; ) {
+              rest = rest.replace(/^\s+/, "");
+              const idMatch = /^([A-Za-z_][A-Za-z0-9_]*)/.exec(rest);
+              if (!idMatch) return null;
+              const id = idMatch[1];
+              rest = rest.slice(id.length);
+              let label = id;
+              let shape = "";
+              if (/^[[({]/.test(rest)) {
+                const bracket = readBracket(rest, 0);
+                if (!bracket) return null;
+                label = bracket.inner;
+                shape = bracket.shape;
+                rest = rest.slice(bracket.end);
+              }
+              atoms.push({ id, label, shape });
+              rest = rest.replace(/^\s+/, "");
+              if (rest.startsWith("&")) {
+                rest = rest.slice(1);
+                continue;
+              }
+              return atoms;
+            }
+          }, "readGroup");
+          const readEdge = /* @__PURE__ */ __name(() => {
+            rest = rest.replace(/^\s+/, "");
+            const bidir = /^<(-\.->|-->)\s*/.exec(rest);
+            if (bidir) {
+              rest = rest.slice(bidir[0].length);
+              return { label: "", style: bidir[1] === "-.->" ? "dashed" : "solid", bidir: true };
+            }
+            const forms = [
+              // `(?!>)` / `(?!-)`: `-- text -->` must not swallow a plain `-->`
+              // arrow followed by more statement text.
+              { re: /^--(?!>)\s*([\s\S]*?)\s*-->/, style: "solid", labelGroup: 1 },
+              { re: /^-\.(?!-)\s*([\s\S]*?)\s*\.->/, style: "dashed", labelGroup: 1 },
+              { re: /^==(?!=)\s*([\s\S]*?)\s*==>/, style: "bold", labelGroup: 1 },
+              { re: /^(-\.->|-->)\s*\|([^|]*)\|/, style: "", labelGroup: 2, styleFromGroup: 1 },
+              { re: /^(==>|===)/, style: "bold", labelGroup: 0 },
+              { re: /^(-\.->|-\.--)/, style: "dashed", labelGroup: 0 },
+              { re: /^(-->|---)/, style: "solid", labelGroup: 0 }
+            ];
+            for (const form of forms) {
+              const m = form.re.exec(rest);
+              if (!m) continue;
+              const label = form.labelGroup ? cleanLabel(m[form.labelGroup]) : "";
+              let style = form.style;
+              if (form.styleFromGroup) {
+                style = m[form.styleFromGroup] === "-.->" ? "dashed" : "solid";
+              }
+              rest = rest.slice(m[0].length);
+              return { label, style, bidir: false };
+            }
+            return null;
+          }, "readEdge");
+          const first = readGroup();
+          if (!first) continue;
+          groups.push({ nodes: first });
+          for (; ; ) {
+            rest = rest.replace(/^\s+/, "");
+            if (!rest) break;
+            const edge = readEdge();
+            if (!edge) {
+              bad = true;
+              break;
+            }
+            const next = readGroup();
+            if (!next) {
+              bad = true;
+              break;
+            }
+            edgeDefs.push(edge);
+            groups.push({ nodes: next });
+          }
+          if (bad || groups.length === 0) continue;
+          for (const group of groups) {
+            for (const atom of group.nodes) upsertNode(atom.id, atom.label, atom.shape);
+          }
+          for (let i = 0; i < edgeDefs.length; i += 1) {
+            const def = edgeDefs[i];
+            for (const from of groups[i].nodes) {
+              for (const to of groups[i + 1].nodes) {
+                const edge = { from: from.id, to: to.id };
+                if (def.label) edge.label = def.label;
+                if (def.style && def.style !== "solid") edge.style = def.style;
+                if (def.bidir) edge.bidir = true;
+                edges.push(edge);
+              }
+            }
+          }
+        }
+        if (nodes.size === 0) return null;
+        return normalizeGraph({
+          version: 1,
+          direction,
+          nodes: [...nodes.values()],
+          edges
+        });
+      }
+      __name(parseMermaidFlow, "parseMermaidFlow");
+      function parseDiagramSource2(text) {
+        const src = String(text || "").trim();
+        if (!src) return null;
+        if (src.startsWith("{")) {
+          try {
+            const graph2 = normalizeGraph(JSON.parse(src));
+            return graph2 ? { kind: "graph", graph: graph2 } : null;
+          } catch {
+            return null;
+          }
+        }
+        const graph = parseMermaidFlow(src);
+        return graph ? { kind: "mermaid", graph } : null;
+      }
+      __name(parseDiagramSource2, "parseDiagramSource");
+      if (typeof module !== "undefined" && module.exports) {
+        module.exports = {
+          DIAGRAM_LAYERS,
+          MAX_DIAGRAM_NODES,
+          normalizeGraph,
+          parseMermaidFlow,
+          parseDiagramSource: parseDiagramSource2
+        };
+      }
+    }
+  });
+
+  // media/src/panel/lib/diagram-layout.js
+  var require_diagram_layout = __commonJS({
+    "media/src/panel/lib/diagram-layout.js"(exports, module) {
+      function measureLabelLines(label, charsPerLine) {
+        const out = [];
+        for (const raw of String(label || "").split("\n")) {
+          if (raw.length <= charsPerLine) {
+            out.push(raw);
+            continue;
+          }
+          let rest = raw;
+          while (rest.length > charsPerLine) {
+            let cut = rest.lastIndexOf(" ", charsPerLine);
+            if (cut < Math.floor(charsPerLine * 0.5)) cut = charsPerLine;
+            out.push(rest.slice(0, cut));
+            rest = rest.slice(cut).replace(/^\s+/, "");
+          }
+          if (rest) out.push(rest);
+        }
+        return out.length ? out : [""];
+      }
+      __name(measureLabelLines, "measureLabelLines");
+      function textWidth(text) {
+        let w = 0;
+        for (const ch of String(text || "")) {
+          w += ch.charCodeAt(0) > 1024 ? 8.4 : 7.2;
+        }
+        return w;
+      }
+      __name(textWidth, "textWidth");
+      function layoutDiagram2(graph, opts) {
+        const options = opts || {};
+        const gapX = options.gapX == null ? 56 : options.gapX;
+        const gapY = options.gapY == null ? 60 : options.gapY;
+        const maxNodeWidth = options.maxNodeWidth == null ? 280 : options.maxNodeWidth;
+        const margin = options.margin == null ? 24 : options.margin;
+        const direction = graph && graph.direction ? graph.direction : "TB";
+        const vertical = direction === "TB" || direction === "BT";
+        const nodes = (graph && graph.nodes ? graph.nodes : []).map((node) => {
+          const labelLines = measureLabelLines(node.label, Math.floor((maxNodeWidth - 28) / 7.2));
+          const subLines = node.sub ? measureLabelLines(node.sub, Math.floor((maxNodeWidth - 28) / 7.2)) : [];
+          const textW = Math.max(
+            ...labelLines.map(textWidth),
+            ...subLines.map(textWidth),
+            40
+          );
+          const w = Math.min(maxNodeWidth, Math.max(96, Math.ceil(textW) + 28));
+          const h = labelLines.length * 17 + subLines.length * 14 + 22;
+          return {
+            ...node,
+            layer: node.layer || "neutral",
+            lines: labelLines,
+            subLines,
+            w,
+            h,
+            order: 0,
+            rank: 0,
+            x: 0,
+            y: 0
+          };
+        });
+        const byId = new Map(nodes.map((node) => [node.id, node]));
+        const edges = (graph && graph.edges ? graph.edges : []).filter(
+          (edge) => byId.has(edge.from) && byId.has(edge.to)
+        );
+        const out = new Map(nodes.map((node) => [node.id, []]));
+        const inDegree = new Map(nodes.map((node) => [node.id, 0]));
+        for (const edge of edges) {
+          if (edge.from === edge.to) continue;
+          out.get(edge.from).push(edge.to);
+          inDegree.set(edge.to, (inDegree.get(edge.to) || 0) + 1);
+        }
+        const backEdges = /* @__PURE__ */ new Set();
+        {
+          const color = new Map(nodes.map((node) => [node.id, 0]));
+          const visit = /* @__PURE__ */ __name((id) => {
+            color.set(id, 1);
+            for (const next of out.get(id) || []) {
+              const state2 = color.get(next);
+              if (state2 === 1) backEdges.add(id + "\0" + next);
+              else if (state2 === 0) visit(next);
+            }
+            color.set(id, 2);
+          }, "visit");
+          for (const node of nodes) {
+            if (color.get(node.id) === 0) visit(node.id);
+          }
+        }
+        const rank = new Map(nodes.map((node) => [node.id, 0]));
+        {
+          const queue = nodes.filter((node) => (inDegree.get(node.id) || 0) === 0).map((node) => node.id);
+          const remaining = new Map(inDegree);
+          const seen = new Set(queue);
+          while (queue.length) {
+            const id = queue.shift();
+            for (const next of out.get(id) || []) {
+              const key = id + "\0" + next;
+              if (backEdges.has(key)) continue;
+              rank.set(next, Math.max(rank.get(next) || 0, (rank.get(id) || 0) + 1));
+              remaining.set(next, (remaining.get(next) || 1) - 1);
+              if (remaining.get(next) === 0 && !seen.has(next)) {
+                seen.add(next);
+                queue.push(next);
+              }
+            }
+          }
+          for (const node of nodes) {
+            if (!seen.has(node.id)) {
+              rank.set(node.id, rank.get(node.id) || 0);
+            }
+          }
+        }
+        const layers = [];
+        for (const node of nodes) {
+          const r = rank.get(node.id) || 0;
+          if (!layers[r]) layers[r] = [];
+          node.rank = r;
+          node.order = layers[r].length;
+          layers[r].push(node);
+        }
+        const rankIndexOf = /* @__PURE__ */ __name((node) => {
+          const layer = layers[node.rank] || [];
+          for (let i = 0; i < layer.length; i += 1) if (layer[i].id === node.id) return i;
+          return 0;
+        }, "rankIndexOf");
+        const barycenter = /* @__PURE__ */ __name((node, dir) => {
+          const peers = edges.filter(
+            (edge) => dir < 0 ? edge.to === node.id && !backEdges.has(edge.from + "\0" + edge.to) : edge.from === node.id && !backEdges.has(edge.from + "\0" + edge.to)
+          ).map((edge) => byId.get(dir < 0 ? edge.from : edge.to)).filter(Boolean);
+          if (!peers.length) return null;
+          return peers.reduce((sum, peer) => sum + rankIndexOf(peer), 0) / peers.length;
+        }, "barycenter");
+        for (let sweep = 0; sweep < 2; sweep += 1) {
+          for (let r = 1; r < layers.length; r += 1) {
+            layers[r].sort((a, b) => {
+              const ba = barycenter(a, -1);
+              const bb = barycenter(b, -1);
+              return (ba == null ? a.order : ba) - (bb == null ? b.order : bb);
+            });
+            layers[r].forEach((node, i) => {
+              node.order = i;
+            });
+          }
+          for (let r = layers.length - 2; r >= 0; r -= 1) {
+            layers[r].sort((a, b) => {
+              const ba = barycenter(a, 1);
+              const bb = barycenter(b, 1);
+              return (ba == null ? a.order : ba) - (bb == null ? b.order : bb);
+            });
+            layers[r].forEach((node, i) => {
+              node.order = i;
+            });
+          }
+        }
+        let cross = 0;
+        let main = 0;
+        for (const layer of layers) {
+          let cursor = 0;
+          let layerCross = 0;
+          for (const node of layer) {
+            const nodeCross = vertical ? node.w : node.h;
+            const nodeMain = vertical ? node.h : node.w;
+            if (vertical) {
+              node.x = cursor;
+              node.y = main;
+            } else {
+              node.x = main;
+              node.y = cursor;
+            }
+            cursor += nodeCross + gapX;
+            layerCross = Math.max(layerCross, cursor - gapX);
+            node._main = nodeMain;
+          }
+          const layerMain = Math.max(0, ...layer.map((node) => node._main));
+          cross = Math.max(cross, layerCross);
+          main += layerMain + gapY;
+        }
+        main = Math.max(0, main - gapY);
+        for (const layer of layers) {
+          const layerCross = Math.max(0, ...layer.map((node) => (vertical ? node.w : node.h) + node.x)) - gapX + gapX;
+          const width2 = layerCross;
+          const offset = (cross - width2) / 2;
+          for (const node of layer) {
+            if (vertical) node.x += offset;
+            else node.y += offset;
+          }
+        }
+        const flip = direction === "BT" || direction === "RL";
+        for (const node of nodes) {
+          node.x += margin;
+          node.y += margin;
+          if (flip) {
+            if (vertical) node.y = margin + main - (node.y - margin) - node.h;
+            else node.x = margin + cross - (node.x - margin) - node.w;
+          }
+        }
+        const width = (vertical ? cross : main) + margin * 2;
+        const height = (vertical ? main : cross) + margin * 2;
+        const routed = edges.map((edge) => {
+          const from = byId.get(edge.from);
+          const to = byId.get(edge.to);
+          const sameRank = from.rank === to.rank;
+          const loose = sameRank || edge.from === edge.to || backEdges.has(edge.from + "\0" + edge.to);
+          let points;
+          let labelX;
+          let labelY;
+          if (loose) {
+            points = [
+              { x: from.x + from.w / 2, y: from.y + from.h / 2 },
+              { x: to.x + to.w / 2, y: to.y + to.h / 2 }
+            ];
+            labelX = (points[0].x + points[1].x) / 2;
+            labelY = (points[0].y + points[1].y) / 2 - 8;
+          } else if (vertical) {
+            const startDown = to.y > from.y;
+            const sx = from.x + from.w / 2;
+            const sy = startDown ? from.y + from.h : from.y;
+            const tx = to.x + to.w / 2;
+            const ty = startDown ? to.y : to.y + to.h;
+            const midY = (sy + ty) / 2;
+            points = [{ x: sx, y: sy }, { x: sx, y: midY }, { x: tx, y: midY }, { x: tx, y: ty }];
+            labelX = (sx + tx) / 2;
+            labelY = midY - 6;
+          } else {
+            const startRight = to.x > from.x;
+            const sx = startRight ? from.x + from.w : from.x;
+            const sy = from.y + from.h / 2;
+            const tx = startRight ? to.x : to.x + to.w;
+            const ty = to.y + to.h / 2;
+            const midX = (sx + tx) / 2;
+            points = [{ x: sx, y: sy }, { x: midX, y: sy }, { x: midX, y: ty }, { x: tx, y: ty }];
+            labelX = midX;
+            labelY = (sy + ty) / 2 - 6;
+          }
+          return {
+            ...edge,
+            loose,
+            points,
+            labelX,
+            labelY
+          };
+        });
+        return {
+          direction,
+          width,
+          height,
+          nodes: nodes.map(({ lines, subLines, order, rank: nodeRank, _main, ...node }) => ({
+            ...node,
+            lines,
+            subLines
+          })),
+          edges: routed
+        };
+      }
+      __name(layoutDiagram2, "layoutDiagram");
+      if (typeof module !== "undefined" && module.exports) {
+        module.exports = { layoutDiagram: layoutDiagram2, measureLabelLines, textWidth };
+      }
+    }
+  });
+
+  // media/src/panel/lib/diagram-svg.js
+  var require_diagram_svg = __commonJS({
+    "media/src/panel/lib/diagram-svg.js"(exports, module) {
+      var DIAGRAM_LAYER_COLORS = {
+        ui: { fill: "#e8f0fb", stroke: "#5b8fc9" },
+        host: { fill: "#f0ecfa", stroke: "#8b7cc9" },
+        pi: { fill: "#e9f6ef", stroke: "#5aa57e" },
+        tool: { fill: "#faf2e2", stroke: "#c99a4e" },
+        data: { fill: "#f9ecf5", stroke: "#c279ac" },
+        shell: { fill: "#eef0f3", stroke: "#8a93a3" },
+        neutral: { fill: "#f3f4f6", stroke: "#6b7480" }
+      };
+      var DIAGRAM_SVG_STYLE = ".dg-label{fill:#22262d;font:600 13px -apple-system,'Segoe UI',sans-serif}.dg-sub{fill:#5c6672;font:400 11px -apple-system,'Segoe UI',sans-serif}.dg-edge{fill:none;stroke:#98a2ae;stroke-width:1.2}.dg-edge.dashed{stroke-dasharray:5 4}.dg-edge.bold{stroke:#4a76b8;stroke-width:1.6}.dg-arrow{fill:#98a2ae}.dg-arrow.bold{fill:#4a76b8}.dg-edge-label{fill:#4c5561;font:400 10.5px -apple-system,'Segoe UI',sans-serif}.dg-edge-label-bg{fill:#f7f8fa;stroke:#c9ced6;stroke-width:0.7;rx:5}" + Object.entries(DIAGRAM_LAYER_COLORS).map(([name, colors]) => `.dg-layer-${name}{fill:${colors.fill};stroke:${colors.stroke}}`).join("");
+      function escapeXml(raw) {
+        const amp = "&amp;";
+        const lt = "&lt;";
+        const gt = "&gt;";
+        const quot = "&quot;";
+        const apos = "&#39;";
+        return String(raw == null ? "" : raw).replace(/&/g, amp).replace(/</g, lt).replace(/>/g, gt).replace(/"/g, quot).replace(/'/g, apos);
+      }
+      __name(escapeXml, "escapeXml");
+      function roundedPath(points, radius) {
+        if (points.length < 3) {
+          return `M ${points[0].x},${points[0].y} L ${points[points.length - 1].x},${points[points.length - 1].y}`;
+        }
+        let d = `M ${points[0].x},${points[0].y}`;
+        for (let i = 1; i < points.length - 1; i += 1) {
+          const prev = points[i - 1];
+          const curr = points[i];
+          const next = points[i + 1];
+          const inLen = Math.hypot(curr.x - prev.x, curr.y - prev.y) || 1;
+          const outLen = Math.hypot(next.x - curr.x, next.y - curr.y) || 1;
+          const r = Math.min(radius, inLen / 2, outLen / 2);
+          const inX = curr.x - (curr.x - prev.x) / inLen * r;
+          const inY = curr.y - (curr.y - prev.y) / inLen * r;
+          const outX = curr.x + (next.x - curr.x) / outLen * r;
+          const outY = curr.y + (next.y - curr.y) / outLen * r;
+          d += ` L ${inX},${inY} Q ${curr.x},${curr.y} ${outX},${outY}`;
+        }
+        const last = points[points.length - 1];
+        d += ` L ${last.x},${last.y}`;
+        return d;
+      }
+      __name(roundedPath, "roundedPath");
+      function arrowHead(points) {
+        const tip = points[points.length - 1];
+        const prev = points[points.length - 2] || tip;
+        const len = Math.hypot(tip.x - prev.x, tip.y - prev.y) || 1;
+        const ux = (tip.x - prev.x) / len;
+        const uy = (tip.y - prev.y) / len;
+        const px = -uy;
+        const py = ux;
+        const baseX = tip.x - ux * 8;
+        const baseY = tip.y - uy * 8;
+        return [
+          { x: tip.x, y: tip.y },
+          { x: baseX + px * 3.6, y: baseY + py * 3.6 },
+          { x: baseX - px * 3.6, y: baseY - py * 3.6 }
+        ];
+      }
+      __name(arrowHead, "arrowHead");
+      function diagramToSvg2(layout) {
+        const parts = [];
+        parts.push(
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.ceil(layout.width)} ${Math.ceil(layout.height)}" class="harbor-diagram-svg" role="img">`
+        );
+        parts.push(`<style>${DIAGRAM_SVG_STYLE}</style>`);
+        for (const edge of layout.edges) {
+          const styleClass = edge.style && edge.style !== "solid" ? ` ${edge.style}` : "";
+          const points = edge.points;
+          if (edge.loose && points.length === 2 && points[0].x === points[1].x && points[0].y === points[1].y) {
+            const x = points[0].x;
+            const y = points[0].y;
+            const loop = [{ x: x - 16, y }, { x: x - 28, y: y - 34 }, { x: x + 28, y: y - 34 }, { x: x + 16, y }];
+            parts.push(`<path class="dg-edge${styleClass}" d="${roundedPath(loop, 12)}"/>`);
+            const head = arrowHead(loop);
+            parts.push(`<polygon class="dg-arrow${styleClass}" points="${head.map((p) => `${p.x},${p.y}`).join(" ")}"/>`);
+          } else if (edge.loose && points.length === 2) {
+            const [a, b] = points;
+            const mx = (a.x + b.x) / 2;
+            const my = (a.y + b.y) / 2;
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const bow = [{ x: a.x, y: a.y }, { x: mx - dy * 0.18, y: my + dx * 0.18 }, { x: b.x, y: b.y }];
+            parts.push(
+              `<path class="dg-edge${styleClass}" d="M ${a.x},${a.y} Q ${bow[1].x},${bow[1].y} ${b.x},${b.y}"/>`
+            );
+            const head = arrowHead(bow);
+            parts.push(`<polygon class="dg-arrow${styleClass}" points="${head.map((p) => `${p.x},${p.y}`).join(" ")}"/>`);
+          } else {
+            parts.push(`<path class="dg-edge${styleClass}" d="${roundedPath(points, 12)}"/>`);
+            const head = arrowHead(points);
+            parts.push(`<polygon class="dg-arrow${styleClass}" points="${head.map((p) => `${p.x},${p.y}`).join(" ")}"/>`);
+            if (edge.bidir && points.length >= 2) {
+              const tail = arrowHead([points[1], points[0]]);
+              parts.push(`<polygon class="dg-arrow${styleClass}" points="${tail.map((p) => `${p.x},${p.y}`).join(" ")}"/>`);
+            }
+          }
+          if (edge.label) {
+            const labelW = Math.min(200, edge.label.length * 5.6 + 12);
+            parts.push(
+              `<rect class="dg-edge-label-bg" x="${edge.labelX - labelW / 2}" y="${edge.labelY - 11}" width="${labelW}" height="17"/><text class="dg-edge-label" x="${edge.labelX}" y="${edge.labelY}" text-anchor="middle">${escapeXml(edge.label)}</text>`
+            );
+          }
+        }
+        for (const node of layout.nodes) {
+          const layer = DIAGRAM_LAYER_COLORS[node.layer] ? node.layer : "neutral";
+          const href = node.href ? ` data-href="${escapeXml(node.href)}"` : "";
+          const clickable = node.href ? ` dg-node-clickable` : "";
+          parts.push(`<g class="dg-node dg-layer-${layer}${clickable}"${href}>`);
+          if (node.shape === "diamond") {
+            const cx = node.x + node.w / 2;
+            const cy = node.y + node.h / 2;
+            parts.push(
+              `<polygon points="${cx},${node.y} ${node.x + node.w},${cy} ${cx},${node.y + node.h} ${node.x},${cy}"/>`
+            );
+          } else {
+            const rx = node.shape === "stadium" ? node.h / 2 : node.shape === "round" ? 18 : 10;
+            parts.push(`<rect x="${node.x}" y="${node.y}" width="${node.w}" height="${node.h}" rx="${rx}"/>`);
+          }
+          const labelStart = node.y + 22;
+          node.lines.forEach((line, i) => {
+            parts.push(
+              `<text class="dg-label" x="${node.x + node.w / 2}" y="${labelStart + i * 17}" text-anchor="middle">${escapeXml(line)}</text>`
+            );
+          });
+          const subStart = labelStart + node.lines.length * 17 - 4;
+          node.subLines.forEach((line, i) => {
+            parts.push(
+              `<text class="dg-sub" x="${node.x + node.w / 2}" y="${subStart + i * 14}" text-anchor="middle">${escapeXml(line)}</text>`
+            );
+          });
+          parts.push("</g>");
+        }
+        parts.push("</svg>");
+        return parts.join("");
+      }
+      __name(diagramToSvg2, "diagramToSvg");
+      if (typeof module !== "undefined" && module.exports) {
+        module.exports = { DIAGRAM_LAYER_COLORS, DIAGRAM_SVG_STYLE, diagramToSvg: diagramToSvg2, escapeXml, roundedPath };
+      }
+    }
+  });
+
+  // media/src/panel/lib/diagram-dom.js
+  var require_diagram_dom = __commonJS({
+    "media/src/panel/lib/diagram-dom.js"(exports, module) {
+      var DIAGRAM_ZOOM_LEVELS = [0.5, 0.75, 1, 1.5, 2, 3];
+      function diagramZoomValue(canvas) {
+        const html = (
+          /** @type {HTMLElement | null} */
+          canvas
+        );
+        const raw = html && html.dataset ? html.dataset.zoom : "";
+        const num = Number(raw);
+        return raw && Number.isFinite(num) && num > 0 ? num : null;
+      }
+      __name(diagramZoomValue, "diagramZoomValue");
+      function diagramApplyZoom2(canvas, mode) {
+        const html = (
+          /** @type {HTMLElement | null} */
+          canvas
+        );
+        const svg = (
+          /** @type {SVGSVGElement | null} */
+          html && html.querySelector ? html.querySelector("svg") : null
+        );
+        if (!svg || !html) return;
+        if (mode === "fit") {
+          svg.style.width = "";
+          svg.style.maxWidth = "";
+          if (html.dataset) html.dataset.zoom = "fit";
+          return;
+        }
+        const vb = svg.viewBox && svg.viewBox.baseVal;
+        const natural = vb && vb.width || svg.clientWidth || 0;
+        if (!natural) return;
+        svg.style.maxWidth = "none";
+        svg.style.width = `${Math.round(natural * mode)}px`;
+        if (html.dataset) html.dataset.zoom = String(mode);
+      }
+      __name(diagramApplyZoom2, "diagramApplyZoom");
+      function diagramEffectiveZoom(canvas) {
+        const explicit = diagramZoomValue(canvas);
+        if (explicit) return explicit;
+        const html = (
+          /** @type {HTMLElement | null} */
+          canvas
+        );
+        const svg = (
+          /** @type {SVGSVGElement | null} */
+          html && html.querySelector ? html.querySelector("svg") : null
+        );
+        const vb = svg && svg.viewBox && svg.viewBox.baseVal;
+        if (!svg || !vb || !vb.width) return 1;
+        const rendered = svg.getBoundingClientRect ? svg.getBoundingClientRect().width : vb.width;
+        return (rendered || vb.width) / vb.width;
+      }
+      __name(diagramEffectiveZoom, "diagramEffectiveZoom");
+      function diagramZoomStep2(canvas, delta) {
+        const current = diagramEffectiveZoom(canvas);
+        let level;
+        if (delta > 0) {
+          level = DIAGRAM_ZOOM_LEVELS.find((candidate) => candidate > current + 0.01);
+          if (!level) level = DIAGRAM_ZOOM_LEVELS[DIAGRAM_ZOOM_LEVELS.length - 1];
+        } else {
+          const smaller = DIAGRAM_ZOOM_LEVELS.filter((candidate) => candidate < current - 0.01);
+          level = smaller.length ? smaller[smaller.length - 1] : DIAGRAM_ZOOM_LEVELS[0];
+        }
+        diagramApplyZoom2(canvas, level);
+        return level;
+      }
+      __name(diagramZoomStep2, "diagramZoomStep");
+      function diagramZoomLabel2(canvas) {
+        return `${Math.round(diagramEffectiveZoom(canvas) * 100)}%`;
+      }
+      __name(diagramZoomLabel2, "diagramZoomLabel");
+      function openDiagramModal2(options) {
+        const doc = document;
+        const labels = options && options.labels || {};
+        const backdrop = doc.createElement("div");
+        backdrop.className = "dg-modal-backdrop";
+        const dialog = doc.createElement("div");
+        dialog.className = "dg-modal";
+        dialog.setAttribute("role", "dialog");
+        dialog.setAttribute("aria-modal", "true");
+        const head = doc.createElement("div");
+        head.className = "dg-modal-head";
+        const title = doc.createElement("div");
+        title.className = "dg-modal-title";
+        title.textContent = String(options && options.title || "");
+        const closeBtn = doc.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "dg-modal-close";
+        closeBtn.title = labels.close || "\u0417\u0430\u043A\u0440\u044B\u0442\u044C";
+        closeBtn.setAttribute("aria-label", closeBtn.title);
+        const closeIcon = doc.createElement("span");
+        closeIcon.className = "material-symbols-outlined";
+        closeIcon.setAttribute("aria-hidden", "true");
+        closeIcon.textContent = "close";
+        closeBtn.append(closeIcon);
+        head.append(title, closeBtn);
+        const tools = doc.createElement("div");
+        tools.className = "dg-modal-tools";
+        const canvas = doc.createElement("div");
+        canvas.className = "dg-modal-canvas";
+        canvas.innerHTML = String(options && options.svgHtml || "");
+        const zoomLabel = doc.createElement("span");
+        zoomLabel.className = "dg-modal-zoom-label";
+        const zoomButton = /* @__PURE__ */ __name((iconName, label, action) => {
+          const button = doc.createElement("button");
+          button.type = "button";
+          button.className = "dg-modal-tool-btn";
+          button.title = label;
+          button.setAttribute("aria-label", label);
+          const icon = doc.createElement("span");
+          icon.className = "material-symbols-outlined";
+          icon.setAttribute("aria-hidden", "true");
+          icon.textContent = iconName;
+          button.append(icon);
+          button.addEventListener("click", () => {
+            action();
+            zoomLabel.textContent = diagramZoomLabel2(canvas);
+          });
+          return button;
+        }, "zoomButton");
+        tools.append(
+          zoomButton("zoom_out", labels.zoomOut || "\u0423\u043C\u0435\u043D\u044C\u0448\u0438\u0442\u044C", () => void diagramZoomStep2(canvas, -1)),
+          zoomLabel,
+          zoomButton("zoom_in", labels.zoomIn || "\u0423\u0432\u0435\u043B\u0438\u0447\u0438\u0442\u044C", () => void diagramZoomStep2(canvas, 1)),
+          zoomButton("fit_screen", labels.zoomFit || "\u0412\u043F\u0438\u0441\u0430\u0442\u044C", () => diagramApplyZoom2(canvas, "fit"))
+        );
+        zoomLabel.textContent = diagramZoomLabel2(canvas);
+        dialog.append(head, tools, canvas);
+        backdrop.append(dialog);
+        doc.body.append(backdrop);
+        zoomLabel.textContent = diagramZoomLabel2(canvas);
+        let dragging = false;
+        let moved = false;
+        let startX = 0;
+        let startY = 0;
+        let startLeft = 0;
+        let startTop = 0;
+        canvas.addEventListener("pointerdown", (event) => {
+          dragging = true;
+          moved = false;
+          startX = event.clientX;
+          startY = event.clientY;
+          startLeft = canvas.scrollLeft;
+          startTop = canvas.scrollTop;
+          canvas.setPointerCapture(event.pointerId);
+        });
+        canvas.addEventListener("pointermove", (event) => {
+          if (!dragging) return;
+          const dx = event.clientX - startX;
+          const dy = event.clientY - startY;
+          if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+          canvas.scrollLeft = startLeft - dx;
+          canvas.scrollTop = startTop - dy;
+        });
+        canvas.addEventListener("pointerup", () => {
+          dragging = false;
+        });
+        canvas.addEventListener("click", (event) => {
+          if (moved) return;
+          const target = (
+            /** @type {Element | null} */
+            event.target
+          );
+          const node = target && typeof target.closest === "function" ? target.closest(".dg-node[data-href]") : null;
+          const href = node ? String(node.getAttribute("data-href") || "").trim() : "";
+          if (href && options && options.onOpenFile) options.onOpenFile(href);
+        });
+        const close = /* @__PURE__ */ __name(() => {
+          backdrop.remove();
+          doc.removeEventListener("keydown", onKey);
+        }, "close");
+        const onKey = /* @__PURE__ */ __name((event) => {
+          if (event.key === "Escape") close();
+        }, "onKey");
+        doc.addEventListener("keydown", onKey);
+        closeBtn.addEventListener("click", close);
+        backdrop.addEventListener("click", (event) => {
+          if (event.target === backdrop) close();
+        });
+        return close;
+      }
+      __name(openDiagramModal2, "openDiagramModal");
+      if (typeof module !== "undefined" && module.exports) {
+        module.exports = {
+          DIAGRAM_ZOOM_LEVELS,
+          diagramApplyZoom: diagramApplyZoom2,
+          diagramEffectiveZoom,
+          diagramZoomLabel: diagramZoomLabel2,
+          diagramZoomStep: diagramZoomStep2,
+          diagramZoomValue,
+          openDiagramModal: openDiagramModal2
+        };
+      }
+    }
+  });
+
   // media/src/panel/lib/narration-steps.js
   var require_narration_steps = __commonJS({
     "media/src/panel/lib/narration-steps.js"(exports, module) {
@@ -675,6 +1553,14 @@
   var composerPlanActionsEl = document.getElementById("composerPlanActions");
   var composerDropHintEl = document.getElementById("composerDropHint");
   var messageQueueEl = document.getElementById("messageQueue");
+  function composerDockAnchor() {
+    if (!composerEl || !composerEl.parentNode) {
+      return null;
+    }
+    const branchRow = document.getElementById("chatGitBranch");
+    return branchRow && branchRow.parentNode === composerEl.parentNode ? branchRow : composerEl;
+  }
+  __name(composerDockAnchor, "composerDockAnchor");
   var modelPicker = document.getElementById("modelPicker");
   var modelTrigger = document.getElementById("modelTrigger");
   var modelLabel = document.getElementById("modelLabel");
@@ -825,12 +1711,135 @@
     return px;
   }
   __name(applyUiFontSize, "applyUiFontSize");
+  var settingsAppearanceTheme = (
+    /** @type {HTMLSelectElement | null} */
+    document.getElementById("settingsAppearanceTheme")
+  );
+  var settingsAppearanceBrightness = (
+    /** @type {HTMLSelectElement | null} */
+    document.getElementById("settingsAppearanceBrightness")
+  );
+  var settingsAppearanceBackdrop = (
+    /** @type {HTMLSelectElement | null} */
+    document.getElementById("settingsAppearanceBackdrop")
+  );
+  var APPEARANCE_THEME_DEFAULT = "auto";
+  var APPEARANCE_BRIGHTNESS_DEFAULT = "soft";
+  var APPEARANCE_BACKDROP_DEFAULT = "aurora";
+  function clampUiAppearanceTheme(value) {
+    return value === "dark" || value === "light" ? value : APPEARANCE_THEME_DEFAULT;
+  }
+  __name(clampUiAppearanceTheme, "clampUiAppearanceTheme");
+  function clampUiAppearanceBrightness(value) {
+    return value === "mid" ? "mid" : APPEARANCE_BRIGHTNESS_DEFAULT;
+  }
+  __name(clampUiAppearanceBrightness, "clampUiAppearanceBrightness");
+  function clampUiAppearanceBackdrop(value) {
+    return value === "none" ? "none" : APPEARANCE_BACKDROP_DEFAULT;
+  }
+  __name(clampUiAppearanceBackdrop, "clampUiAppearanceBackdrop");
+  function applyUiAppearance(theme, brightness, backdrop) {
+    const root = document.documentElement;
+    const nextTheme = clampUiAppearanceTheme(
+      theme == null ? root.getAttribute("data-harbor-theme") || APPEARANCE_THEME_DEFAULT : theme
+    );
+    const nextBrightness = clampUiAppearanceBrightness(
+      brightness == null ? root.getAttribute("data-harbor-brightness") || APPEARANCE_BRIGHTNESS_DEFAULT : brightness
+    );
+    const nextBackdrop = clampUiAppearanceBackdrop(
+      backdrop == null ? root.getAttribute("data-harbor-backdrop") || APPEARANCE_BACKDROP_DEFAULT : backdrop
+    );
+    root.setAttribute("data-harbor-theme", nextTheme);
+    root.setAttribute("data-harbor-brightness", nextBrightness);
+    root.setAttribute("data-harbor-backdrop", nextBackdrop);
+    if (settingsAppearanceTheme && settingsAppearanceTheme.value !== nextTheme) {
+      settingsAppearanceTheme.value = nextTheme;
+    }
+    if (settingsAppearanceBrightness && settingsAppearanceBrightness.value !== nextBrightness) {
+      settingsAppearanceBrightness.value = nextBrightness;
+    }
+    if (settingsAppearanceBackdrop && settingsAppearanceBackdrop.value !== nextBackdrop) {
+      settingsAppearanceBackdrop.value = nextBackdrop;
+    }
+    return { theme: nextTheme, brightness: nextBrightness, backdrop: nextBackdrop };
+  }
+  __name(applyUiAppearance, "applyUiAppearance");
   var settingsRejectUnauthorized = document.getElementById(
     "settingsRejectUnauthorized"
   );
   var settingsSoundNotificationsEnabled = document.getElementById(
     "settingsSoundNotificationsEnabled"
   );
+  var settingsSoundSuccess = (
+    /** @type {HTMLSelectElement | null} */
+    document.getElementById("settingsSoundSuccess")
+  );
+  var settingsSoundError = (
+    /** @type {HTMLSelectElement | null} */
+    document.getElementById("settingsSoundError")
+  );
+  var settingsSoundSuccessPath = (
+    /** @type {HTMLInputElement | null} */
+    document.getElementById("settingsSoundSuccessPath")
+  );
+  var settingsSoundErrorPath = (
+    /** @type {HTMLInputElement | null} */
+    document.getElementById("settingsSoundErrorPath")
+  );
+  var settingsSoundVolume = (
+    /** @type {HTMLInputElement | null} */
+    document.getElementById("settingsSoundVolume")
+  );
+  var settingsSoundVolumeValue = document.getElementById(
+    "settingsSoundVolumeValue"
+  );
+  var settingsSoundQuietEnabled = (
+    /** @type {HTMLInputElement | null} */
+    document.getElementById("settingsSoundQuietEnabled")
+  );
+  var settingsSoundQuietStart = (
+    /** @type {HTMLInputElement | null} */
+    document.getElementById("settingsSoundQuietStart")
+  );
+  var settingsSoundQuietEnd = (
+    /** @type {HTMLInputElement | null} */
+    document.getElementById("settingsSoundQuietEnd")
+  );
+  var settingsSoundTestSuccess = document.getElementById(
+    "settingsSoundTestSuccess"
+  );
+  var settingsSoundTestError = document.getElementById(
+    "settingsSoundTestError"
+  );
+  var settingsSoundQuietRow = document.getElementById(
+    "settingsSoundQuietRow"
+  );
+  var SOUND_VOLUME_DEFAULT = 80;
+  function clampSoundVolume(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) {
+      return SOUND_VOLUME_DEFAULT;
+    }
+    return Math.min(100, Math.max(0, Math.round(n)));
+  }
+  __name(clampSoundVolume, "clampSoundVolume");
+  function applySoundVolumeUi(value) {
+    const volume = clampSoundVolume(value);
+    if (settingsSoundVolume) {
+      if (settingsSoundVolume.value !== String(volume)) {
+        settingsSoundVolume.value = String(volume);
+      }
+      settingsSoundVolume.style.setProperty(
+        "--harbor-range-fill",
+        volume + "%"
+      );
+    }
+    if (settingsSoundVolumeValue) {
+      settingsSoundVolumeValue.textContent = t("soundVolumeValue", volume);
+    }
+    return volume;
+  }
+  __name(applySoundVolumeUi, "applySoundVolumeUi");
   var settingsSubagentsEnabled = document.getElementById(
     "settingsSubagentsEnabled"
   );
@@ -1110,6 +2119,272 @@
     import_panel_state.panelState.settingsWorkspaceName = "";
   }
   __name(init02DomRefs, "init02DomRefs");
+
+  // media/src/panel/03-notifications.js
+  var notificationAudioContext = null;
+  var SOUND_PREFS_FALLBACK = {
+    successSound: "chime",
+    errorSound: "low",
+    successPath: "",
+    errorPath: "",
+    volume: 80,
+    quietHoursEnabled: false,
+    quietStart: "22:00",
+    quietEnd: "08:00"
+  };
+  var SOUND_PRESET_IDS = ["chime", "bell", "soft", "low", "buzz", "none", "custom"];
+  var HHMM_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
+  var soundNotificationPrefs = { ...SOUND_PREFS_FALLBACK };
+  function normalizeSoundPrefs(raw) {
+    const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    const preset = /* @__PURE__ */ __name((value, fallback) => {
+      const s = String(value ?? "").trim().toLowerCase();
+      return SOUND_PRESET_IDS.includes(s) ? s : fallback;
+    }, "preset");
+    const path = /* @__PURE__ */ __name((value) => typeof value === "string" ? value.trim().slice(0, 1024) : "", "path");
+    const time = /* @__PURE__ */ __name((value, fallback) => {
+      const s = String(value ?? "").trim();
+      return HHMM_PATTERN.test(s) ? s : fallback;
+    }, "time");
+    const volume = (() => {
+      const rawVolume = src.volume;
+      const n = typeof rawVolume === "number" ? rawVolume : Number(rawVolume);
+      if (rawVolume === void 0 || rawVolume === null || rawVolume === "" || !Number.isFinite(n)) {
+        return SOUND_PREFS_FALLBACK.volume;
+      }
+      return Math.min(100, Math.max(0, Math.round(n)));
+    })();
+    return {
+      successSound: preset(src.successSound, SOUND_PREFS_FALLBACK.successSound),
+      errorSound: preset(src.errorSound, SOUND_PREFS_FALLBACK.errorSound),
+      successPath: path(src.successPath),
+      errorPath: path(src.errorPath),
+      volume,
+      quietHoursEnabled: src.quietHoursEnabled === true,
+      quietStart: time(src.quietStart, SOUND_PREFS_FALLBACK.quietStart),
+      quietEnd: time(src.quietEnd, SOUND_PREFS_FALLBACK.quietEnd)
+    };
+  }
+  __name(normalizeSoundPrefs, "normalizeSoundPrefs");
+  function applySoundNotificationPrefs(raw) {
+    soundNotificationPrefs = normalizeSoundPrefs(raw);
+    return { ...soundNotificationPrefs };
+  }
+  __name(applySoundNotificationPrefs, "applySoundNotificationPrefs");
+  function getSoundNotificationPrefs() {
+    return { ...soundNotificationPrefs };
+  }
+  __name(getSoundNotificationPrefs, "getSoundNotificationPrefs");
+  function ensureNotificationAudioContext() {
+    const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextCtor) {
+      return null;
+    }
+    if (!notificationAudioContext || notificationAudioContext.state === "closed") {
+      notificationAudioContext = new AudioContextCtor();
+    }
+    return notificationAudioContext;
+  }
+  __name(ensureNotificationAudioContext, "ensureNotificationAudioContext");
+  function unlockNotificationAudio() {
+    const ctx = ensureNotificationAudioContext();
+    if (ctx && ctx.state === "suspended") {
+      void ctx.resume().catch(() => {
+      });
+    }
+  }
+  __name(unlockNotificationAudio, "unlockNotificationAudio");
+  function scheduleNotificationTone(ctx, frequency, start, duration, peak, type) {
+    const oscillator = ctx.createOscillator();
+    const gain = ctx.createGain();
+    oscillator.type = type || "sine";
+    oscillator.frequency.setValueAtTime(frequency, start);
+    gain.gain.setValueAtTime(1e-4, start);
+    gain.gain.exponentialRampToValueAtTime(Math.max(2e-4, peak), start + 0.015);
+    gain.gain.exponentialRampToValueAtTime(
+      1e-4,
+      start + Math.max(0.05, duration)
+    );
+    oscillator.connect(gain);
+    gain.connect(ctx.destination);
+    oscillator.start(start);
+    oscillator.stop(start + duration + 0.02);
+  }
+  __name(scheduleNotificationTone, "scheduleNotificationTone");
+  var SOUND_PRESET_TONES = {
+    chime: [
+      [523.25, 0, 0.12, "sine"],
+      [659.25, 0.13, 0.2, "sine"]
+    ],
+    bell: [
+      [880, 0, 0.35, "sine"],
+      [1318.5, 0.02, 0.28, "sine"]
+    ],
+    soft: [[392, 0, 0.22, "sine"]],
+    low: [
+      [220, 0, 0.16, "sine"],
+      [165, 0.17, 0.24, "sine"]
+    ],
+    buzz: [
+      [150, 0, 0.09, "sawtooth"],
+      [150, 0.13, 0.09, "sawtooth"]
+    ]
+  };
+  function schedulePresetTones(ctx, preset, volume) {
+    const tones = SOUND_PRESET_TONES[preset];
+    if (!tones) {
+      return;
+    }
+    const peak = 0.15 * (Math.min(100, Math.max(0, volume)) / 100);
+    if (peak <= 0) {
+      return;
+    }
+    const start = ctx.currentTime + 0.02;
+    for (const [frequency, offset, duration, wave] of tones) {
+      scheduleNotificationTone(
+        ctx,
+        frequency,
+        start + offset,
+        duration,
+        peak,
+        wave
+      );
+    }
+  }
+  __name(schedulePresetTones, "schedulePresetTones");
+  function parseClockMinutes(value) {
+    const m = HHMM_PATTERN.exec(String(value || "").trim());
+    if (!m) {
+      return null;
+    }
+    return Number(m[1]) * 60 + Number(m[2]);
+  }
+  __name(parseClockMinutes, "parseClockMinutes");
+  function isWithinQuietHours(prefs, now) {
+    if (!prefs.quietHoursEnabled) {
+      return false;
+    }
+    const start = parseClockMinutes(prefs.quietStart);
+    const end = parseClockMinutes(prefs.quietEnd);
+    if (start === null || end === null || start === end) {
+      return false;
+    }
+    const current = now.getHours() * 60 + now.getMinutes();
+    if (start < end) {
+      return current >= start && current < end;
+    }
+    return current >= start || current < end;
+  }
+  __name(isWithinQuietHours, "isWithinQuietHours");
+  var pendingSoundFileRequests = /* @__PURE__ */ new Map();
+  var soundFileDataUrlCache = /* @__PURE__ */ new Map();
+  function requestSoundFileDataUrl(path) {
+    const key = String(path || "").trim();
+    if (!key) {
+      return Promise.reject(new Error("No sound file path"));
+    }
+    const cached = soundFileDataUrlCache.get(key);
+    if (cached) {
+      return Promise.resolve(cached);
+    }
+    return new Promise((resolve, reject) => {
+      const bytes = new Uint8Array(8);
+      crypto.getRandomValues(bytes);
+      let requestId = "";
+      for (const b of bytes) {
+        requestId += b.toString(36).padStart(2, "0");
+      }
+      const timer = window.setTimeout(() => {
+        pendingSoundFileRequests.delete(requestId);
+        reject(new Error("Sound file request timeout"));
+      }, 5e3);
+      pendingSoundFileRequests.set(requestId, {
+        resolve: /* @__PURE__ */ __name((url) => {
+          soundFileDataUrlCache.set(key, url);
+          resolve(url);
+        }, "resolve"),
+        reject,
+        timer
+      });
+      host.postMessage({ type: "soundFileRead", requestId, path: key });
+    });
+  }
+  __name(requestSoundFileDataUrl, "requestSoundFileDataUrl");
+  function handleSoundFileData(msg) {
+    const requestId = String(msg && msg.requestId ? msg.requestId : "");
+    const pending = pendingSoundFileRequests.get(requestId);
+    if (!pending) {
+      return;
+    }
+    pendingSoundFileRequests.delete(requestId);
+    window.clearTimeout(pending.timer);
+    if (msg && msg.ok && typeof msg.dataUrl === "string" && msg.dataUrl) {
+      pending.resolve(msg.dataUrl);
+    } else {
+      pending.reject(new Error(msg && msg.error || "Cannot read sound file"));
+    }
+  }
+  __name(handleSoundFileData, "handleSoundFileData");
+  function playCustomSoundFile(path, volume) {
+    requestSoundFileDataUrl(path).then((dataUrl) => {
+      const audio = new Audio(dataUrl);
+      audio.volume = Math.min(1, Math.max(0, Number(volume) / 100));
+      void audio.play().catch(() => {
+      });
+    }).catch(() => {
+    });
+  }
+  __name(playCustomSoundFile, "playCustomSoundFile");
+  function previewSoundNotification(outcome, rawPrefs) {
+    const prefs = rawPrefs ? normalizeSoundPrefs(rawPrefs) : getSoundNotificationPrefs();
+    playNotificationForOutcome(outcome === "error" ? "error" : "success", prefs);
+  }
+  __name(previewSoundNotification, "previewSoundNotification");
+  function playNotificationForOutcome(outcome, prefs) {
+    const preset = outcome === "error" ? prefs.errorSound : prefs.successSound;
+    if (!preset || preset === "none") {
+      return;
+    }
+    if (preset === "custom") {
+      const filePath = outcome === "error" ? prefs.errorPath : prefs.successPath;
+      if (!filePath) {
+        return;
+      }
+      playCustomSoundFile(filePath, prefs.volume);
+      return;
+    }
+    const ctx = ensureNotificationAudioContext();
+    if (!ctx) {
+      return;
+    }
+    const play2 = /* @__PURE__ */ __name(() => schedulePresetTones(ctx, preset, prefs.volume), "play");
+    if (ctx.state === "suspended") {
+      void ctx.resume().then(play2).catch(() => {
+      });
+    } else {
+      play2();
+    }
+  }
+  __name(playNotificationForOutcome, "playNotificationForOutcome");
+  function playRunFinishedSound(outcome) {
+    const prefs = getSoundNotificationPrefs();
+    if (isWithinQuietHours(prefs, /* @__PURE__ */ new Date())) {
+      return;
+    }
+    playNotificationForOutcome(outcome === "error" ? "error" : "success", prefs);
+  }
+  __name(playRunFinishedSound, "playRunFinishedSound");
+  function init03Notifications() {
+    document.addEventListener("pointerdown", unlockNotificationAudio, {
+      once: true,
+      capture: true
+    });
+    document.addEventListener("keydown", unlockNotificationAudio, {
+      once: true,
+      capture: true
+    });
+  }
+  __name(init03Notifications, "init03Notifications");
 
   // media/src/panel/lib/motion.js
   var MOTION = Object.freeze({
@@ -1848,79 +3123,6 @@
     });
   }
   __name(initPanelMotion, "initPanelMotion");
-
-  // media/src/panel/03-notifications.js
-  var notificationAudioContext = null;
-  function ensureNotificationAudioContext() {
-    const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextCtor) {
-      return null;
-    }
-    if (!notificationAudioContext || notificationAudioContext.state === "closed") {
-      notificationAudioContext = new AudioContextCtor();
-    }
-    return notificationAudioContext;
-  }
-  __name(ensureNotificationAudioContext, "ensureNotificationAudioContext");
-  function unlockNotificationAudio() {
-    const ctx = ensureNotificationAudioContext();
-    if (ctx && ctx.state === "suspended") {
-      void ctx.resume().catch(() => {
-      });
-    }
-  }
-  __name(unlockNotificationAudio, "unlockNotificationAudio");
-  function scheduleNotificationTone(ctx, frequency, start, duration) {
-    const oscillator = ctx.createOscillator();
-    const gain = ctx.createGain();
-    oscillator.type = "sine";
-    oscillator.frequency.setValueAtTime(frequency, start);
-    gain.gain.setValueAtTime(1e-4, start);
-    gain.gain.exponentialRampToValueAtTime(0.12, start + 0.015);
-    gain.gain.exponentialRampToValueAtTime(
-      1e-4,
-      start + Math.max(0.05, duration)
-    );
-    oscillator.connect(gain);
-    gain.connect(ctx.destination);
-    oscillator.start(start);
-    oscillator.stop(start + duration + 0.02);
-  }
-  __name(scheduleNotificationTone, "scheduleNotificationTone");
-  function playRunFinishedSound(outcome) {
-    const ctx = ensureNotificationAudioContext();
-    if (!ctx) {
-      return;
-    }
-    const play2 = /* @__PURE__ */ __name(() => {
-      const start = ctx.currentTime + 0.02;
-      if (outcome === "error") {
-        scheduleNotificationTone(ctx, 220, start, 0.16);
-        scheduleNotificationTone(ctx, 165, start + 0.17, 0.24);
-      } else {
-        scheduleNotificationTone(ctx, 523.25, start, 0.12);
-        scheduleNotificationTone(ctx, 659.25, start + 0.13, 0.2);
-      }
-    }, "play");
-    if (ctx.state === "suspended") {
-      void ctx.resume().then(play2).catch(() => {
-      });
-    } else {
-      play2();
-    }
-  }
-  __name(playRunFinishedSound, "playRunFinishedSound");
-  function init03Notifications() {
-    document.addEventListener("pointerdown", unlockNotificationAudio, {
-      once: true,
-      capture: true
-    });
-    document.addEventListener("keydown", unlockNotificationAudio, {
-      once: true,
-      capture: true
-    });
-  }
-  __name(init03Notifications, "init03Notifications");
 
   // media/src/panel/12b-settings-plugins.js
   var import_markdown_prep = __toESM(require_markdown_prep());
@@ -3701,8 +4903,15 @@ ${t("worktreeRemoveDirtyConfirm")}`);
         if (!(target instanceof HTMLElement)) {
           return;
         }
+        if (target.closest("#settingsSoundVolume")) {
+          applySoundVolumeUi(
+            settingsSoundVolume ? settingsSoundVolume.value : 80
+          );
+          schedulePersistSettings();
+          return;
+        }
         if (target.closest(
-          "#settingsSystemPrompt, #settingsCommitPrompt, #settingsFontSize"
+          "#settingsSystemPrompt, #settingsCommitPrompt, #settingsFontSize, #settingsSoundSuccessPath, #settingsSoundErrorPath"
         )) {
           if (target.closest("#settingsSystemPrompt")) {
             updateSystemPromptPreview();
@@ -3722,7 +4931,7 @@ ${t("worktreeRemoveDirtyConfirm")}`);
           return;
         }
         if (target.closest(
-          "#settingsRejectUnauthorized, #settingsSoundNotificationsEnabled, #settingsSubagentsEnabled, #settingsSubagentsMaxConcurrent, #settingsSubagentsTimeoutMs, #settingsSubagentsMaxResultChars, #settingsSubagentsMaxDepth, #settingsParallelToolCallsEnabled, #settingsAutoCompactEnabled, #settingsPromptSuggestionsEnabled, #settingsToolsAutoApprove, #settingsApprovalReads, #settingsApprovalWeb, #settingsApprovalEdits, #settingsApprovalCommands, #settingsApprovalMcp, #settingsApprovalSubagents, #settingsApprovalPlan, #settingsCheckpointsEnabled, #settingsSelectionHintsEnabled, #settingsCommitScope, #settingsCommitLanguage, #settingsCommitModelList, #settingsVisionModelList"
+          "#settingsRejectUnauthorized, #settingsSoundNotificationsEnabled, #settingsSoundSuccess, #settingsSoundError, #settingsSoundSuccessPath, #settingsSoundErrorPath, #settingsSoundQuietEnabled, #settingsSoundQuietStart, #settingsSoundQuietEnd, #settingsSubagentsEnabled, #settingsSubagentsMaxConcurrent, #settingsSubagentsTimeoutMs, #settingsSubagentsMaxResultChars, #settingsSubagentsMaxDepth, #settingsParallelToolCallsEnabled, #settingsAutoCompactEnabled, #settingsPromptSuggestionsEnabled, #settingsToolsAutoApprove, #settingsApprovalReads, #settingsApprovalWeb, #settingsApprovalEdits, #settingsApprovalCommands, #settingsApprovalMcp, #settingsApprovalSubagents, #settingsApprovalPlan, #settingsCheckpointsEnabled, #settingsSelectionHintsEnabled, #settingsCommitScope, #settingsCommitLanguage, #settingsCommitModelList, #settingsVisionModelList, #settingsAppearanceTheme, #settingsAppearanceBrightness, #settingsAppearanceBackdrop"
         )) {
           if (target.closest("#settingsCommitModelList")) {
             readCommitMessageModelIdsFromDom();
@@ -3730,8 +4939,32 @@ ${t("worktreeRemoveDirtyConfirm")}`);
           if (target.closest("#settingsVisionModelList")) {
             readVisionModelIdsFromDom();
           }
+          if (target.closest(
+            "#settingsSoundSuccess, #settingsSoundError, #settingsSoundQuietEnabled"
+          )) {
+            syncSoundNotificationFieldsVisibility();
+          }
+          if (target.closest(
+            "#settingsAppearanceTheme, #settingsAppearanceBrightness, #settingsAppearanceBackdrop"
+          )) {
+            applyUiAppearance(
+              settingsAppearanceTheme ? settingsAppearanceTheme.value : null,
+              settingsAppearanceBrightness ? settingsAppearanceBrightness.value : null,
+              settingsAppearanceBackdrop ? settingsAppearanceBackdrop.value : null
+            );
+          }
           persistSettingsNow();
         }
+      });
+    }
+    if (settingsSoundTestSuccess) {
+      settingsSoundTestSuccess.addEventListener("click", () => {
+        previewSoundNotification("success", readSoundNotificationPrefsFromDom());
+      });
+    }
+    if (settingsSoundTestError) {
+      settingsSoundTestError.addEventListener("click", () => {
+        previewSoundNotification("error", readSoundNotificationPrefsFromDom());
       });
     }
     if (skillsRefreshBtn) {
@@ -5256,14 +6489,26 @@ ${t("worktreeRemoveDirtyConfirm")}`);
         sendPrompt();
       }
     });
+    let lastChatScrollTop = messagesEl ? messagesEl.scrollTop : 0;
     messagesEl.addEventListener(
       "scroll",
       () => {
         if (editModelMenuOpen) {
           closeEditModelMenu();
         }
+        const nextScrollTop = messagesEl.scrollTop;
+        const scrolledUp = nextScrollTop < lastChatScrollTop - 1;
+        lastChatScrollTop = nextScrollTop;
         if (!restoringChatScroll) {
-          import_panel_state2.panelState.stickToBottom = isNearBottom();
+          const distance = messagesEl.scrollHeight - nextScrollTop - messagesEl.clientHeight;
+          const pinnedAtEnd = distance <= 1;
+          if (scrolledUp && !pinnedAtEnd) {
+            import_panel_state2.panelState.stickToBottom = false;
+          } else if (pinnedAtEnd) {
+            import_panel_state2.panelState.stickToBottom = true;
+          } else {
+            import_panel_state2.panelState.stickToBottom = isNearBottom();
+          }
         }
         if (!restoringChatScroll && chatScreen && !chatScreen.hidden && import_panel_state2.panelState.activeChatId) {
           syncChatScroll(import_panel_state2.panelState.activeChatId);
@@ -5404,7 +6649,7 @@ ${t("worktreeRemoveDirtyConfirm")}`);
     el.className = "question-card";
     el.hidden = true;
     el.setAttribute("role", "group");
-    el.innerHTML = `<div class="question-card-head"><span class="material-symbols-outlined question-card-icon" aria-hidden="true">help</span><div class="question-card-question"></div><button type="button" class="icon-btn question-card-dismiss"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div><div class="question-card-options"></div><div class="question-card-answer" hidden></div><div class="question-card-input-row"><input type="text" class="question-card-input" autocomplete="off" spellcheck="false" /><button type="button" class="question-card-send primary"><span class="material-symbols-outlined icon-send" aria-hidden="true">arrow_upward</span></button></div>`;
+    el.innerHTML = `<div class="question-card-head"><span class="question-card-icon" aria-hidden="true"><span class="material-symbols-outlined" aria-hidden="true">help</span></span><div class="question-card-question"></div><span class="question-card-pill" hidden></span><button type="button" class="question-card-dismiss"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div><div class="question-card-body"><div class="question-card-options"></div><div class="question-card-answer" hidden></div><div class="question-card-input-row"><input type="text" class="question-card-input" autocomplete="off" spellcheck="false" /><button type="button" class="question-card-send primary"><span class="material-symbols-outlined icon-send" aria-hidden="true">arrow_upward</span></button></div></div>`;
     el.querySelector(".question-card-dismiss")?.addEventListener("click", () => {
       submitAskQuestionAnswer(null);
     });
@@ -5445,8 +6690,9 @@ ${t("worktreeRemoveDirtyConfirm")}`);
         submitAskQuestionAnswer(text);
       }
     });
-    if (composerEl && composerEl.parentElement === composerWrapEl) {
-      composerWrapEl.insertBefore(el, composerEl);
+    const anchor = composerDockAnchor();
+    if (anchor && anchor.parentNode === composerWrapEl) {
+      composerWrapEl.insertBefore(el, anchor);
     } else {
       composerWrapEl.appendChild(el);
     }
@@ -5507,6 +6753,14 @@ ${t("worktreeRemoveDirtyConfirm")}`);
     if (dismiss) {
       dismiss.hidden = true;
     }
+    const pill = (
+      /** @type {HTMLElement | null} */
+      el.querySelector(".question-card-pill")
+    );
+    if (pill) {
+      pill.hidden = true;
+      pill.textContent = "";
+    }
   }
   __name(renderAskQuestionAnswered, "renderAskQuestionAnswered");
   function renderAskQuestionCard(opts) {
@@ -5540,6 +6794,14 @@ ${t("worktreeRemoveDirtyConfirm")}`);
       const dismissLabel = t("questionCardDismiss");
       dismiss.title = dismissLabel;
       dismiss.setAttribute("aria-label", dismissLabel);
+    }
+    const pill = (
+      /** @type {HTMLElement | null} */
+      el.querySelector(".question-card-pill")
+    );
+    if (pill) {
+      pill.textContent = t("questionCardWaiting");
+      pill.hidden = false;
     }
     const answerEl = (
       /** @type {HTMLElement | null} */
@@ -6764,8 +8026,14 @@ ${t("worktreeRemoveDirtyConfirm")}`);
           if (msg.chatMaxWidth != null) {
             applyChatMaxWidth(msg.chatMaxWidth);
           }
+          if (msg.appearanceTheme != null || msg.appearanceBrightness != null || msg.appearanceBackdrop != null) {
+            applyUiAppearance(msg.appearanceTheme, msg.appearanceBrightness, msg.appearanceBackdrop);
+          }
           if (msg.modes) {
             applyModes(msg.modes);
+          }
+          if (msg.soundNotificationsPrefs !== void 0) {
+            applySoundNotificationPrefs(msg.soundNotificationsPrefs);
           }
           applySelectedMode(msg.selectedMode, { notify: false });
           applySelectedTddMode(msg.selectedTddMode, { notify: false });
@@ -6929,6 +8197,9 @@ ${t("worktreeRemoveDirtyConfirm")}`);
         case "uiChatMaxWidth":
           applyChatMaxWidth(msg.chatMaxWidth);
           break;
+        case "uiAppearance":
+          applyUiAppearance(msg.appearanceTheme, msg.appearanceBrightness, msg.appearanceBackdrop);
+          break;
         case "providerModelsListed":
           onProviderModelsListed(msg);
           break;
@@ -7008,6 +8279,9 @@ ${t("worktreeRemoveDirtyConfirm")}`);
           }
           if (msg.chatMaxWidth != null) {
             applyChatMaxWidth(msg.chatMaxWidth);
+          }
+          if (msg.appearanceTheme != null || msg.appearanceBrightness != null || msg.appearanceBackdrop != null) {
+            applyUiAppearance(msg.appearanceTheme, msg.appearanceBrightness, msg.appearanceBackdrop);
           }
           applySelectedMode(msg.selectedMode, { notify: false });
           applySelectedTddMode(msg.selectedTddMode, { notify: false });
@@ -7186,6 +8460,12 @@ ${t("worktreeRemoveDirtyConfirm")}`);
         case "runFinished":
           clearAskQuestionCard(msg.chatId);
           playRunFinishedSound(msg.outcome === "error" ? "error" : "success");
+          break;
+        case "soundFileData":
+          handleSoundFileData(msg);
+          break;
+        case "soundPrefsUpdated":
+          applySoundNotificationPrefs(msg.prefs);
           break;
         case "runFailed":
           if (msg.chatId && !import_panel_state6.panelState.activeChatId) {
@@ -7591,31 +8871,6 @@ ${t("worktreeRemoveDirtyConfirm")}`);
           setBusy(true);
           break;
         case "discardCancelled":
-          setBusy(false);
-          break;
-        case "cleared":
-          messagesEl.innerHTML = "";
-          import_panel_state6.panelState.uiMessagesCache = [];
-          renderChatWelcome();
-          import_panel_state6.panelState.editingUserIndex = null;
-          import_panel_state6.panelState.editingUserText = "";
-          import_panel_state6.panelState.editingModelId = "";
-          import_panel_state6.panelState.editingModeId = "";
-          import_panel_state6.panelState.streamingEl = null;
-          setComposerPlanBuild("", false);
-          import_panel_state6.panelState.lastOpenedPlanKey = "";
-          setAgentStatus("", true);
-          setContextUsage(0, contextMax, {
-            totalInputTokens: 0,
-            totalOutputTokens: 0,
-            totalCacheReadTokens: 0,
-            totalCacheWriteTokens: 0,
-            lastPromptTokens: 0,
-            lastCacheReadTokens: 0
-          });
-          setContextBreakdown(null);
-          clearMessageQueue(import_panel_state6.panelState.activeChatId || msg.chatId);
-          clearAskQuestionCard(msg.chatId || import_panel_state6.panelState.activeChatId);
           setBusy(false);
           break;
         case "askQuestion":
@@ -9325,7 +10580,7 @@ ${a.preview || ""}`.toLowerCase();
     el.className = "composer-risk-notice";
     el.setAttribute("role", "alert");
     el.hidden = true;
-    wrap.insertBefore(el, composerEl && composerEl.parentElement === wrap ? composerEl : wrap.firstChild);
+    wrap.insertBefore(el, composerEl && composerEl.parentElement === wrap ? composerDockAnchor() : wrap.firstChild);
     composerRiskNoticeEl = el;
     return el;
   }
@@ -10235,6 +11490,80 @@ ${a.preview || ""}`.toLowerCase();
     return Number.isFinite(n) ? n : fallback;
   }
   __name(numericSetting, "numericSetting");
+  var SOUND_PRESET_VALUES = ["chime", "bell", "soft", "low", "buzz", "none", "custom"];
+  var SOUND_HHMM_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
+  function soundPresetFromSelect(el, fallback) {
+    const value = el ? String(el.value || "") : "";
+    return SOUND_PRESET_VALUES.includes(value) ? value : fallback;
+  }
+  __name(soundPresetFromSelect, "soundPresetFromSelect");
+  function soundClockFromInput(el, fallback) {
+    const value = el ? String(el.value || "").trim() : "";
+    return SOUND_HHMM_PATTERN.test(value) ? value : fallback;
+  }
+  __name(soundClockFromInput, "soundClockFromInput");
+  function syncSoundNotificationFieldsVisibility() {
+    if (settingsSoundSuccessPath) {
+      settingsSoundSuccessPath.hidden = !(settingsSoundSuccess && settingsSoundSuccess.value === "custom");
+    }
+    if (settingsSoundErrorPath) {
+      settingsSoundErrorPath.hidden = !(settingsSoundError && settingsSoundError.value === "custom");
+    }
+    if (settingsSoundQuietRow) {
+      settingsSoundQuietRow.hidden = !(settingsSoundQuietEnabled && settingsSoundQuietEnabled.checked);
+    }
+  }
+  __name(syncSoundNotificationFieldsVisibility, "syncSoundNotificationFieldsVisibility");
+  function readSoundNotificationPrefsFromDom() {
+    const current = getSoundNotificationPrefs();
+    return {
+      successSound: soundPresetFromSelect(
+        settingsSoundSuccess,
+        current.successSound
+      ),
+      errorSound: soundPresetFromSelect(settingsSoundError, current.errorSound),
+      successPath: settingsSoundSuccessPath ? String(settingsSoundSuccessPath.value || "").trim() : current.successPath,
+      errorPath: settingsSoundErrorPath ? String(settingsSoundErrorPath.value || "").trim() : current.errorPath,
+      volume: settingsSoundVolume ? clampSoundVolume(settingsSoundVolume.value) : current.volume,
+      quietHoursEnabled: Boolean(
+        settingsSoundQuietEnabled && settingsSoundQuietEnabled.checked
+      ),
+      quietStart: soundClockFromInput(
+        settingsSoundQuietStart,
+        current.quietStart
+      ),
+      quietEnd: soundClockFromInput(settingsSoundQuietEnd, current.quietEnd)
+    };
+  }
+  __name(readSoundNotificationPrefsFromDom, "readSoundNotificationPrefsFromDom");
+  function applySoundNotificationsSettings(raw) {
+    const prefs = applySoundNotificationPrefs(raw);
+    if (settingsSoundSuccess) {
+      settingsSoundSuccess.value = prefs.successSound;
+    }
+    if (settingsSoundError) {
+      settingsSoundError.value = prefs.errorSound;
+    }
+    if (settingsSoundSuccessPath) {
+      settingsSoundSuccessPath.value = prefs.successPath;
+    }
+    if (settingsSoundErrorPath) {
+      settingsSoundErrorPath.value = prefs.errorPath;
+    }
+    applySoundVolumeUi(prefs.volume);
+    if (settingsSoundQuietEnabled) {
+      settingsSoundQuietEnabled.checked = prefs.quietHoursEnabled;
+    }
+    if (settingsSoundQuietStart) {
+      settingsSoundQuietStart.value = prefs.quietStart;
+    }
+    if (settingsSoundQuietEnd) {
+      settingsSoundQuietEnd.value = prefs.quietEnd;
+    }
+    syncSoundNotificationFieldsVisibility();
+    return prefs;
+  }
+  __name(applySoundNotificationsSettings, "applySoundNotificationsSettings");
   function numericInputValue(el, fallback) {
     if (!el || String(el.value ?? "").trim() === "") {
       return fallback;
@@ -10295,6 +11624,11 @@ ${a.preview || ""}`.toLowerCase();
         settingsLanguage.value = import_panel_state9.panelState.settingsLanguageValue;
       }
       applyUiFontSize(settings.fontSize);
+      applyUiAppearance(
+        settings.appearanceTheme,
+        settings.appearanceBrightness,
+        settings.appearanceBackdrop
+      );
       applyChatMaxWidth(settings.chatMaxWidth);
       settingsProviders = Array.isArray(settings.providers) ? settings.providers.map((p) => ({
         id: p.id || "",
@@ -10371,6 +11705,9 @@ ${a.preview || ""}`.toLowerCase();
       applyModes(settings.modes);
       if (settingsSoundNotificationsEnabled) {
         settingsSoundNotificationsEnabled.checked = settings.soundNotificationsEnabled !== false;
+      }
+      if (settings.soundNotificationsPrefs !== void 0) {
+        applySoundNotificationsSettings(settings.soundNotificationsPrefs);
       }
       if (settingsSubagentsEnabled) {
         settingsSubagentsEnabled.checked = settings.subagentsEnabled !== false;
@@ -10524,6 +11861,15 @@ ${a.preview || ""}`.toLowerCase();
       language: settingsLanguage ? settingsLanguage.value : import_panel_state9.panelState.settingsLanguageValue,
       fontSize: clampUiFontSize(settingsFontSize ? settingsFontSize.value : FONT_SIZE_DEFAULT),
       chatMaxWidth: clampChatMaxWidth(import_panel_state9.panelState.chatMaxWidth),
+      appearanceTheme: clampUiAppearanceTheme(
+        settingsAppearanceTheme ? settingsAppearanceTheme.value : APPEARANCE_THEME_DEFAULT
+      ),
+      appearanceBrightness: clampUiAppearanceBrightness(
+        settingsAppearanceBrightness ? settingsAppearanceBrightness.value : APPEARANCE_BRIGHTNESS_DEFAULT
+      ),
+      appearanceBackdrop: clampUiAppearanceBackdrop(
+        settingsAppearanceBackdrop ? settingsAppearanceBackdrop.value : APPEARANCE_BACKDROP_DEFAULT
+      ),
       defaultModel: firstEnabledSettingsModelId() || import_panel_state9.panelState.settingsDefaultModelId,
       defaultContextWindow: settingsDefaultContextWindow,
       baseUrl: primary ? String(primary.baseUrl || "").replace(/\/$/, "") : "",
@@ -10537,6 +11883,7 @@ ${a.preview || ""}`.toLowerCase();
       commitMessageScope: settingsCommitScope ? settingsCommitScope.value === "workspace" ? "workspace" : "global" : "global",
       figmaEnabled: import_panel_state9.panelState.figmaStatus.enabled === true,
       soundNotificationsEnabled: settingsSoundNotificationsEnabled ? settingsSoundNotificationsEnabled.checked : true,
+      soundNotificationsPrefs: readSoundNotificationPrefsFromDom(),
       subagentsEnabled: settingsSubagentsEnabled ? settingsSubagentsEnabled.checked : true,
       subagentsMaxConcurrent: numericInputValue(
         settingsSubagentsMaxConcurrent,
@@ -13982,6 +15329,7 @@ ${a.preview || ""}`.toLowerCase();
       "skills",
       "plugins",
       "agent",
+      "worktree",
       "advanced"
     ];
     const cat = allowed.includes(category) ? category : "models";
@@ -15213,14 +16561,130 @@ ${text}`;
   }
   __name(applyScmButtons, "applyScmButtons");
 
+  // media/src/panel/16b-diagrams.js
+  var import_markdown_prep11 = __toESM(require_markdown_prep());
+  var import_diagram_parse = __toESM(require_diagram_parse());
+  var import_diagram_layout = __toESM(require_diagram_layout());
+  var import_diagram_svg = __toESM(require_diagram_svg());
+  var import_diagram_dom = __toESM(require_diagram_dom());
+  function renderDiagramHtml(rawSource, opts) {
+    const options = opts || {};
+    const source = String(rawSource || "").replace(/\n$/, "");
+    const parsed = (0, import_diagram_parse.parseDiagramSource)(source);
+    if (!parsed) {
+      return "";
+    }
+    const layout = (0, import_diagram_layout.layoutDiagram)(parsed.graph);
+    if (!layout || !layout.nodes.length) {
+      return "";
+    }
+    const svg = (0, import_diagram_svg.diagramToSvg)(layout);
+    const title = parsed.graph.title ? `<div class="harbor-diagram-title">${(0, import_markdown_prep11.escapeHtml)(parsed.graph.title)}</div>` : "";
+    const copySvgLabel = (0, import_markdown_prep11.escapeHtml)(t("diagramCopySvg"));
+    const copySrcLabel = (0, import_markdown_prep11.escapeHtml)(t("diagramCopySource"));
+    const srcLabel = (0, import_markdown_prep11.escapeHtml)(t("diagramSource"));
+    const zoomInLabel = (0, import_markdown_prep11.escapeHtml)(t("diagramZoomIn"));
+    const zoomOutLabel = (0, import_markdown_prep11.escapeHtml)(t("diagramZoomOut"));
+    const zoomFitLabel = (0, import_markdown_prep11.escapeHtml)(t("diagramZoomFit"));
+    const expandLabel = (0, import_markdown_prep11.escapeHtml)(t("diagramExpand"));
+    const filePath = String(options.filePath || "").trim();
+    const openBtn = filePath ? `<button type="button" class="generated-open-btn" data-path="${(0, import_markdown_prep11.escapeHtml)(filePath)}"><span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>${(0, import_markdown_prep11.escapeHtml)(t("openGeneratedFile"))}</button>` : "";
+    return `<div class="harbor-diagram" data-lang="${parsed.kind}">` + title + `<div class="harbor-diagram-canvas">${svg}</div><div class="harbor-diagram-actions"><button type="button" class="harbor-diagram-btn harbor-diagram-zoom-out" title="${zoomOutLabel}"><span class="material-symbols-outlined" aria-hidden="true">zoom_out</span></button><span class="harbor-diagram-zoom-label">100%</span><button type="button" class="harbor-diagram-btn harbor-diagram-zoom-in" title="${zoomInLabel}"><span class="material-symbols-outlined" aria-hidden="true">zoom_in</span></button><button type="button" class="harbor-diagram-btn harbor-diagram-zoom-fit" title="${zoomFitLabel}"><span class="material-symbols-outlined" aria-hidden="true">fit_screen</span></button><button type="button" class="harbor-diagram-btn harbor-diagram-expand" title="${expandLabel}"><span class="material-symbols-outlined" aria-hidden="true">open_in_full</span></button><button type="button" class="harbor-diagram-btn harbor-diagram-copy-svg" title="${copySvgLabel}">${copySvgLabel}</button><button type="button" class="harbor-diagram-btn harbor-diagram-copy-src" title="${copySrcLabel}">${copySrcLabel}</button>` + openBtn + `</div><details class="harbor-diagram-details"><summary>${srcLabel}</summary><pre class="harbor-diagram-source"><code>${(0, import_markdown_prep11.escapeHtml)(source)}</code></pre></details></div>
+`;
+  }
+  __name(renderDiagramHtml, "renderDiagramHtml");
+  function openCardDiagramModal(card) {
+    const canvas = card ? card.querySelector(".harbor-diagram-canvas") : null;
+    if (!canvas) {
+      return;
+    }
+    const titleEl = card.querySelector(".harbor-diagram-title");
+    (0, import_diagram_dom.openDiagramModal)({
+      svgHtml: canvas.innerHTML,
+      title: titleEl ? titleEl.textContent || "" : "",
+      onOpenFile: /* @__PURE__ */ __name((path) => host.postMessage({ type: "openFile", path }), "onOpenFile"),
+      labels: {
+        close: t("diagramClose"),
+        zoomIn: t("diagramZoomIn"),
+        zoomOut: t("diagramZoomOut"),
+        zoomFit: t("diagramZoomFit")
+      }
+    });
+  }
+  __name(openCardDiagramModal, "openCardDiagramModal");
+  function onDiagramClick(event) {
+    const target = event && event.target;
+    if (!target || typeof target.closest !== "function") {
+      return;
+    }
+    const node = target.closest(".dg-node[data-href]");
+    if (node) {
+      const href = String(node.getAttribute("data-href") || "").trim();
+      if (href) {
+        event.preventDefault();
+        host.postMessage({ type: "openFile", path: href });
+        return;
+      }
+    }
+    const zoomInBtn = target.closest(".harbor-diagram-zoom-in");
+    const zoomOutBtn = target.closest(".harbor-diagram-zoom-out");
+    const zoomFitBtn = target.closest(".harbor-diagram-zoom-fit");
+    const zoomBtn = zoomInBtn || zoomOutBtn || zoomFitBtn;
+    if (zoomBtn) {
+      const card2 = zoomBtn.closest(".harbor-diagram");
+      const canvas = card2 ? card2.querySelector(".harbor-diagram-canvas") : null;
+      if (canvas) {
+        if (zoomFitBtn) (0, import_diagram_dom.diagramApplyZoom)(canvas, "fit");
+        else (0, import_diagram_dom.diagramZoomStep)(canvas, zoomInBtn ? 1 : -1);
+        const label = card2.querySelector(".harbor-diagram-zoom-label");
+        if (label) label.textContent = (0, import_diagram_dom.diagramZoomLabel)(canvas);
+      }
+      return;
+    }
+    const expandBtn = target.closest(".harbor-diagram-expand");
+    const canvasEl = target.closest(".harbor-diagram-canvas");
+    if (expandBtn || canvasEl) {
+      openCardDiagramModal((expandBtn || canvasEl).closest(".harbor-diagram"));
+      return;
+    }
+    const copySvgBtn = target.closest(".harbor-diagram-copy-svg");
+    const copySrcBtn = target.closest(".harbor-diagram-copy-src");
+    const btn = copySvgBtn || copySrcBtn;
+    if (!btn) {
+      return;
+    }
+    const card = btn.closest(".harbor-diagram");
+    if (!card) {
+      return;
+    }
+    if (copySvgBtn) {
+      const svg = card.querySelector(".harbor-diagram-canvas svg");
+      if (svg) {
+        host.postMessage({ type: "copyText", text: svg.outerHTML });
+        showCopyToast(t("copied"));
+      }
+      return;
+    }
+    const sourceEl = card.querySelector(".harbor-diagram-source");
+    if (sourceEl) {
+      host.postMessage({ type: "copyText", text: sourceEl.textContent || "" });
+      showCopyToast(t("copied"));
+    }
+  }
+  __name(onDiagramClick, "onDiagramClick");
+  function init16Diagrams() {
+    document.addEventListener("click", onDiagramClick);
+  }
+  __name(init16Diagrams, "init16Diagrams");
+
   // media/src/panel/16-render-utils.js
   var import_panel_state14 = __toESM(require_panel_state());
-  var import_markdown_prep11 = __toESM(require_markdown_prep());
+  var import_markdown_prep12 = __toESM(require_markdown_prep());
   var import_plan_summary3 = __toESM(require_plan_summary());
   function fileLinkHtml(path) {
     const full = String(path || "");
-    const safePath = (0, import_markdown_prep11.escapeHtml)(full);
-    const label = (0, import_markdown_prep11.escapeHtml)(pathBasename(full));
+    const safePath = (0, import_markdown_prep12.escapeHtml)(full);
+    const label = (0, import_markdown_prep12.escapeHtml)(pathBasename(full));
     return `<a class="md-file" href="#" data-path="${safePath}" title="${safePath}">${label}</a>`;
   }
   __name(fileLinkHtml, "fileLinkHtml");
@@ -15233,26 +16697,26 @@ ${text}`;
       return `T${id}`;
     });
     text = text.replace(/(https?:\/\/[^\s<>"'`]+)/g, (url) => {
-      const { href, trailing } = (0, import_markdown_prep11.splitTrailingPunctuation)(url);
+      const { href, trailing } = (0, import_markdown_prep12.splitTrailingPunctuation)(url);
       if (!/^https?:\/\/\S+$/i.test(href)) {
         return url;
       }
       const id = tokens.length;
       tokens.push(
-        `<a class="md-link" href="${(0, import_markdown_prep11.escapeHtml)(href)}" data-href="${(0, import_markdown_prep11.escapeHtml)(
+        `<a class="md-link" href="${(0, import_markdown_prep12.escapeHtml)(href)}" data-href="${(0, import_markdown_prep12.escapeHtml)(
           href
-        )}">${(0, import_markdown_prep11.escapeHtml)(href)}</a>`
+        )}">${(0, import_markdown_prep12.escapeHtml)(href)}</a>`
       );
       return `T${id}${trailing}`;
     });
     text = text.replace(
       new RegExp(
-        `(?<![\\w./-])((?:\\.?\\.?/)?(?:[\\w.\\u2026-]+/)+[\\w.\\u2026-]+(?:\\.(?:${import_markdown_prep11.FILE_EXT}))?|[\\w.\\u2026-]+\\.(?:${import_markdown_prep11.FILE_EXT}))(?![\\w./-])`,
+        `(?<![\\w./-])((?:\\.?\\.?/)?(?:[\\w.\\u2026-]+/)+[\\w.\\u2026-]+(?:\\.(?:${import_markdown_prep12.FILE_EXT}))?|[\\w.\\u2026-]+\\.(?:${import_markdown_prep12.FILE_EXT}))(?![\\w./-])`,
         "gi"
       ),
       (full, path) => {
-        const { href, trailing } = (0, import_markdown_prep11.splitFilePathPunctuation)(path);
-        if (!(0, import_markdown_prep11.isFilePath)(href)) {
+        const { href, trailing } = (0, import_markdown_prep12.splitFilePathPunctuation)(path);
+        if (!(0, import_markdown_prep12.isFilePath)(href)) {
           return full;
         }
         const id = tokens.length;
@@ -15260,7 +16724,7 @@ ${text}`;
         return `T${id}${trailing}`;
       }
     );
-    const html = (alreadyEscaped ? text : (0, import_markdown_prep11.escapeHtml)(text)).replace(
+    const html = (alreadyEscaped ? text : (0, import_markdown_prep12.escapeHtml)(text)).replace(
       /\u0001T(\d+)\u0001/g,
       (_, id) => tokens[Number(id)] || ""
     );
@@ -15294,9 +16758,9 @@ ${text}`;
   }
   __name(extractUserFileChips, "extractUserFileChips");
   function replaceCitationFences(raw, compact) {
-    const { text, fences } = (0, import_markdown_prep11.extractCitationFences)(raw);
+    const { text, fences } = (0, import_markdown_prep12.extractCitationFences)(raw);
     const blocks = fences.map(
-      (f) => compact ? renderUserFileChip((0, import_markdown_prep11.parseCodeFenceMeta)(f.meta)) : renderCodeBlockHtml(f.body, f.meta)
+      (f) => compact ? renderUserFileChip((0, import_markdown_prep12.parseCodeFenceMeta)(f.meta)) : renderCodeBlockHtml(f.body, f.meta)
     );
     return { text, blocks };
   }
@@ -15424,7 +16888,7 @@ ${text}`;
       wrap.className = "proposed-plan-impl";
       const heading = document.createElement("div");
       heading.className = "proposed-plan-impl-label";
-      heading.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">code</span><span>${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanCodeSection"))}</span>`;
+      heading.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">code</span><span>${(0, import_markdown_prep12.escapeHtml)(t("proposedPlanCodeSection"))}</span>`;
       const body = document.createElement("div");
       body.className = "proposed-plan-impl-body";
       const anchor = kids[implStart];
@@ -15450,7 +16914,7 @@ ${text}`;
       try {
         const html = api.parse(extracted.text, { async: false });
         return enhancePlanBodyHtml(
-          (0, import_markdown_prep11.restoreCitationFences)(html, extracted.blocks)
+          (0, import_markdown_prep12.restoreCitationFences)(html, extracted.blocks)
         );
       } catch {
       }
@@ -15476,14 +16940,14 @@ ${text}`;
   function planFileChipHtml(path, line, lineEnd) {
     const full = String(path || "");
     const lineLabel = line ? `:${line}${lineEnd ? `\u2013${lineEnd}` : ""}` : "";
-    const title = (0, import_markdown_prep11.escapeHtml)(full + lineLabel);
-    return `<a class="md-file plan-file-chip" href="#" data-path="${(0, import_markdown_prep11.escapeHtml)(full)}"` + (line ? ` data-line="${(0, import_markdown_prep11.escapeHtml)(line)}"` : "") + ` title="${title}">${(0, import_markdown_prep11.escapeHtml)(pathBasename(full))}` + (lineLabel ? `<em>${(0, import_markdown_prep11.escapeHtml)(lineLabel)}</em>` : "") + `</a>`;
+    const title = (0, import_markdown_prep12.escapeHtml)(full + lineLabel);
+    return `<a class="md-file plan-file-chip" href="#" data-path="${(0, import_markdown_prep12.escapeHtml)(full)}"` + (line ? ` data-line="${(0, import_markdown_prep12.escapeHtml)(line)}"` : "") + ` title="${title}">${(0, import_markdown_prep12.escapeHtml)(pathBasename(full))}` + (lineLabel ? `<em>${(0, import_markdown_prep12.escapeHtml)(lineLabel)}</em>` : "") + `</a>`;
   }
   __name(planFileChipHtml, "planFileChipHtml");
   function chipifyPlanPaths(root) {
     root.querySelectorAll("code.md-code").forEach((code) => {
       const m = import_plan_summary3.PLAN_PATH_LINE_RE.exec(String(code.textContent || "").trim());
-      if (!m || !(0, import_markdown_prep11.isFilePath)(m[1])) {
+      if (!m || !(0, import_markdown_prep12.isFilePath)(m[1])) {
         return;
       }
       const tmp = document.createElement("span");
@@ -15634,7 +17098,7 @@ ${text}`;
           count = n ? t("proposedPlanContextCount", n) : "";
           box.classList.add("is-folded");
         }
-        head.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">expand_more</span><span>${(0, import_markdown_prep11.escapeHtml)(sec.label)}</span>` + (count ? `<span class="proposed-plan-sec-count">\xB7 ${(0, import_markdown_prep11.escapeHtml)(count)}</span>` : "");
+        head.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">expand_more</span><span>${(0, import_markdown_prep12.escapeHtml)(sec.label)}</span>` + (count ? `<span class="proposed-plan-sec-count">\xB7 ${(0, import_markdown_prep12.escapeHtml)(count)}</span>` : "");
         box.appendChild(head);
       }
       box.appendChild(body);
@@ -15647,7 +17111,7 @@ ${text}`;
       const box = document.createElement("section");
       box.className = "proposed-plan-sec is-missing";
       box.dataset.sec = key;
-      box.innerHTML = `<div class="proposed-plan-sec-head is-static"><span class="material-symbols-outlined" aria-hidden="true">expand_more</span><span>${(0, import_markdown_prep11.escapeHtml)(t(`proposedPlanSection_${key}`))}</span></div><div class="proposed-plan-missing"><span class="material-symbols-outlined" aria-hidden="true">warning</span><span class="proposed-plan-missing-text">${(0, import_markdown_prep11.escapeHtml)(t(`proposedPlanMissingText_${key}`))}</span><button type="button" class="proposed-plan-missing-btn" data-plan-action="complete">${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanComplete"))}</button></div>`;
+      box.innerHTML = `<div class="proposed-plan-sec-head is-static"><span class="material-symbols-outlined" aria-hidden="true">expand_more</span><span>${(0, import_markdown_prep12.escapeHtml)(t(`proposedPlanSection_${key}`))}</span></div><div class="proposed-plan-missing"><span class="material-symbols-outlined" aria-hidden="true">warning</span><span class="proposed-plan-missing-text">${(0, import_markdown_prep12.escapeHtml)(t(`proposedPlanMissingText_${key}`))}</span><button type="button" class="proposed-plan-missing-btn" data-plan-action="complete">${(0, import_markdown_prep12.escapeHtml)(t("proposedPlanComplete"))}</button></div>`;
       root.appendChild(box);
     });
   }
@@ -15660,37 +17124,37 @@ ${text}`;
     const raw = stripPlanImplementWrapper(planBody);
     const partial = Boolean(opts && opts.partial);
     const summary = (0, import_plan_summary3.summarizePlanMarkdown)(raw);
-    const title = (0, import_markdown_prep11.escapeHtml)(t("proposedPlanTitle"));
-    const openTab = (0, import_markdown_prep11.escapeHtml)(t("proposedPlanOpenTab"));
-    const collapse = (0, import_markdown_prep11.escapeHtml)(t("proposedPlanCollapse"));
-    const build = (0, import_markdown_prep11.escapeHtml)(t("proposedPlanBuild"));
-    const copy = (0, import_markdown_prep11.escapeHtml)(t("proposedPlanCopy"));
+    const title = (0, import_markdown_prep12.escapeHtml)(t("proposedPlanTitle"));
+    const openTab = (0, import_markdown_prep12.escapeHtml)(t("proposedPlanOpenTab"));
+    const collapse = (0, import_markdown_prep12.escapeHtml)(t("proposedPlanCollapse"));
+    const build = (0, import_markdown_prep12.escapeHtml)(t("proposedPlanBuild"));
+    const copy = (0, import_markdown_prep12.escapeHtml)(t("proposedPlanCopy"));
     const icon = /* @__PURE__ */ __name((name) => `<span class="material-symbols-outlined" aria-hidden="true">${name}</span>`, "icon");
     const chips = [];
     if (summary.steps > 0) {
       chips.push(
-        `<span class="proposed-plan-chip">${icon("format_list_numbered")}${(0, import_markdown_prep11.escapeHtml)(planCountLabel(summary.steps, "steps"))}</span>`
+        `<span class="proposed-plan-chip">${icon("format_list_numbered")}${(0, import_markdown_prep12.escapeHtml)(planCountLabel(summary.steps, "steps"))}</span>`
       );
     }
     if (summary.files > 0) {
       chips.push(
-        `<span class="proposed-plan-chip">${icon("description")}${(0, import_markdown_prep11.escapeHtml)(planCountLabel(summary.files, "files"))}</span>`
+        `<span class="proposed-plan-chip">${icon("description")}${(0, import_markdown_prep12.escapeHtml)(planCountLabel(summary.files, "files"))}</span>`
       );
     }
     if (summary.missing.length) {
       const names = summary.missing.map((key) => t(`proposedPlanSection_${key}`)).join(", ");
       chips.push(
-        `<span class="proposed-plan-chip is-warn" title="${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanIncompleteHint"))}">${icon("warning")}${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanMissing", names))}</span>`
+        `<span class="proposed-plan-chip is-warn" title="${(0, import_markdown_prep12.escapeHtml)(t("proposedPlanIncompleteHint"))}">${icon("warning")}${(0, import_markdown_prep12.escapeHtml)(t("proposedPlanMissing", names))}</span>`
       );
     }
     chips.push(
-      `<span class="proposed-plan-chip is-warn proposed-plan-truncated-chip">${icon("content_cut")}${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanTruncated"))}</span>`
+      `<span class="proposed-plan-chip is-warn proposed-plan-truncated-chip">${icon("content_cut")}${(0, import_markdown_prep12.escapeHtml)(t("proposedPlanTruncated"))}</span>`
     );
     chips.push(
-      `<span class="proposed-plan-chip is-info proposed-plan-edited-chip" title="${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanEditedHint"))}">${icon("edit_note")}${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanEdited"))}</span>`
+      `<span class="proposed-plan-chip is-info proposed-plan-edited-chip" title="${(0, import_markdown_prep12.escapeHtml)(t("proposedPlanEditedHint"))}">${icon("edit_note")}${(0, import_markdown_prep12.escapeHtml)(t("proposedPlanEdited"))}</span>`
     );
-    const status = /* @__PURE__ */ __name((state2, name, label) => `<span class="proposed-plan-pill proposed-plan-pill-${state2}">${name ? icon(name) : ""}${(0, import_markdown_prep11.escapeHtml)(label)}</span>`, "status");
-    return `<div class="proposed-plan-card${partial ? " is-partial" : ""}${summary.goal ? " has-goal" : ""}" data-plan-raw="${(0, import_markdown_prep11.escapeHtml)(raw)}" data-plan-state="draft"><div class="proposed-plan-head"><button class="proposed-plan-toggle" type="button" data-plan-action="toggle" aria-expanded="true" title="${collapse}"><span class="material-symbols-outlined proposed-plan-title-icon" aria-hidden="true">checklist</span><span class="proposed-plan-title">${title}</span></button>` + status("ready", "", t("proposedPlanStatusReady")) + status("streaming", "", t("proposedPlanStatusStreaming")) + status("done", "check_circle", t("proposedPlanStatusDone")) + status("superseded", "history", t("proposedPlanStatusSuperseded")) + `<span class="proposed-plan-head-spacer"></span><div class="proposed-plan-actions"><button class="proposed-plan-icon-btn" type="button" data-plan-action="copy" title="${copy}" aria-label="${copy}">${icon("content_copy")}</button><button class="proposed-plan-icon-btn" type="button" data-plan-action="open-tab" title="${openTab}" aria-label="${openTab}">${icon("preview")}</button><button class="proposed-plan-icon-btn proposed-plan-chevron-btn" type="button" data-plan-action="toggle" title="${collapse}" aria-label="${collapse}"><span class="material-symbols-outlined proposed-plan-chevron" aria-hidden="true">expand_less</span></button></div></div>` + (summary.goal ? `<div class="proposed-plan-goal" title="${(0, import_markdown_prep11.escapeHtml)(summary.goal)}">${(0, import_markdown_prep11.escapeHtml)(summary.goal)}</div>` : "") + `<div class="proposed-plan-meta">${chips.join("")}</div><div class="proposed-plan-body">${renderPlanBodyHtml(raw)}</div><div class="proposed-plan-foot"><span class="proposed-plan-foot-hint">${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanFootHint"))}</span><button class="proposed-plan-secondary-btn proposed-plan-continue" type="button" data-plan-action="continue" title="${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanContinueHint"))}">${icon("play_arrow")}<span>${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanContinue"))}</span></button><button class="proposed-plan-secondary-btn proposed-plan-edit" type="button" data-plan-action="edit" title="${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanEditHint"))}">${icon("edit")}<span>${(0, import_markdown_prep11.escapeHtml)(t("proposedPlanEditBtn"))}</span></button><button class="proposed-plan-build" type="button" data-plan-action="build" title="${build}">${icon("construction")}<span>${build}</span></button></div></div>`;
+    const status = /* @__PURE__ */ __name((state2, name, label) => `<span class="proposed-plan-pill proposed-plan-pill-${state2}">${name ? icon(name) : ""}${(0, import_markdown_prep12.escapeHtml)(label)}</span>`, "status");
+    return `<div class="proposed-plan-card${partial ? " is-partial" : ""}${summary.goal ? " has-goal" : ""}" data-plan-raw="${(0, import_markdown_prep12.escapeHtml)(raw)}" data-plan-state="draft"><div class="proposed-plan-head"><button class="proposed-plan-toggle" type="button" data-plan-action="toggle" aria-expanded="true" title="${collapse}"><span class="material-symbols-outlined proposed-plan-title-icon" aria-hidden="true">checklist</span><span class="proposed-plan-title">${title}</span></button>` + status("ready", "", t("proposedPlanStatusReady")) + status("streaming", "", t("proposedPlanStatusStreaming")) + status("done", "check_circle", t("proposedPlanStatusDone")) + status("superseded", "history", t("proposedPlanStatusSuperseded")) + `<span class="proposed-plan-head-spacer"></span><div class="proposed-plan-actions"><button class="proposed-plan-icon-btn" type="button" data-plan-action="copy" title="${copy}" aria-label="${copy}">${icon("content_copy")}</button><button class="proposed-plan-icon-btn" type="button" data-plan-action="open-tab" title="${openTab}" aria-label="${openTab}">${icon("preview")}</button><button class="proposed-plan-icon-btn proposed-plan-chevron-btn" type="button" data-plan-action="toggle" title="${collapse}" aria-label="${collapse}"><span class="material-symbols-outlined proposed-plan-chevron" aria-hidden="true">expand_less</span></button></div></div>` + (summary.goal ? `<div class="proposed-plan-goal" title="${(0, import_markdown_prep12.escapeHtml)(summary.goal)}">${(0, import_markdown_prep12.escapeHtml)(summary.goal)}</div>` : "") + `<div class="proposed-plan-meta">${chips.join("")}</div><div class="proposed-plan-body">${renderPlanBodyHtml(raw)}</div><div class="proposed-plan-foot"><span class="proposed-plan-foot-hint">${(0, import_markdown_prep12.escapeHtml)(t("proposedPlanFootHint"))}</span><button class="proposed-plan-secondary-btn proposed-plan-continue" type="button" data-plan-action="continue" title="${(0, import_markdown_prep12.escapeHtml)(t("proposedPlanContinueHint"))}">${icon("play_arrow")}<span>${(0, import_markdown_prep12.escapeHtml)(t("proposedPlanContinue"))}</span></button><button class="proposed-plan-secondary-btn proposed-plan-edit" type="button" data-plan-action="edit" title="${(0, import_markdown_prep12.escapeHtml)(t("proposedPlanEditHint"))}">${icon("edit")}<span>${(0, import_markdown_prep12.escapeHtml)(t("proposedPlanEditBtn"))}</span></button><button class="proposed-plan-build" type="button" data-plan-action="build" title="${build}">${icon("construction")}<span>${build}</span></button></div></div>`;
   }
   __name(renderProposedPlanCard, "renderProposedPlanCard");
   function setProposedPlanCollapsed(card, collapsed) {
@@ -15890,7 +17354,7 @@ ${text}`;
     let cursor = 0;
     let match;
     while (match = tokenRe.exec(source)) {
-      parts.push((0, import_markdown_prep11.escapeHtml)(source.slice(cursor, match.index)));
+      parts.push((0, import_markdown_prep12.escapeHtml)(source.slice(cursor, match.index)));
       const token = match[0];
       const kind = codeTokenClass(
         token,
@@ -15899,11 +17363,11 @@ ${text}`;
         parenContextAfter(source, match.index + token.length)
       );
       parts.push(
-        kind ? `<span class="syntax-${kind}">${(0, import_markdown_prep11.escapeHtml)(token)}</span>` : (0, import_markdown_prep11.escapeHtml)(token)
+        kind ? `<span class="syntax-${kind}">${(0, import_markdown_prep12.escapeHtml)(token)}</span>` : (0, import_markdown_prep12.escapeHtml)(token)
       );
       cursor = match.index + token.length;
     }
-    parts.push((0, import_markdown_prep11.escapeHtml)(source.slice(cursor)));
+    parts.push((0, import_markdown_prep12.escapeHtml)(source.slice(cursor)));
     return parts.join("");
   }
   __name(highlightCode, "highlightCode");
@@ -15938,19 +17402,25 @@ ${text}`;
     if (!previewHtml) {
       return "";
     }
-    const sourceLabel = (0, import_markdown_prep11.escapeHtml)(t("codeSource"));
-    const copyLabel = (0, import_markdown_prep11.escapeHtml)(t("codeCopy"));
-    return `<div class="md-pre-wrap is-md-preview"><div class="md-pre-box"><div class="md-pre-tools"><button type="button" class="md-pre-tool" data-code-action="source" aria-pressed="false" title="${sourceLabel}" aria-label="${sourceLabel}"><span class="material-symbols-outlined" aria-hidden="true">code</span></button><button type="button" class="md-pre-tool" data-code-action="copy" title="${copyLabel}" aria-label="${copyLabel}"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span></button></div><div class="md-md-preview">${previewHtml}</div><pre class="md-pre md-md-source"><code>${(0, import_markdown_prep11.escapeHtml)(inner)}</code></pre></div></div>
+    const sourceLabel = (0, import_markdown_prep12.escapeHtml)(t("codeSource"));
+    const copyLabel = (0, import_markdown_prep12.escapeHtml)(t("codeCopy"));
+    return `<div class="md-pre-wrap is-md-preview"><div class="md-pre-box"><div class="md-pre-tools"><button type="button" class="md-pre-tool" data-code-action="source" aria-pressed="false" title="${sourceLabel}" aria-label="${sourceLabel}"><span class="material-symbols-outlined" aria-hidden="true">code</span></button><button type="button" class="md-pre-tool" data-code-action="copy" title="${copyLabel}" aria-label="${copyLabel}"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span></button></div><div class="md-md-preview">${previewHtml}</div><pre class="md-pre md-md-source"><code>${(0, import_markdown_prep12.escapeHtml)(inner)}</code></pre></div></div>
 `;
   }
   __name(renderMarkdownFenceHtml, "renderMarkdownFenceHtml");
   function renderCodeBlockHtml(text, langRaw) {
     const inner = String(text || "").replace(/\n$/, "");
-    if ((0, import_markdown_prep11.isFilePath)(inner.trim()) && !inner.includes("\n")) {
+    if ((0, import_markdown_prep12.isFilePath)(inner.trim()) && !inner.includes("\n")) {
       return fileLinkHtml(inner.trim());
     }
-    const meta = (0, import_markdown_prep11.parseCodeFenceMeta)(langRaw);
+    const meta = (0, import_markdown_prep12.parseCodeFenceMeta)(langRaw);
     const language = inferCodeLanguage(meta);
+    if (!meta.path && !meta.startLine && (language === "mermaid" || language === "diagram")) {
+      const diagramHtml = renderDiagramHtml(inner);
+      if (diagramHtml) {
+        return diagramHtml;
+      }
+    }
     if (!meta.path && !meta.startLine && (MARKDOWN_FENCE_LANGS.has(language) || !language && looksLikeMarkdownProse(inner))) {
       const mdHtml = renderMarkdownFenceHtml(inner);
       if (mdHtml) {
@@ -15969,13 +17439,13 @@ ${text}`;
         path: meta.path,
         language: meta.language
       });
-      const fileTypePart = meta.path ? `<span class="selection-file-icon md-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep11.escapeHtml)(fileType.label)}</span>` : "";
-      const pathPart = meta.path ? (0, import_markdown_prep11.isFilePath)(meta.path) || meta.path.includes("/") ? fileLinkHtml(meta.path) : `<span class="md-pre-path">${(0, import_markdown_prep11.escapeHtml)(meta.path)}</span>` : "";
+      const fileTypePart = meta.path ? `<span class="selection-file-icon md-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep12.escapeHtml)(fileType.label)}</span>` : "";
+      const pathPart = meta.path ? (0, import_markdown_prep12.isFilePath)(meta.path) || meta.path.includes("/") ? fileLinkHtml(meta.path) : `<span class="md-pre-path">${(0, import_markdown_prep12.escapeHtml)(meta.path)}</span>` : "";
       const linesPart = showLines ? `<span class="md-pre-lines">${meta.startLine === meta.endLine ? `line ${meta.startLine}` : `lines ${meta.startLine}\u2013${meta.endLine}`}</span>` : "";
       metaHtml = `<div class="md-pre-meta${showLines ? " md-pre-toggle" : ""}"` + (showLines ? ` role="button" tabindex="0" aria-expanded="false" aria-label="${UI_LANG === "ru" ? "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0438\u043B\u0438 \u0441\u043A\u0440\u044B\u0442\u044C \u043A\u043E\u0434" : "Show or hide code"}">` : `>`) + `<span class="md-pre-meta-main">` + fileTypePart + pathPart + (pathPart && linesPart ? `<span class="md-pre-meta-sep">\xB7</span>` : "") + linesPart + `</span>` + (showLines ? `<span class="material-symbols-outlined md-pre-chevron" aria-hidden="true">expand_more</span>` : "") + `</div>`;
     }
-    const wrapLabel = (0, import_markdown_prep11.escapeHtml)(t("codeWrap"));
-    const copyLabel = (0, import_markdown_prep11.escapeHtml)(t("codeCopy"));
+    const wrapLabel = (0, import_markdown_prep12.escapeHtml)(t("codeWrap"));
+    const copyLabel = (0, import_markdown_prep12.escapeHtml)(t("codeCopy"));
     const toolsHtml = `<div class="md-pre-tools"><button type="button" class="md-pre-tool" data-code-action="wrap" aria-pressed="false" title="${wrapLabel}" aria-label="${wrapLabel}"><span class="material-symbols-outlined" aria-hidden="true">wrap_text</span></button><button type="button" class="md-pre-tool" data-code-action="copy" title="${copyLabel}" aria-label="${copyLabel}"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span></button></div>`;
     return `<div class="md-pre-wrap${showLines ? " has-lines is-collapsible is-collapsed" : ""}">` + metaHtml + `<div class="md-pre-box">` + toolsHtml + `<pre class="md-pre"><code>${codeHtml}</code></pre></div></div>
 `;
@@ -16074,18 +17544,18 @@ ${text}`;
     };
     renderer.codespan = function({ text }) {
       const value = String(text || "");
-      if ((0, import_markdown_prep11.isFilePath)(value)) {
+      if ((0, import_markdown_prep12.isFilePath)(value)) {
         return fileLinkHtml(value);
       }
       if (/^https?:\/\/\S+$/i.test(value.trim())) {
         const href = value.trim();
-        return `<a class="md-link" href="${(0, import_markdown_prep11.escapeHtml)(
+        return `<a class="md-link" href="${(0, import_markdown_prep12.escapeHtml)(
           href
-        )}" data-href="${(0, import_markdown_prep11.escapeHtml)(href)}"><code class="md-code">${(0, import_markdown_prep11.escapeHtml)(
+        )}" data-href="${(0, import_markdown_prep12.escapeHtml)(href)}"><code class="md-code">${(0, import_markdown_prep12.escapeHtml)(
           value
         )}</code></a>`;
       }
-      return `<code class="md-code">${(0, import_markdown_prep11.escapeHtml)(value)}</code>`;
+      return `<code class="md-code">${(0, import_markdown_prep12.escapeHtml)(value)}</code>`;
     };
     renderer.heading = function({ tokens, depth }) {
       const level = Math.min(3, Math.max(1, depth || 1));
@@ -16139,21 +17609,21 @@ ${text}`;
       const label = this.parser.parseInline(tokens);
       const safeHref = String(href || "");
       if (!/^https?:\/\//i.test(safeHref)) {
-        if ((0, import_markdown_prep11.isFilePath)(safeHref)) {
+        if ((0, import_markdown_prep12.isFilePath)(safeHref)) {
           return fileLinkHtml(safeHref);
         }
         return label;
       }
-      const t2 = title ? ` title="${(0, import_markdown_prep11.escapeHtml)(title)}"` : "";
-      return `<a class="md-link" href="${(0, import_markdown_prep11.escapeHtml)(
+      const t2 = title ? ` title="${(0, import_markdown_prep12.escapeHtml)(title)}"` : "";
+      return `<a class="md-link" href="${(0, import_markdown_prep12.escapeHtml)(
         safeHref
-      )}" data-href="${(0, import_markdown_prep11.escapeHtml)(safeHref)}"${t2}>${label}</a>`;
+      )}" data-href="${(0, import_markdown_prep12.escapeHtml)(safeHref)}"${t2}>${label}</a>`;
     };
     renderer.image = function({ text, href }) {
-      return (0, import_markdown_prep11.escapeHtml)(text || href || "");
+      return (0, import_markdown_prep12.escapeHtml)(text || href || "");
     };
     renderer.html = function({ text }) {
-      return (0, import_markdown_prep11.escapeHtml)(text || "");
+      return (0, import_markdown_prep12.escapeHtml)(text || "");
     };
     renderer.hr = function() {
       return '<hr class="md-hr" />\n';
@@ -16217,7 +17687,7 @@ ${text}`;
       try {
         const html = api.parse(plans.text, { async: false });
         return restoreProposedPlanBlocks(
-          (0, import_markdown_prep11.restoreCitationFences)(html, extracted.blocks),
+          (0, import_markdown_prep12.restoreCitationFences)(html, extracted.blocks),
           plans.blocks
         );
       } catch {
@@ -16225,7 +17695,7 @@ ${text}`;
     }
     if (extracted.blocks.length || plans.blocks.length) {
       return restoreProposedPlanBlocks(
-        (0, import_markdown_prep11.restoreCitationFences)(
+        (0, import_markdown_prep12.restoreCitationFences)(
           `<div class="md-p">${linkifyPlainText(plans.text, false).replace(
             /\n/g,
             "<br />"
@@ -16321,7 +17791,7 @@ ${text}`;
       } catch {
       }
     }
-    return (0, import_markdown_prep11.escapeHtml)(raw);
+    return (0, import_markdown_prep12.escapeHtml)(raw);
   }
   __name(renderPreviewMarkdown, "renderPreviewMarkdown");
 
@@ -16344,7 +17814,7 @@ ${text}`;
     specDockEl.className = "spec-dock";
     specDockEl.hidden = true;
     const todoDock = document.getElementById("todoDock");
-    const anchor = todoDock && todoDock.parentNode === composerEl.parentNode ? todoDock : composerEl;
+    const anchor = todoDock && todoDock.parentNode === composerEl.parentNode ? todoDock : composerDockAnchor();
     composerEl.parentNode.insertBefore(specDockEl, anchor);
     specDockEl.addEventListener("click", (event) => {
       const target = event.target instanceof Element ? event.target : null;
@@ -16658,7 +18128,7 @@ ${text}`;
 
   // media/src/panel/09-timeline-tools.js
   var import_panel_state16 = __toESM(require_panel_state());
-  var import_markdown_prep12 = __toESM(require_markdown_prep());
+  var import_markdown_prep13 = __toESM(require_markdown_prep());
   var import_narration_steps = __toESM(require_narration_steps());
   var TOOL_NAME_ALIASES = {
     read_file: "read_files",
@@ -18024,7 +19494,7 @@ ${text}`;
   function createToolGroup() {
     const group = document.createElement("div");
     group.className = "tool-group agent-timeline is-collapsed";
-    group.innerHTML = `<button type="button" class="tool-group-toggle" aria-expanded="false" disabled><span class="tool-group-summary">${(0, import_markdown_prep12.escapeHtml)(t("runWorking"))}</span><span class="material-symbols-outlined tool-group-chevron" aria-hidden="true" hidden>expand_more</span><span class="tool-group-duration" hidden></span></button><div class="tool-group-live-note"></div><div class="tool-group-body agent-timeline-body"></div>`;
+    group.innerHTML = `<button type="button" class="tool-group-toggle" aria-expanded="false" disabled><span class="tool-group-summary">${(0, import_markdown_prep13.escapeHtml)(t("runWorking"))}</span><span class="material-symbols-outlined tool-group-chevron" aria-hidden="true" hidden>expand_more</span><span class="tool-group-duration" hidden></span></button><div class="tool-group-live-note"></div><div class="tool-group-body agent-timeline-body"></div>`;
     return group;
   }
   __name(createToolGroup, "createToolGroup");
@@ -18596,7 +20066,7 @@ ${text}`;
     const short = subagentToolShortName(child.name);
     const label = subagentStepLabel(child);
     const duration = child.durationMs > 0 ? formatRunDuration(child.durationMs) : "";
-    return `<div class="sa-step" data-status="${(0, import_markdown_prep12.escapeHtml)(status)}"><span class="material-symbols-outlined sa-step-icon${status === "running" ? " is-spinning" : ""}" aria-hidden="true">${icon}</span>` + (short ? `<span class="sa-step-tool">${(0, import_markdown_prep12.escapeHtml)(short)}</span>` : "") + (label ? `<span class="sa-step-arg">${(0, import_markdown_prep12.escapeHtml)(label)}</span>` : "") + (duration ? `<span class="sa-step-ms">${(0, import_markdown_prep12.escapeHtml)(duration)}</span>` : "") + `</div>`;
+    return `<div class="sa-step" data-status="${(0, import_markdown_prep13.escapeHtml)(status)}"><span class="material-symbols-outlined sa-step-icon${status === "running" ? " is-spinning" : ""}" aria-hidden="true">${icon}</span>` + (short ? `<span class="sa-step-tool">${(0, import_markdown_prep13.escapeHtml)(short)}</span>` : "") + (label ? `<span class="sa-step-arg">${(0, import_markdown_prep13.escapeHtml)(label)}</span>` : "") + (duration ? `<span class="sa-step-ms">${(0, import_markdown_prep13.escapeHtml)(duration)}</span>` : "") + `</div>`;
   }
   __name(renderTranscriptStepHtml, "renderTranscriptStepHtml");
   function renderSubagentCardHtml(a) {
@@ -18606,35 +20076,35 @@ ${text}`;
     const icon = role.known ? role.icon : statusIcon;
     const title = a.role || a.name || t("toolHumanSpawn", "");
     const badge = a.role && a.name && a.name !== a.role ? a.name : "";
-    const duration = a.elapsedMs > 0 ? `<span class="subagent-card-duration" data-subagent-idx="${a.index}"> \xB7 ${(0, import_markdown_prep12.escapeHtml)(
+    const duration = a.elapsedMs > 0 ? `<span class="subagent-card-duration" data-subagent-idx="${a.index}"> \xB7 ${(0, import_markdown_prep13.escapeHtml)(
       formatRunDuration(a.elapsedMs)
     )}</span>` : `<span class="subagent-card-duration" data-subagent-idx="${a.index}"></span>`;
     const statusDot = `<span class="sa-status-dot${active ? " is-live" : ""}${a.statusKey === "error" ? " is-error" : ""}" aria-hidden="true"></span>`;
-    const caps = subagentCapabilityChips(a.role).map((label) => `<span class="sa-chip">${(0, import_markdown_prep12.escapeHtml)(label)}</span>`).join("");
-    const activityHtml = active ? `<div class="sa-activity"><span class="sa-spinner" aria-hidden="true"></span>` + (a.activity && a.activity.tool ? `<span class="sa-tool">${(0, import_markdown_prep12.escapeHtml)(a.activity.tool)}</span>` : "") + `<span class="sa-activity-text">${(0, import_markdown_prep12.escapeHtml)(
+    const caps = subagentCapabilityChips(a.role).map((label) => `<span class="sa-chip">${(0, import_markdown_prep13.escapeHtml)(label)}</span>`).join("");
+    const activityHtml = active ? `<div class="sa-activity"><span class="sa-spinner" aria-hidden="true"></span>` + (a.activity && a.activity.tool ? `<span class="sa-tool">${(0, import_markdown_prep13.escapeHtml)(a.activity.tool)}</span>` : "") + `<span class="sa-activity-text">${(0, import_markdown_prep13.escapeHtml)(
       a.activity && a.activity.text ? a.activity.text : a.statusKey === "queued" ? t("subagentsStatusQueued") : t("subagentThinking")
-    )}</span>` + (a.stepCount > 0 ? `<span class="sa-activity-time">${(0, import_markdown_prep12.escapeHtml)(
+    )}</span>` + (a.stepCount > 0 ? `<span class="sa-activity-time">${(0, import_markdown_prep13.escapeHtml)(
       t("subagentsStepNo", a.stepCount)
     )}</span>` : "") + `</div>` : "";
     const resultText = !active ? shortSubagentText(a.resultPreview, 160) : "";
-    const resultHtml = resultText ? `<div class="sa-result" data-status="${(0, import_markdown_prep12.escapeHtml)(a.statusKey)}"><span class="material-symbols-outlined sa-result-icon" aria-hidden="true">${statusIcon}</span><span class="sa-result-text">${(0, import_markdown_prep12.escapeHtml)(resultText)}</span></div>` : "";
+    const resultHtml = resultText ? `<div class="sa-result" data-status="${(0, import_markdown_prep13.escapeHtml)(a.statusKey)}"><span class="material-symbols-outlined sa-result-icon" aria-hidden="true">${statusIcon}</span><span class="sa-result-text">${(0, import_markdown_prep13.escapeHtml)(resultText)}</span></div>` : "";
     const tokens = Number(a.usage && a.usage.outputTokens);
-    const tokenChip = tokens > 0 ? `<span class="sa-chip sa-tokens">${(0, import_markdown_prep12.escapeHtml)(
+    const tokenChip = tokens > 0 ? `<span class="sa-chip sa-tokens">${(0, import_markdown_prep13.escapeHtml)(
       t("subagentUsage", tokens)
     )}</span>` : "";
-    const transcriptHtml = a.children.length ? `<div class="sa-transcript" data-subagent-transcript="${(0, import_markdown_prep12.escapeHtml)(
+    const transcriptHtml = a.children.length ? `<div class="sa-transcript" data-subagent-transcript="${(0, import_markdown_prep13.escapeHtml)(
       a.agentId
     )}"${a.transcriptOpen ? "" : " hidden"}>` + a.children.map(renderTranscriptStepHtml).join("") + `</div>` : "";
-    const transcriptBtn = a.children.length ? `<button type="button" class="sa-foot-btn" data-toggle-subagent-transcript="${(0, import_markdown_prep12.escapeHtml)(
+    const transcriptBtn = a.children.length ? `<button type="button" class="sa-foot-btn" data-toggle-subagent-transcript="${(0, import_markdown_prep13.escapeHtml)(
       a.agentId
-    )}" aria-expanded="${a.transcriptOpen ? "true" : "false"}"><span>${(0, import_markdown_prep12.escapeHtml)(t("subagentsTranscript"))}</span><span class="material-symbols-outlined sa-foot-chevron" aria-hidden="true">${a.transcriptOpen ? "expand_less" : "expand_more"}</span></button>` : "";
-    return `<div class="subagent-card" data-agent-id="${(0, import_markdown_prep12.escapeHtml)(a.agentId)}" data-status="${(0, import_markdown_prep12.escapeHtml)(a.statusKey)}"><div class="subagent-card-head"><span class="subagent-card-icon role-${(0, import_markdown_prep12.escapeHtml)(role.cls)}" aria-hidden="true"><span class="material-symbols-outlined">${icon}</span></span><span class="subagent-card-title">${(0, import_markdown_prep12.escapeHtml)(title)}</span>` + (badge ? `<span class="subagent-card-badge">${(0, import_markdown_prep12.escapeHtml)(badge)}</span>` : "") + (a.model ? `<span class="subagent-card-model">${(0, import_markdown_prep12.escapeHtml)(a.model)}</span>` : "") + `<span class="subagent-card-status">${statusDot}${(0, import_markdown_prep12.escapeHtml)(
+    )}" aria-expanded="${a.transcriptOpen ? "true" : "false"}"><span>${(0, import_markdown_prep13.escapeHtml)(t("subagentsTranscript"))}</span><span class="material-symbols-outlined sa-foot-chevron" aria-hidden="true">${a.transcriptOpen ? "expand_less" : "expand_more"}</span></button>` : "";
+    return `<div class="subagent-card" data-agent-id="${(0, import_markdown_prep13.escapeHtml)(a.agentId)}" data-status="${(0, import_markdown_prep13.escapeHtml)(a.statusKey)}"><div class="subagent-card-head"><span class="subagent-card-icon role-${(0, import_markdown_prep13.escapeHtml)(role.cls)}" aria-hidden="true"><span class="material-symbols-outlined">${icon}</span></span><span class="subagent-card-title">${(0, import_markdown_prep13.escapeHtml)(title)}</span>` + (badge ? `<span class="subagent-card-badge">${(0, import_markdown_prep13.escapeHtml)(badge)}</span>` : "") + (a.model ? `<span class="subagent-card-model">${(0, import_markdown_prep13.escapeHtml)(a.model)}</span>` : "") + `<span class="subagent-card-status">${statusDot}${(0, import_markdown_prep13.escapeHtml)(
       subagentStatusLabel(a.statusKey)
-    )}${duration}</span></div>` + (a.task ? `<div class="subagent-card-task">${(0, import_markdown_prep12.escapeHtml)(a.task)}</div>` : "") + activityHtml + resultHtml + `<div class="subagent-card-foot">` + caps + `<span class="subagent-card-steps">${(0, import_markdown_prep12.escapeHtml)(
+    )}${duration}</span></div>` + (a.task ? `<div class="subagent-card-task">${(0, import_markdown_prep13.escapeHtml)(a.task)}</div>` : "") + activityHtml + resultHtml + `<div class="subagent-card-foot">` + caps + `<span class="subagent-card-steps">${(0, import_markdown_prep13.escapeHtml)(
       t("subagentsSteps", a.stepCount)
-    )}</span>` + tokenChip + `<span class="sa-foot-actions">` + transcriptBtn + (active ? `<button type="button" class="subagent-card-stop" data-agent-id="${(0, import_markdown_prep12.escapeHtml)(
+    )}</span>` + tokenChip + `<span class="sa-foot-actions">` + transcriptBtn + (active ? `<button type="button" class="subagent-card-stop" data-agent-id="${(0, import_markdown_prep13.escapeHtml)(
       a.agentId
-    )}">${(0, import_markdown_prep12.escapeHtml)(t("stopSubagent"))}</button>` : "") + `</span></div>` + transcriptHtml + `</div>`;
+    )}">${(0, import_markdown_prep13.escapeHtml)(t("stopSubagent"))}</button>` : "") + `</span></div>` + transcriptHtml + `</div>`;
   }
   __name(renderSubagentCardHtml, "renderSubagentCardHtml");
   function renderSubagentOrchestration(turn) {
@@ -18677,17 +20147,17 @@ ${text}`;
       finished,
       total
     )}` : `${t("subagentsFinished", finished, total)}${totalSteps > 0 ? ` \xB7 ${t("subagentsSteps", totalSteps)}` : ""}`;
-    const overall = overallMs > 0 ? `<span class="subagent-orchestration-elapsed" data-subagent-overall> \xB7 ${(0, import_markdown_prep12.escapeHtml)(
+    const overall = overallMs > 0 ? `<span class="subagent-orchestration-elapsed" data-subagent-overall> \xB7 ${(0, import_markdown_prep13.escapeHtml)(
       formatRunDuration(overallMs)
     )}</span>` : `<span class="subagent-orchestration-elapsed" data-subagent-overall></span>`;
     const pillMinis = doneAll ? `<span class="sa-pill-minis">` + agents.map((a) => {
       const m = subagentRoleMeta(a.role);
-      return `<span class="sa-role-mini role-${(0, import_markdown_prep12.escapeHtml)(m.cls)}" aria-hidden="true"><span class="material-symbols-outlined">${m.icon}</span></span>`;
+      return `<span class="sa-role-mini role-${(0, import_markdown_prep13.escapeHtml)(m.cls)}" aria-hidden="true"><span class="material-symbols-outlined">${m.icon}</span></span>`;
     }).join("") + `</span>` : "";
-    const waitHtml = activeCount > 0 ? `<div class="subagent-orchestration-wait"><span class="sa-spinner" aria-hidden="true"></span><span>${(0, import_markdown_prep12.escapeHtml)(
+    const waitHtml = activeCount > 0 ? `<div class="subagent-orchestration-wait"><span class="sa-spinner" aria-hidden="true"></span><span>${(0, import_markdown_prep13.escapeHtml)(
       t("subagentsWaitingAgents", activeCount)
     )}</span></div>` : "";
-    card.innerHTML = `<div class="subagent-orchestration-head"><button type="button" class="subagent-orchestration-toggle" aria-expanded="${collapsed ? "false" : "true"}"><span class="material-symbols-outlined subagent-orchestration-icon${doneAll ? " is-done" : ""}" aria-hidden="true">${doneAll ? "check_circle" : "account_tree"}</span><span class="subagent-orchestration-title">${(0, import_markdown_prep12.escapeHtml)(title)}</span><span class="subagent-orchestration-meta">${(0, import_markdown_prep12.escapeHtml)(meta)}${overall}</span>` + pillMinis + `<span class="material-symbols-outlined subagent-orchestration-chevron" aria-hidden="true">${collapsed ? "expand_more" : "expand_less"}</span></button>` + (activeCount > 0 ? `<button type="button" class="subagent-orchestration-stop-all"><span class="material-symbols-outlined" aria-hidden="true">stop_circle</span><span>${(0, import_markdown_prep12.escapeHtml)(t("stopAllSubagents"))}</span></button>` : "") + `</div><div class="subagent-orchestration-body"><div class="subagent-orchestration-main"><span class="material-symbols-outlined" aria-hidden="true">smart_toy</span><div class="subagent-orchestration-main-text"><div class="subagent-card-title">${(0, import_markdown_prep12.escapeHtml)(t("subagentsMainAgent"))}</div><div class="subagent-card-sub">${(0, import_markdown_prep12.escapeHtml)(
+    card.innerHTML = `<div class="subagent-orchestration-head"><button type="button" class="subagent-orchestration-toggle" aria-expanded="${collapsed ? "false" : "true"}"><span class="material-symbols-outlined subagent-orchestration-icon${doneAll ? " is-done" : ""}" aria-hidden="true">${doneAll ? "check_circle" : "account_tree"}</span><span class="subagent-orchestration-title">${(0, import_markdown_prep13.escapeHtml)(title)}</span><span class="subagent-orchestration-meta">${(0, import_markdown_prep13.escapeHtml)(meta)}${overall}</span>` + pillMinis + `<span class="material-symbols-outlined subagent-orchestration-chevron" aria-hidden="true">${collapsed ? "expand_more" : "expand_less"}</span></button>` + (activeCount > 0 ? `<button type="button" class="subagent-orchestration-stop-all"><span class="material-symbols-outlined" aria-hidden="true">stop_circle</span><span>${(0, import_markdown_prep13.escapeHtml)(t("stopAllSubagents"))}</span></button>` : "") + `</div><div class="subagent-orchestration-body"><div class="subagent-orchestration-main"><span class="material-symbols-outlined" aria-hidden="true">smart_toy</span><div class="subagent-orchestration-main-text"><div class="subagent-card-title">${(0, import_markdown_prep13.escapeHtml)(t("subagentsMainAgent"))}</div><div class="subagent-card-sub">${(0, import_markdown_prep13.escapeHtml)(
       t("subagentsCoordinating", total)
     )}</div>` + waitHtml + `</div></div><div class="subagent-orchestration-children">` + agents.map(renderSubagentCardHtml).join("") + `</div></div>`;
     card.dataset.agentCount = String(total);
@@ -18949,7 +20419,14 @@ ${text}`;
       el = document.createElement("div");
       el.className = "msg tool agent-step";
       el.dataset.stepId = step.stepId;
-      body.appendChild(el);
+      if (group && GENERATED_ARTIFACT_TOOLS.includes(String(step.name || ""))) {
+        el.classList.add("agent-step-content");
+        const holder = group.parentElement;
+        const lastContent = holder ? Array.from(holder.children).filter((node) => node.classList && node.classList.contains("agent-step-content")).pop() : null;
+        (lastContent || group).insertAdjacentElement("afterend", el);
+      } else {
+        body.appendChild(el);
+      }
     }
     el.dataset.stepKind = step.kind || "tool";
     if (step.status) {
@@ -19304,8 +20781,8 @@ ${text}`;
     sendNextStepPrompt(prompt);
   }
   __name(onSuggestStepsClick, "onSuggestStepsClick");
-  var GENERATED_ARTIFACT_TOOLS = ["generate_images", "render_artifact"];
-  var GENERATED_STEP_IDS = ["generate-images", "render-artifact"];
+  var GENERATED_ARTIFACT_TOOLS = ["generate_images", "render_artifact", "render_diagram"];
+  var GENERATED_STEP_IDS = ["generate-images", "render-artifact", "render-diagram"];
   function renderGeneratedExtras(el, step) {
     if (!step || !GENERATED_ARTIFACT_TOOLS.includes(step.name)) {
       return;
@@ -19319,16 +20796,33 @@ ${text}`;
       img.src = dataUrl;
       el.appendChild(img);
     }
+    if (step.name === "render_diagram" && dataUrl) {
+      const holder = document.createElement("div");
+      holder.className = "generated-diagram";
+      holder.innerHTML = renderDiagramHtml(dataUrl);
+      if (holder.firstChild) {
+        el.appendChild(holder);
+      }
+    }
     if (filePath) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "generated-open-btn";
-      btn.textContent = t("openGeneratedFile");
+      const icon = document.createElement("span");
+      icon.className = "material-symbols-outlined";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = isHtmlArtifact(filePath) ? "open_in_browser" : "open_in_new";
+      btn.appendChild(icon);
+      btn.appendChild(document.createTextNode(t("openGeneratedFile")));
       btn.dataset.path = filePath;
       el.appendChild(btn);
     }
   }
   __name(renderGeneratedExtras, "renderGeneratedExtras");
+  function isHtmlArtifact(filePath) {
+    return /\.html?$/i.test(String(filePath || "").trim());
+  }
+  __name(isHtmlArtifact, "isHtmlArtifact");
   function onGeneratedOpenClick(event) {
     const target = event && event.target;
     const btn = target && typeof target.closest === "function" ? target.closest(".generated-open-btn") : null;
@@ -19337,6 +20831,10 @@ ${text}`;
     }
     const filePath = String(btn.dataset.path || "").trim();
     if (!filePath) {
+      return;
+    }
+    if (isHtmlArtifact(filePath)) {
+      host.postMessage({ type: "openArtifact", path: filePath });
       return;
     }
     host.postMessage({ type: "openFile", path: filePath });
@@ -19380,7 +20878,7 @@ ${text}`;
     head.setAttribute("role", "button");
     head.setAttribute("aria-expanded", cardCollapsed ? "false" : "true");
     const statusIcon = failed ? "error" : steps.length && doneCount === steps.length ? "check" : "checklist";
-    head.innerHTML = `<span class="material-symbols-outlined agent-step-icon" aria-hidden="true">${statusIcon}</span><span class="todo-plan-title"></span><span class="todo-plan-counter"></span><span class="todo-plan-stale"></span><button type="button" class="todo-plan-collapse-btn" title="${(0, import_markdown_prep12.escapeHtml)(collapseLabel)}" aria-label="${(0, import_markdown_prep12.escapeHtml)(collapseLabel)}"><span class="material-symbols-outlined todo-plan-chevron" aria-hidden="true">expand_less</span></button>`;
+    head.innerHTML = `<span class="material-symbols-outlined agent-step-icon" aria-hidden="true">${statusIcon}</span><span class="todo-plan-title"></span><span class="todo-plan-counter"></span><span class="todo-plan-stale"></span><button type="button" class="todo-plan-collapse-btn" title="${(0, import_markdown_prep13.escapeHtml)(collapseLabel)}" aria-label="${(0, import_markdown_prep13.escapeHtml)(collapseLabel)}"><span class="material-symbols-outlined todo-plan-chevron" aria-hidden="true">expand_less</span></button>`;
     const titleEl = head.querySelector(".todo-plan-title");
     if (titleEl) {
       titleEl.textContent = planLabel;
@@ -19461,7 +20959,7 @@ ${text}`;
     el.dataset.raw = full;
     el.classList.add("agent-step-thinking");
     const userOpened = el.dataset.thinkingOpen === "1";
-    el.innerHTML = `<div class="agent-step-head"><span class="material-symbols-outlined agent-step-icon" aria-hidden="true">psychology</span><span class="agent-step-label">${(0, import_markdown_prep12.escapeHtml)(t("thinkingLabel"))}</span><button type="button" class="agent-step-thinking-toggle" hidden><span class="agent-step-thinking-toggle-label"></span><span class="material-symbols-outlined agent-step-thinking-chevron" aria-hidden="true">expand_more</span></button></div><div class="agent-step-thinking-text"></div>`;
+    el.innerHTML = `<div class="agent-step-head"><span class="material-symbols-outlined agent-step-icon" aria-hidden="true">psychology</span><span class="agent-step-label">${(0, import_markdown_prep13.escapeHtml)(t("thinkingLabel"))}</span><button type="button" class="agent-step-thinking-toggle" hidden><span class="agent-step-thinking-toggle-label"></span><span class="material-symbols-outlined agent-step-thinking-chevron" aria-hidden="true">expand_more</span></button></div><div class="agent-step-thinking-text"></div>`;
     const textEl = el.querySelector(".agent-step-thinking-text");
     if (textEl) {
       textEl.textContent = isThinkingPlaceholder(full) ? "" : full;
@@ -19589,7 +21087,7 @@ ${text}`;
     todoDockEl.id = "todoDock";
     todoDockEl.className = "todo-dock";
     todoDockEl.hidden = true;
-    composerEl.parentNode.insertBefore(todoDockEl, composerEl);
+    composerEl.parentNode.insertBefore(todoDockEl, composerDockAnchor());
     todoDockEl.addEventListener("click", (event) => {
       if (!event.target.closest(".todo-dock-head")) {
         return;
@@ -19844,7 +21342,7 @@ ${text}`;
 
   // media/src/panel/17-message-render.js
   var import_panel_state17 = __toESM(require_panel_state());
-  var import_markdown_prep13 = __toESM(require_markdown_prep());
+  var import_markdown_prep14 = __toESM(require_markdown_prep());
   var restoringChatScroll = false;
   var copyToastEl = null;
   var copyToastTimer = null;
@@ -20153,7 +21651,7 @@ ${text}`;
     if (role === "user" && looksLikePlanImplementDisplay(raw)) {
       el.classList.add("is-plan-implement");
       const planText = stripPlanImplementWrapper(raw);
-      body.innerHTML = `<span class="plan-implement-chip"><span class="material-symbols-outlined" aria-hidden="true">construction</span><span>${(0, import_markdown_prep13.escapeHtml)(t("proposedPlanImplementBubble"))}</span></span>` + (planText ? `<div class="plan-implement-plan msg-text">${renderInlineMarkdown(planText)}</div>` : "");
+      body.innerHTML = `<span class="plan-implement-chip"><span class="material-symbols-outlined" aria-hidden="true">construction</span><span>${(0, import_markdown_prep14.escapeHtml)(t("proposedPlanImplementBubble"))}</span></span>` + (planText ? `<div class="plan-implement-plan msg-text">${renderInlineMarkdown(planText)}</div>` : "");
       return;
     }
     if (role === "user") {
@@ -20275,17 +21773,17 @@ ${text}`;
             import_panel_state17.panelState.editingModelId || selectedModelId
           ) || defaultReasonForModel(import_panel_state17.panelState.editingModelId || selectedModelId)
         ) : "";
-        body.innerHTML = `<div class="msg-edit-composer">` + (msgAttachments.length ? renderMessageAttachments(msgAttachments) : "") + `<textarea class="msg-edit-input" data-index="${index}" rows="3" aria-label="${t("editMessage")}"></textarea><div class="msg-edit-footer"><div class="msg-edit-footer-left"><div class="composer-plus msg-edit-plus"><button type="button" class="icon-btn msg-edit-plus-btn" aria-haspopup="menu" aria-expanded="false" title="${t("add")}" aria-label="${t("add")}"><span class="material-symbols-outlined" aria-hidden="true">add</span></button><div class="composer-plus-menu msg-edit-plus-menu" role="menu" hidden><button type="button" class="composer-plus-item" data-action="file" role="menuitem"><span class="material-symbols-outlined" aria-hidden="true">attach_file</span><span>${(0, import_markdown_prep13.escapeHtml)(t("file"))}</span></button></div></div><div class="model-picker mode-picker msg-edit-mode-picker" data-mode="${(0, import_markdown_prep13.escapeHtml)(
+        body.innerHTML = `<div class="msg-edit-composer">` + (msgAttachments.length ? renderMessageAttachments(msgAttachments) : "") + `<textarea class="msg-edit-input" data-index="${index}" rows="3" aria-label="${t("editMessage")}"></textarea><div class="msg-edit-footer"><div class="msg-edit-footer-left"><div class="composer-plus msg-edit-plus"><button type="button" class="icon-btn msg-edit-plus-btn" aria-haspopup="menu" aria-expanded="false" title="${t("add")}" aria-label="${t("add")}"><span class="material-symbols-outlined" aria-hidden="true">add</span></button><div class="composer-plus-menu msg-edit-plus-menu" role="menu" hidden><button type="button" class="composer-plus-item" data-action="file" role="menuitem"><span class="material-symbols-outlined" aria-hidden="true">attach_file</span><span>${(0, import_markdown_prep14.escapeHtml)(t("file"))}</span></button></div></div><div class="model-picker mode-picker msg-edit-mode-picker" data-mode="${(0, import_markdown_prep14.escapeHtml)(
           editModeId
-        )}"><button type="button" class="model-trigger msg-edit-mode-trigger" aria-haspopup="listbox" aria-expanded="false" title="${t("mode")}"><span class="model-label msg-edit-mode-label">${(0, import_markdown_prep13.escapeHtml)(
+        )}"><button type="button" class="model-trigger msg-edit-mode-trigger" aria-haspopup="listbox" aria-expanded="false" title="${t("mode")}"><span class="model-label msg-edit-mode-label">${(0, import_markdown_prep14.escapeHtml)(
           editModeLabel
-        )}</span><span class="material-symbols-outlined model-chevron" aria-hidden="true">expand_more</span></button><div class="model-menu msg-edit-mode-menu" role="listbox" hidden></div></div></div><div class="msg-edit-footer-right"><div class="model-picker msg-edit-model-picker" id="msgEditModelPicker"><button type="button" class="model-trigger msg-edit-model-trigger" aria-haspopup="listbox" aria-expanded="false" title="${(0, import_markdown_prep13.escapeHtml)(
+        )}</span><span class="material-symbols-outlined model-chevron" aria-hidden="true">expand_more</span></button><div class="model-menu msg-edit-mode-menu" role="listbox" hidden></div></div></div><div class="msg-edit-footer-right"><div class="model-picker msg-edit-model-picker" id="msgEditModelPicker"><button type="button" class="model-trigger msg-edit-model-trigger" aria-haspopup="listbox" aria-expanded="false" title="${(0, import_markdown_prep14.escapeHtml)(
           editModelFull
-        )}"><span class="model-label msg-edit-model-label">${(0, import_markdown_prep13.escapeHtml)(
+        )}"><span class="model-label msg-edit-model-label">${(0, import_markdown_prep14.escapeHtml)(
           editModelLabel
-        )}</span><span class="material-symbols-outlined model-chevron" aria-hidden="true">expand_more</span></button><div class="model-menu msg-edit-model-menu" role="listbox" hidden></div></div>` + (editReasonSupported ? `<div class="model-picker reason-picker msg-edit-reason-picker"><button type="button" class="model-trigger msg-edit-reason-trigger" aria-haspopup="listbox" aria-expanded="false" title="${(0, import_markdown_prep13.escapeHtml)(
+        )}</span><span class="material-symbols-outlined model-chevron" aria-hidden="true">expand_more</span></button><div class="model-menu msg-edit-model-menu" role="listbox" hidden></div></div>` + (editReasonSupported ? `<div class="model-picker reason-picker msg-edit-reason-picker"><button type="button" class="model-trigger msg-edit-reason-trigger" aria-haspopup="listbox" aria-expanded="false" title="${(0, import_markdown_prep14.escapeHtml)(
           t("intelligence")
-        )}"><span class="material-symbols-outlined reason-icon" aria-hidden="true">neurology</span><span class="model-label msg-edit-reason-label">${(0, import_markdown_prep13.escapeHtml)(
+        )}"><span class="material-symbols-outlined reason-icon" aria-hidden="true">neurology</span><span class="model-label msg-edit-reason-label">${(0, import_markdown_prep14.escapeHtml)(
           editReasonLabel
         )}</span><span class="material-symbols-outlined model-chevron" aria-hidden="true">expand_more</span></button><div class="model-menu msg-edit-reason-menu" role="listbox" hidden></div></div>` : "") + `<button type="button" class="primary msg-edit-save" data-index="${index}" title="${t("saveAndResend")}" aria-label="${t("saveAndResend")}"><span class="material-symbols-outlined icon-send" aria-hidden="true">arrow_upward</span></button></div></div></div>`;
         const editModePicker = body.querySelector(".msg-edit-mode-picker");
@@ -20533,7 +22031,7 @@ ${text}`;
 
   // media/src/panel/07-composer-dom.js
   var import_panel_state18 = __toESM(require_panel_state());
-  var import_markdown_prep14 = __toESM(require_markdown_prep());
+  var import_markdown_prep15 = __toESM(require_markdown_prep());
   var mentionOpen = false;
   var mentionItems = [];
   var mentionActiveIndex = 0;
@@ -20574,11 +22072,11 @@ ${text}`;
     const full = String(att.path || att.name || "file");
     const label = displayAttachmentName(att);
     const fileType = selectionFileType({ path: full });
-    return `<div class="msg-file-chip ${extraClass || ""}" data-id="${(0, import_markdown_prep14.escapeHtml)(
+    return `<div class="msg-file-chip ${extraClass || ""}" data-id="${(0, import_markdown_prep15.escapeHtml)(
       att.id || ""
-    )}" title="${(0, import_markdown_prep14.escapeHtml)(full)}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep14.escapeHtml)(
+    )}" title="${(0, import_markdown_prep15.escapeHtml)(full)}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep15.escapeHtml)(
       fileType.label
-    )}</span><span class="msg-file-chip-name">${(0, import_markdown_prep14.escapeHtml)(label)}</span>` + (extraHtml || "") + `</div>`;
+    )}</span><span class="msg-file-chip-name">${(0, import_markdown_prep15.escapeHtml)(label)}</span>` + (extraHtml || "") + `</div>`;
   }
   __name(renderFileTypeChip, "renderFileTypeChip");
   function renderAttachPreview() {
@@ -20596,13 +22094,13 @@ ${text}`;
     attachPreviewEl.hidden = false;
     attachPreviewEl.innerHTML = mentionHtml + import_panel_state18.panelState.pendingAttachments.map((att) => {
       const full = String(att.path || att.name || "file");
-      const title = (0, import_markdown_prep14.escapeHtml)(full);
+      const title = (0, import_markdown_prep15.escapeHtml)(full);
       const src = attachmentPreviewSrc(att);
-      const remove = `<button type="button" class="attach-chip-remove" data-id="${(0, import_markdown_prep14.escapeHtml)(
+      const remove = `<button type="button" class="attach-chip-remove" data-id="${(0, import_markdown_prep15.escapeHtml)(
         att.id
       )}" title="${t("remove")}" aria-label="${t("remove")}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>`;
       if (attachmentLooksLikeImage(att) && src) {
-        return `<div class="attach-chip attach-chip-image" data-id="${(0, import_markdown_prep14.escapeHtml)(att.id)}" title="${title}"><img class="attach-thumb" src="${src}" alt="" decoding="sync" /><span class="msg-attach-image-badge" aria-hidden="true"><span class="material-symbols-outlined">image</span></span>` + remove + `</div>`;
+        return `<div class="attach-chip attach-chip-image" data-id="${(0, import_markdown_prep15.escapeHtml)(att.id)}" title="${title}"><img class="attach-thumb" src="${src}" alt="" decoding="sync" /><span class="msg-attach-image-badge" aria-hidden="true"><span class="material-symbols-outlined">image</span></span>` + remove + `</div>`;
       }
       return renderFileTypeChip(att, "attach-chip", remove);
     }).join("");
@@ -20672,9 +22170,9 @@ ${text}`;
     mentionMenuEl.hidden = false;
     mentionMenuEl.innerHTML = slashItems.map((item, index) => {
       const active = index === slashActiveIndex ? " is-active" : "";
-      return `<button type="button" class="mention-option${active}" role="option" data-slash-index="${index}" data-command="${(0, import_markdown_prep14.escapeHtml)(
+      return `<button type="button" class="mention-option${active}" role="option" data-slash-index="${index}" data-command="${(0, import_markdown_prep15.escapeHtml)(
         item.id
-      )}" aria-selected="${index === slashActiveIndex ? "true" : "false"}"><span class="mention-option-text"><span class="mention-option-name">${(0, import_markdown_prep14.escapeHtml)(item.label)}</span><span class="mention-option-path">${(0, import_markdown_prep14.escapeHtml)(
+      )}" aria-selected="${index === slashActiveIndex ? "true" : "false"}"><span class="mention-option-text"><span class="mention-option-name">${(0, import_markdown_prep15.escapeHtml)(item.label)}</span><span class="mention-option-path">${(0, import_markdown_prep15.escapeHtml)(
         item.description || ""
       )}</span></span></button>`;
     }).join("");
@@ -20702,11 +22200,11 @@ ${text}`;
     mentionMenuEl.innerHTML = mentionItems.map((item, index) => {
       const active = index === mentionActiveIndex ? " is-active" : "";
       if (item.special) {
-        const hint = (0, import_markdown_prep14.escapeHtml)(item.hint || "");
-        return `<button type="button" class="mention-option${active}" role="option" data-index="${index}" data-special="${(0, import_markdown_prep14.escapeHtml)(item.special)}" aria-selected="${index === mentionActiveIndex ? "true" : "false"}"><span class="material-symbols-outlined mention-option-icon" aria-hidden="true">${item.icon || "draft"}</span><span class="mention-option-text"><span class="mention-option-name">${(0, import_markdown_prep14.escapeHtml)(item.name)}</span><span class="mention-option-path">${hint}</span></span></button>`;
+        const hint = (0, import_markdown_prep15.escapeHtml)(item.hint || "");
+        return `<button type="button" class="mention-option${active}" role="option" data-index="${index}" data-special="${(0, import_markdown_prep15.escapeHtml)(item.special)}" aria-selected="${index === mentionActiveIndex ? "true" : "false"}"><span class="material-symbols-outlined mention-option-icon" aria-hidden="true">${item.icon || "draft"}</span><span class="mention-option-text"><span class="mention-option-name">${(0, import_markdown_prep15.escapeHtml)(item.name)}</span><span class="mention-option-path">${hint}</span></span></button>`;
       }
-      const name = (0, import_markdown_prep14.escapeHtml)(item.name || pathBasename(item.path));
-      const filePath = (0, import_markdown_prep14.escapeHtml)(item.path || "");
+      const name = (0, import_markdown_prep15.escapeHtml)(item.name || pathBasename(item.path));
+      const filePath = (0, import_markdown_prep15.escapeHtml)(item.path || "");
       return `<button type="button" class="mention-option${active}" role="option" data-index="${index}" data-path="${filePath}" aria-selected="${index === mentionActiveIndex ? "true" : "false"}"><span class="material-symbols-outlined mention-option-icon" aria-hidden="true">draft</span><span class="mention-option-text"><span class="mention-option-name">${name}</span><span class="mention-option-path">${filePath}</span></span></button>`;
     }).join("");
     const activeEl = mentionMenuEl.querySelector(".mention-option.is-active");
@@ -21078,11 +22576,11 @@ ${text}`;
     const name = pathBasename(parsed.path);
     const fileType = selectionFileType({ path: parsed.path });
     const line = parsed.startLine > 0 ? parsed.startLine === parsed.endLine ? `\xB7 ${parsed.startLine}` : `\xB7 ${parsed.startLine}\u2013${parsed.endLine}` : "";
-    return `<button type="button" class="msg-mention msg-file-chip" data-path="${(0, import_markdown_prep14.escapeHtml)(
+    return `<button type="button" class="msg-mention msg-file-chip" data-path="${(0, import_markdown_prep15.escapeHtml)(
       parsed.path
-    )}" title="${(0, import_markdown_prep14.escapeHtml)(parsed.path)}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep14.escapeHtml)(
+    )}" title="${(0, import_markdown_prep15.escapeHtml)(parsed.path)}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep15.escapeHtml)(
       fileType.label
-    )}</span><span class="msg-file-chip-name">${(0, import_markdown_prep14.escapeHtml)(name)}</span>` + (line ? `<span class="msg-file-chip-line">${(0, import_markdown_prep14.escapeHtml)(line)}</span>` : "") + `</button>`;
+    )}</span><span class="msg-file-chip-name">${(0, import_markdown_prep15.escapeHtml)(name)}</span>` + (line ? `<span class="msg-file-chip-line">${(0, import_markdown_prep15.escapeHtml)(line)}</span>` : "") + `</button>`;
   }
   __name(renderMentionChip, "renderMentionChip");
   function displayAttachmentName(att) {
@@ -21112,10 +22610,10 @@ ${text}`;
     }
     return `<div class="msg-attachments">` + attachments.map((att) => {
       const full = String(att.path || att.name || "file");
-      const title = (0, import_markdown_prep14.escapeHtml)(full);
+      const title = (0, import_markdown_prep15.escapeHtml)(full);
       const src = attachmentPreviewSrc(att);
       if (attachmentLooksLikeImage(att) && src) {
-        return `<button type="button" class="msg-attach msg-attach-image" data-preview-src="${(0, import_markdown_prep14.escapeHtml)(
+        return `<button type="button" class="msg-attach msg-attach-image" data-preview-src="${(0, import_markdown_prep15.escapeHtml)(
           src
         )}" title="${title}" aria-label="${t("zoomImage")}"><img src="${src}" alt="" /><span class="msg-attach-image-badge" aria-hidden="true"><span class="material-symbols-outlined">zoom_in</span></span></button>`;
       }
@@ -21381,7 +22879,7 @@ ${text}`;
 
   // media/src/panel/08-scroll-and-turns.js
   var import_panel_state19 = __toESM(require_panel_state());
-  var import_markdown_prep15 = __toESM(require_markdown_prep());
+  var import_markdown_prep16 = __toESM(require_markdown_prep());
   var agentStatusEl = null;
   var agentStatusState = { text: "", hidden: true, phase: "", modelLabel: "" };
   var chatBranches = [];
@@ -21428,10 +22926,16 @@ ${text}`;
       return;
     }
     scrollBottomRaf = requestAnimationFrame(() => {
+      scrollBottomRaf = 0;
+      if (!import_panel_state19.panelState.stickToBottom) {
+        return;
+      }
       applyScrollToBottom();
-      requestAnimationFrame(() => {
-        applyScrollToBottom();
+      scrollBottomRaf = requestAnimationFrame(() => {
         scrollBottomRaf = 0;
+        if (import_panel_state19.panelState.stickToBottom) {
+          applyScrollToBottom();
+        }
       });
     });
   }
@@ -22534,13 +24038,13 @@ ${text}`;
     }
     container.innerHTML = import_panel_state19.panelState.editingAttachments.map((att) => {
       const full = String(att.path || att.name || "file");
-      const title = (0, import_markdown_prep15.escapeHtml)(full);
+      const title = (0, import_markdown_prep16.escapeHtml)(full);
       const src = attachmentPreviewSrc(att);
-      const remove = `<button type="button" class="attach-chip-remove" data-id="${(0, import_markdown_prep15.escapeHtml)(
+      const remove = `<button type="button" class="attach-chip-remove" data-id="${(0, import_markdown_prep16.escapeHtml)(
         att.id
       )}" title="${t("remove")}" aria-label="${t("remove")}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>`;
       if (attachmentLooksLikeImage(att) && src) {
-        return `<div class="attach-chip attach-chip-image" data-id="${(0, import_markdown_prep15.escapeHtml)(
+        return `<div class="attach-chip attach-chip-image" data-id="${(0, import_markdown_prep16.escapeHtml)(
           att.id
         )}" title="${title}"><img class="attach-thumb" src="${src}" alt="" decoding="sync" /><span class="msg-attach-image-badge" aria-hidden="true"><span class="material-symbols-outlined">image</span></span>` + remove + `</div>`;
       }
@@ -22707,12 +24211,12 @@ ${text}`;
     chatBranchesEl.innerHTML = chatBranches.map((b) => {
       const active = b.active ? " is-active" : "";
       const selected = b.active ? "true" : "false";
-      const closeBtn = b.canDelete ? `<button type="button" class="chat-branch-close" data-chat-id="${(0, import_markdown_prep15.escapeHtml)(
+      const closeBtn = b.canDelete ? `<button type="button" class="chat-branch-close" data-chat-id="${(0, import_markdown_prep16.escapeHtml)(
         b.id || ""
       )}" title="${t("deleteBranch")}" aria-label="${t("deleteBranch")}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>` : "";
-      return `<div class="chat-branch-item${active}" role="presentation"><button type="button" class="chat-branch-pill${active}" role="tab" aria-selected="${selected}" data-chat-id="${(0, import_markdown_prep15.escapeHtml)(
+      return `<div class="chat-branch-item${active}" role="presentation"><button type="button" class="chat-branch-pill${active}" role="tab" aria-selected="${selected}" data-chat-id="${(0, import_markdown_prep16.escapeHtml)(
         b.id || ""
-      )}" title="${(0, import_markdown_prep15.escapeHtml)(b.label || t("branchDefault"))}">` + (0, import_markdown_prep15.escapeHtml)(b.label || t("branchDefault")) + `</button>` + closeBtn + `</div>`;
+      )}" title="${(0, import_markdown_prep16.escapeHtml)(b.label || t("branchDefault"))}">` + (0, import_markdown_prep16.escapeHtml)(b.label || t("branchDefault")) + `</button>` + closeBtn + `</div>`;
     }).join("");
     forceHarborUiRepaint();
   }
@@ -23717,7 +25221,7 @@ ${text}`;
 
   // media/src/panel/05-composer-core.js
   var import_panel_state21 = __toESM(require_panel_state());
-  var import_markdown_prep16 = __toESM(require_markdown_prep());
+  var import_markdown_prep17 = __toESM(require_markdown_prep());
   var pendingSelections = [];
   var pendingMentions = [];
   var drainingQueue = false;
@@ -24379,14 +25883,14 @@ ${body}
     const fileType = selectionFileType({ path });
     const name = pathBasename(path);
     const line = meta.startLine > 0 ? meta.startLine === meta.endLine ? `\xB7 ${meta.startLine}` : `\xB7 ${meta.startLine}\u2013${meta.endLine}` : "";
-    const remove = `<button type="button" class="attach-chip-remove mention-chip-remove" data-id="${(0, import_markdown_prep16.escapeHtml)(
+    const remove = `<button type="button" class="attach-chip-remove mention-chip-remove" data-id="${(0, import_markdown_prep17.escapeHtml)(
       meta.id
     )}" title="${t("remove")}" aria-label="${t("remove")}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>`;
-    return `<div class="msg-file-chip composer-mention-chip" data-id="${(0, import_markdown_prep16.escapeHtml)(
+    return `<div class="msg-file-chip composer-mention-chip" data-id="${(0, import_markdown_prep17.escapeHtml)(
       meta.id
-    )}" data-path="${(0, import_markdown_prep16.escapeHtml)(path)}" title="${(0, import_markdown_prep16.escapeHtml)(path)}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep16.escapeHtml)(
+    )}" data-path="${(0, import_markdown_prep17.escapeHtml)(path)}" title="${(0, import_markdown_prep17.escapeHtml)(path)}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep17.escapeHtml)(
       fileType.label
-    )}</span><span class="msg-file-chip-name">${(0, import_markdown_prep16.escapeHtml)(name)}</span>` + (line ? `<span class="msg-file-chip-line">${(0, import_markdown_prep16.escapeHtml)(line)}</span>` : "") + remove + `</div>`;
+    )}</span><span class="msg-file-chip-name">${(0, import_markdown_prep17.escapeHtml)(name)}</span>` + (line ? `<span class="msg-file-chip-line">${(0, import_markdown_prep17.escapeHtml)(line)}</span>` : "") + remove + `</div>`;
   }
   __name(renderComposerMentionChip, "renderComposerMentionChip");
   function tryCommitComposerMention(textarea) {
@@ -24398,7 +25902,7 @@ ${body}
       return false;
     }
     const parsed = parseMentionTarget(mention.query);
-    if (!(0, import_markdown_prep16.isFilePath)(parsed.path)) {
+    if (!(0, import_markdown_prep17.isFilePath)(parsed.path)) {
       return false;
     }
     if (!addPendingMention(mention.query)) {
@@ -24427,7 +25931,7 @@ ${body}
       if (path.includes("://") || path.includes(":")) {
         continue;
       }
-      if (!(0, import_markdown_prep16.isFilePath)(path) && !path.includes("/")) {
+      if (!(0, import_markdown_prep17.isFilePath)(path) && !path.includes("/")) {
         continue;
       }
       hits.push({
@@ -24507,10 +26011,10 @@ ${body}
     }
     selectionPreviewEl.hidden = false;
     selectionPreviewEl.innerHTML = pendingSelections.map((sel) => {
-      const label = (0, import_markdown_prep16.escapeHtml)(formatSelectionLabel(sel));
+      const label = (0, import_markdown_prep17.escapeHtml)(formatSelectionLabel(sel));
       const fileType = selectionFileType(sel);
       const lines = sel.startLine === sel.endLine ? `line ${sel.startLine}` : `lines ${sel.startLine}\u2013${sel.endLine}`;
-      return `<div class="selection-chip" data-id="${(0, import_markdown_prep16.escapeHtml)(sel.id)}" title="${label}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep16.escapeHtml)(fileType.label)}</span><span class="selection-chip-body"><span class="selection-chip-path">${(0, import_markdown_prep16.escapeHtml)(sel.path || "file")}</span><span class="selection-chip-lines">${(0, import_markdown_prep16.escapeHtml)(lines)}</span></span><button type="button" class="selection-chip-remove" data-id="${(0, import_markdown_prep16.escapeHtml)(
+      return `<div class="selection-chip" data-id="${(0, import_markdown_prep17.escapeHtml)(sel.id)}" title="${label}"><span class="selection-file-icon selection-file-icon-${fileType.className}" aria-hidden="true">${(0, import_markdown_prep17.escapeHtml)(fileType.label)}</span><span class="selection-chip-body"><span class="selection-chip-path">${(0, import_markdown_prep17.escapeHtml)(sel.path || "file")}</span><span class="selection-chip-lines">${(0, import_markdown_prep17.escapeHtml)(lines)}</span></span><button type="button" class="selection-chip-remove" data-id="${(0, import_markdown_prep17.escapeHtml)(
         sel.id
       )}" title="${t("remove")}" aria-label="${t("remove")}"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>`;
     }).join("");
@@ -24633,6 +26137,39 @@ ${text}`;
     setText("settingsFontSizeLabel", "fontSize");
     setText("settingsFontSizeHint", "fontSizeHint");
     setText("settingsFontPreview", "fontSizePreview");
+    setText("settingsAppearanceThemeLabel", "appearanceTheme");
+    setText("settingsAppearanceThemeHint", "appearanceThemeHint");
+    setText("settingsAppearanceBrightnessLabel", "appearanceBrightness");
+    setText("settingsAppearanceBrightnessHint", "appearanceBrightnessHint");
+    setText("settingsAppearanceBackdropLabel", "appearanceBackdrop");
+    setText("settingsAppearanceBackdropHint", "appearanceBackdropHint");
+    const appearanceBackdropSelect = document.getElementById(
+      "settingsAppearanceBackdrop"
+    );
+    if (appearanceBackdropSelect) {
+      const auroraOpt = appearanceBackdropSelect.querySelector('option[value="aurora"]');
+      const noneOpt = appearanceBackdropSelect.querySelector('option[value="none"]');
+      if (auroraOpt) auroraOpt.textContent = t("backdropAurora");
+      if (noneOpt) noneOpt.textContent = t("backdropNone");
+    }
+    const appearanceThemeSelect = document.getElementById("settingsAppearanceTheme");
+    if (appearanceThemeSelect) {
+      const autoOpt = appearanceThemeSelect.querySelector('option[value="auto"]');
+      const darkOpt = appearanceThemeSelect.querySelector('option[value="dark"]');
+      const lightOpt = appearanceThemeSelect.querySelector('option[value="light"]');
+      if (autoOpt) autoOpt.textContent = t("themeAuto");
+      if (darkOpt) darkOpt.textContent = t("themeDark");
+      if (lightOpt) lightOpt.textContent = t("themeLight");
+    }
+    const appearanceBrightnessSelect = document.getElementById(
+      "settingsAppearanceBrightness"
+    );
+    if (appearanceBrightnessSelect) {
+      const softOpt = appearanceBrightnessSelect.querySelector('option[value="soft"]');
+      const midOpt = appearanceBrightnessSelect.querySelector('option[value="mid"]');
+      if (softOpt) softOpt.textContent = t("brightnessSoft");
+      if (midOpt) midOpt.textContent = t("brightnessMid");
+    }
     setText("settingsCommitTitle", "commitMessages");
     setText("settingsCommitGenerationTitle", "commitGeneration");
     setText("settingsCommitStorageTitle", "commitStorage");
@@ -24640,6 +26177,7 @@ ${text}`;
     setText("settingsMcpTitle", "mcpServers");
     setText("settingsSkillsTitle", "skillsSection");
     setText("settingsAgentTitle", "agentBehavior");
+    setText("settingsWorktreeTitle", "worktree");
     setText("settingsExecutionTitle", "agentExecution");
     setText("settingsInterfaceTitle", "agentInterface");
     setText("settingsAdvancedTitle", "advancedSettings");
@@ -24794,6 +26332,23 @@ ${text}`;
       settingsSoundNotificationsLabel.textContent = t("soundNotifications");
     }
     setText("settingsSoundNotificationsNote", "soundNotificationsNote");
+    setText("settingsNotificationsTitle", "notificationsTitle");
+    setText("settingsNotificationsNote", "notificationsNote");
+    setText("settingsSoundSuccessLabel", "soundSuccessLabel");
+    setText("settingsSoundErrorLabel", "soundErrorLabel");
+    setText("settingsSoundCustomHint", "soundCustomHint");
+    setText("settingsSoundVolumeLabel", "soundVolumeLabel");
+    setText("settingsSoundQuietLabel", "soundQuietLabel");
+    setText("settingsSoundQuietNote", "soundQuietNote");
+    setText("settingsSoundQuietStartLabel", "soundQuietStartLabel");
+    setText("settingsSoundQuietEndLabel", "soundQuietEndLabel");
+    document.querySelectorAll("[data-i18n-sound]").forEach((el) => {
+      const key = el.getAttribute("data-i18n-sound");
+      if (key && t(key)) el.textContent = t(key);
+    });
+    applySoundVolumeUi(
+      settingsSoundVolume ? settingsSoundVolume.value : SOUND_VOLUME_DEFAULT
+    );
     const settingsSubagentsLabel = document.getElementById(
       "settingsSubagentsLabel"
     );
@@ -25295,7 +26850,20 @@ ${text}`;
       languageEn: "English",
       languageRu: "\u0420\u0443\u0441\u0441\u043A\u0438\u0439",
       appearanceSection: "Appearance",
-      appearanceNote: "Chat text and composer size in the panel.",
+      appearanceNote: "Panel look: theme, accent brightness, and chat text size.",
+      appearanceTheme: "Theme",
+      appearanceThemeHint: "Auto follows the editor theme.",
+      themeAuto: "Follow the IDE theme",
+      themeDark: "Dark",
+      themeLight: "Light",
+      appearanceBrightness: "Brightness",
+      appearanceBrightnessHint: "Soft keeps the panel near-monochrome; Mid adds the moderate gradient accents.",
+      brightnessSoft: "Soft \u2014 calm accents",
+      brightnessMid: "Mid \u2014 moderate gradient accents",
+      appearanceBackdrop: "Backdrop",
+      appearanceBackdropHint: "Aurora paints the landing-page style glow and grid behind the conversation.",
+      backdropAurora: "Aurora \u2014 soft glow behind the chat",
+      backdropNone: "Plain \u2014 editor background",
       fontSize: "Font size",
       fontSizeHint: "Applies to messages and the input field.",
       fontSizeValue: /* @__PURE__ */ __name((n) => `${n} px`, "fontSizeValue"),
@@ -25440,6 +27008,26 @@ ${text}`;
       agentInterface: "Interface",
       soundNotifications: "Sound notifications",
       soundNotificationsNote: "Signal when the agent finishes a turn.",
+      notificationsSection: "Notifications",
+      notificationsTitle: "Notifications",
+      notificationsNote: "Sound cues when an agent finishes a turn. These sound settings live in this panel and apply to the current workspace.",
+      soundSuccessLabel: "Success sound",
+      soundErrorLabel: "Error sound",
+      soundPresetChime: "Chime",
+      soundPresetBell: "Bell",
+      soundPresetSoft: "Soft",
+      soundPresetLow: "Low",
+      soundPresetBuzz: "Buzz",
+      soundPresetNone: "Silent",
+      soundPresetCustom: "Custom file",
+      soundCustomHint: "Custom files: absolute path or ~/\u2026 \u2014 .mp3, .wav, .ogg, .m4a.",
+      soundTestBtn: "Play",
+      soundVolumeLabel: "Volume",
+      soundVolumeValue: /* @__PURE__ */ __name((n) => `${n}%`, "soundVolumeValue"),
+      soundQuietLabel: "Quiet hours",
+      soundQuietNote: "Do not play sounds in this time range.",
+      soundQuietStartLabel: "From",
+      soundQuietEndLabel: "To",
       parallelAgents: "Parallel agents",
       parallelAgentsNote: "Child agents. In Plan and Ask they only read.",
       subagentsMaxConcurrentLabel: "Max parallel agents",
@@ -25699,6 +27287,14 @@ ${text}`;
       codeWrap: "Wrap lines",
       codeCopy: "Copy code",
       codeSource: "Show source",
+      diagramCopySvg: "Copy SVG",
+      diagramCopySource: "Copy source",
+      diagramSource: "Diagram source",
+      diagramZoomIn: "Zoom in",
+      diagramZoomOut: "Zoom out",
+      diagramZoomFit: "Fit to width",
+      diagramExpand: "Expand diagram",
+      diagramClose: "Close",
       welcomeTitle: "What are we working on?",
       welcomeSuggestExplain: "Explain how this project is structured",
       welcomeSuggestFix: "Find and fix problems in the open file",
@@ -25808,6 +27404,7 @@ ${text}`;
       questionCardPlaceholder: "Type your answer\u2026",
       questionCardSend: "Send",
       questionCardDismiss: "Dismiss question",
+      questionCardWaiting: "Waiting for answer",
       questionCardAnswered: /* @__PURE__ */ __name((a) => `Your answer: ${a}`, "questionCardAnswered"),
       toolHumanSubmitExit: "Submit final answer",
       toolHumanSkill: /* @__PURE__ */ __name((name) => name ? `Skill \xB7 ${name}` : "Skill", "toolHumanSkill"),
@@ -26017,7 +27614,20 @@ ${text}`;
       languageEn: "English",
       languageRu: "\u0420\u0443\u0441\u0441\u043A\u0438\u0439",
       appearanceSection: "\u0412\u043D\u0435\u0448\u043D\u0438\u0439 \u0432\u0438\u0434",
-      appearanceNote: "\u0420\u0430\u0437\u043C\u0435\u0440 \u0442\u0435\u043A\u0441\u0442\u0430 \u0447\u0430\u0442\u0430 \u0438 \u043F\u043E\u043B\u044F \u0432\u0432\u043E\u0434\u0430 \u0432 \u043F\u0430\u043D\u0435\u043B\u0438.",
+      appearanceNote: "\u0412\u043D\u0435\u0448\u043D\u0438\u0439 \u0432\u0438\u0434 \u043F\u0430\u043D\u0435\u043B\u0438: \u0442\u0435\u043C\u0430, \u044F\u0440\u043A\u043E\u0441\u0442\u044C \u0430\u043A\u0446\u0435\u043D\u0442\u043E\u0432 \u0438 \u0440\u0430\u0437\u043C\u0435\u0440 \u0442\u0435\u043A\u0441\u0442\u0430 \u0447\u0430\u0442\u0430.",
+      appearanceTheme: "\u0422\u0435\u043C\u0430",
+      appearanceThemeHint: "\xAB\u041A\u0430\u043A \u0432 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0435\xBB \u0441\u043B\u0435\u0434\u0443\u0435\u0442 \u0437\u0430 \u0442\u0435\u043C\u043E\u0439 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0430.",
+      themeAuto: "\u041A\u0430\u043A \u0432 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0435",
+      themeDark: "\u0422\u0451\u043C\u043D\u0430\u044F",
+      themeLight: "\u0421\u0432\u0435\u0442\u043B\u0430\u044F",
+      appearanceBrightness: "\u042F\u0440\u043A\u043E\u0441\u0442\u044C",
+      appearanceBrightnessHint: "\xAB\u0421\u043F\u043E\u043A\u043E\u0439\u043D\u0430\u044F\xBB \u2014 \u043F\u043E\u0447\u0442\u0438 \u043C\u043E\u043D\u043E\u0445\u0440\u043E\u043C\u043D\u044B\u0439 \u0438\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441, \xAB\u0423\u043C\u0435\u0440\u0435\u043D\u043D\u0430\u044F\xBB \u2014 \u043C\u044F\u0433\u043A\u0438\u0435 \u0433\u0440\u0430\u0434\u0438\u0435\u043D\u0442\u043D\u044B\u0435 \u0430\u043A\u0446\u0435\u043D\u0442\u044B.",
+      brightnessSoft: "\u0421\u043F\u043E\u043A\u043E\u0439\u043D\u0430\u044F \u2014 \u043C\u044F\u0433\u043A\u0438\u0435 \u0430\u043A\u0446\u0435\u043D\u0442\u044B",
+      brightnessMid: "\u0423\u043C\u0435\u0440\u0435\u043D\u043D\u0430\u044F \u2014 \u0433\u0440\u0430\u0434\u0438\u0435\u043D\u0442\u043D\u044B\u0435 \u0430\u043A\u0446\u0435\u043D\u0442\u044B",
+      appearanceBackdrop: "\u0424\u043E\u043D",
+      appearanceBackdropHint: "\xAB\u0421\u0438\u044F\u043D\u0438\u0435\xBB \u2014 \u043C\u044F\u0433\u043A\u043E\u0435 \u0441\u0432\u0435\u0447\u0435\u043D\u0438\u0435 \u0438 \u0441\u0435\u0442\u043A\u0430 \u043A\u0430\u043A \u043D\u0430 \u0441\u0430\u0439\u0442\u0435-\u0432\u0438\u0437\u0438\u0442\u043A\u0435, \xAB\u041E\u0431\u044B\u0447\u043D\u044B\u0439\xBB \u2014 \u0444\u043E\u043D \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0430.",
+      backdropAurora: "\u0421\u0438\u044F\u043D\u0438\u0435 \u2014 \u043C\u044F\u0433\u043A\u0430\u044F \u043F\u043E\u0434\u043B\u043E\u0436\u043A\u0430",
+      backdropNone: "\u041E\u0431\u044B\u0447\u043D\u044B\u0439 \u2014 \u0444\u043E\u043D \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0430",
       fontSize: "\u0420\u0430\u0437\u043C\u0435\u0440 \u0448\u0440\u0438\u0444\u0442\u0430",
       fontSizeHint: "\u0414\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442 \u043D\u0430 \u0441\u043E\u043E\u0431\u0449\u0435\u043D\u0438\u044F \u0438 \u043F\u043E\u043B\u0435 \u0432\u0432\u043E\u0434\u0430.",
       fontSizeValue: /* @__PURE__ */ __name((n) => `${n} px`, "fontSizeValue"),
@@ -26162,6 +27772,26 @@ ${text}`;
       agentInterface: "\u0418\u043D\u0442\u0435\u0440\u0444\u0435\u0439\u0441",
       soundNotifications: "\u0417\u0432\u0443\u043A\u043E\u0432\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F",
       soundNotificationsNote: "\u0421\u0438\u0433\u043D\u0430\u043B, \u043A\u043E\u0433\u0434\u0430 \u0430\u0433\u0435\u043D\u0442 \u0437\u0430\u043A\u043E\u043D\u0447\u0438\u043B \u0445\u043E\u0434.",
+      notificationsSection: "\u0423\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F",
+      notificationsTitle: "\u0423\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F",
+      notificationsNote: "\u0417\u0432\u0443\u043A\u043E\u0432\u044B\u0435 \u0441\u0438\u0433\u043D\u0430\u043B\u044B \u043F\u043E \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0438\u0438 \u0445\u043E\u0434\u0430 \u0430\u0433\u0435\u043D\u0442\u0430. \u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438 \u0437\u0432\u0443\u043A\u0430 \u0445\u0440\u0430\u043D\u044F\u0442\u0441\u044F \u0432 \u043F\u0430\u043D\u0435\u043B\u0438 \u0438 \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u044E\u0442 \u0434\u043B\u044F \u0442\u0435\u043A\u0443\u0449\u0435\u0433\u043E workspace.",
+      soundSuccessLabel: "\u0417\u0432\u0443\u043A \u043F\u0440\u0438 \u0443\u0441\u043F\u0435\u0445\u0435",
+      soundErrorLabel: "\u0417\u0432\u0443\u043A \u043F\u0440\u0438 \u043E\u0448\u0438\u0431\u043A\u0435",
+      soundPresetChime: "\u041A\u043E\u043B\u043E\u043A\u043E\u043B\u044C\u0447\u0438\u043A",
+      soundPresetBell: "\u0417\u0432\u043E\u043D",
+      soundPresetSoft: "\u041C\u044F\u0433\u043A\u0438\u0439",
+      soundPresetLow: "\u041D\u0438\u0437\u043A\u0438\u0439",
+      soundPresetBuzz: "\u0413\u0443\u0434\u043E\u043A",
+      soundPresetNone: "\u0411\u0435\u0437 \u0437\u0432\u0443\u043A\u0430",
+      soundPresetCustom: "\u0421\u0432\u043E\u0439 \u0444\u0430\u0439\u043B",
+      soundCustomHint: "\u0421\u0432\u043E\u0439 \u0444\u0430\u0439\u043B: \u0430\u0431\u0441\u043E\u043B\u044E\u0442\u043D\u044B\u0439 \u043F\u0443\u0442\u044C \u0438\u043B\u0438 ~/\u2026 \u2014 .mp3, .wav, .ogg, .m4a.",
+      soundTestBtn: "\u041F\u0440\u043E\u0441\u043B\u0443\u0448\u0430\u0442\u044C",
+      soundVolumeLabel: "\u0413\u0440\u043E\u043C\u043A\u043E\u0441\u0442\u044C",
+      soundVolumeValue: /* @__PURE__ */ __name((n) => `${n}%`, "soundVolumeValue"),
+      soundQuietLabel: "\u0422\u0438\u0445\u0438\u0435 \u0447\u0430\u0441\u044B",
+      soundQuietNote: "\u041D\u0435 \u043F\u0440\u043E\u0438\u0433\u0440\u044B\u0432\u0430\u0442\u044C \u0437\u0432\u0443\u043A\u0438 \u0432 \u044D\u0442\u043E\u0442 \u0438\u043D\u0442\u0435\u0440\u0432\u0430\u043B.",
+      soundQuietStartLabel: "\u0421",
+      soundQuietEndLabel: "\u0414\u043E",
       parallelAgents: "\u041F\u0430\u0440\u0430\u043B\u043B\u0435\u043B\u044C\u043D\u044B\u0435 \u0430\u0433\u0435\u043D\u0442\u044B",
       parallelAgentsNote: "\u0414\u043E\u0447\u0435\u0440\u043D\u0438\u0435 \u0430\u0433\u0435\u043D\u0442\u044B. \u0412 Plan \u0438 Ask \u2014 \u0442\u043E\u043B\u044C\u043A\u043E \u0447\u0442\u0435\u043D\u0438\u0435.",
       subagentsMaxConcurrentLabel: "\u041C\u0430\u043A\u0441. \u043F\u0430\u0440\u0430\u043B\u043B\u0435\u043B\u044C\u043D\u044B\u0445 \u0430\u0433\u0435\u043D\u0442\u043E\u0432",
@@ -26440,6 +28070,14 @@ ${text}`;
       codeWrap: "\u041F\u0435\u0440\u0435\u043D\u043E\u0441\u0438\u0442\u044C \u0441\u0442\u0440\u043E\u043A\u0438",
       codeCopy: "\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043A\u043E\u0434",
       codeSource: "\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0438\u0441\u0445\u043E\u0434\u043D\u0438\u043A",
+      diagramCopySvg: "\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C SVG",
+      diagramCopySource: "\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0438\u0441\u0445\u043E\u0434\u043D\u0438\u043A",
+      diagramSource: "\u0418\u0441\u0445\u043E\u0434\u043D\u0438\u043A \u0434\u0438\u0430\u0433\u0440\u0430\u043C\u043C\u044B",
+      diagramZoomIn: "\u0423\u0432\u0435\u043B\u0438\u0447\u0438\u0442\u044C",
+      diagramZoomOut: "\u0423\u043C\u0435\u043D\u044C\u0448\u0438\u0442\u044C",
+      diagramZoomFit: "\u0412\u043F\u0438\u0441\u0430\u0442\u044C \u043F\u043E \u0448\u0438\u0440\u0438\u043D\u0435",
+      diagramExpand: "\u0420\u0430\u0437\u0432\u0435\u0440\u043D\u0443\u0442\u044C \u0441\u0445\u0435\u043C\u0443",
+      diagramClose: "\u0417\u0430\u043A\u0440\u044B\u0442\u044C",
       welcomeTitle: "\u041D\u0430\u0434 \u0447\u0435\u043C \u0440\u0430\u0431\u043E\u0442\u0430\u0435\u043C?",
       welcomeSuggestExplain: "\u041E\u0431\u044A\u044F\u0441\u043D\u0438, \u043A\u0430\u043A \u0443\u0441\u0442\u0440\u043E\u0435\u043D \u044D\u0442\u043E\u0442 \u043F\u0440\u043E\u0435\u043A\u0442",
       welcomeSuggestFix: "\u041D\u0430\u0439\u0434\u0438 \u0438 \u0438\u0441\u043F\u0440\u0430\u0432\u044C \u043F\u0440\u043E\u0431\u043B\u0435\u043C\u044B \u0432 \u043E\u0442\u043A\u0440\u044B\u0442\u043E\u043C \u0444\u0430\u0439\u043B\u0435",
@@ -26567,6 +28205,7 @@ ${text}`;
       questionCardPlaceholder: "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0441\u0432\u043E\u0439 \u043E\u0442\u0432\u0435\u0442...",
       questionCardSend: "\u041E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u044C",
       questionCardDismiss: "\u041E\u0442\u043C\u0435\u043D\u0438\u0442\u044C \u0432\u043E\u043F\u0440\u043E\u0441",
+      questionCardWaiting: "\u0416\u0434\u0451\u0442 \u043E\u0442\u0432\u0435\u0442\u0430",
       questionCardAnswered: /* @__PURE__ */ __name((a) => `\u0412\u0430\u0448 \u043E\u0442\u0432\u0435\u0442: ${a}`, "questionCardAnswered"),
       toolHumanSubmitExit: "\u0424\u0438\u043D\u0430\u043B\u044C\u043D\u044B\u0439 \u043E\u0442\u0432\u0435\u0442",
       toolHumanSkill: /* @__PURE__ */ __name((name) => name ? `\u0421\u043A\u0438\u043B\u043B \xB7 ${name}` : "\u0421\u043A\u0438\u043B\u043B", "toolHumanSkill"),
@@ -26829,6 +28468,7 @@ ${text}`;
   init06JetbrainsPolyfills();
   init07ComposerDom();
   init09TimelineTools();
+  init16Diagrams();
   init12SettingsMcpSkills();
   init12bSettingsPlugins();
   init13SettingsPersistModes();
@@ -26846,8 +28486,12 @@ ${text}`;
   // <stdin>
   var import_panel_state24 = __toESM(require_panel_state());
   var import_feed_time2 = __toESM(require_feed_time());
-  var import_markdown_prep17 = __toESM(require_markdown_prep());
+  var import_markdown_prep18 = __toESM(require_markdown_prep());
   var import_narration_steps2 = __toESM(require_narration_steps());
   var import_plan_summary4 = __toESM(require_plan_summary());
   var import_i18n_plural2 = __toESM(require_i18n_plural());
+  var import_diagram_parse2 = __toESM(require_diagram_parse());
+  var import_diagram_layout2 = __toESM(require_diagram_layout());
+  var import_diagram_svg2 = __toESM(require_diagram_svg());
+  var import_diagram_dom2 = __toESM(require_diagram_dom());
 })();

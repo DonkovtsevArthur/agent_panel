@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbor Agents — концепт: блок-схемы и карты проекта</title>
+<style>
+  :root {
+    --bg: #17191d;
+    --bg-soft: #1c1f24;
+    --card: #212429;
+    --card-2: #262a30;
+    --line: #2e333a;
+    --line-strong: #3c434c;
+    --text: #d9dee5;
+    --text-dim: #9aa3ad;
+    --text-faint: #6e7783;
+    --accent: #6a9ee8;
+    --accent-dim: #2c3a4d;
+    --green: #7fbf9a;
+    --amber: #c9a86a;
+    --pink: #bb93ac;
+    --red: #c98a84;
+    --r-lg: 10px;
+    --r-md: 8px;
+    --r-sm: 6px;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font: 14.5px/1.65 -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    padding: 26px clamp(16px, 4vw, 40px) 70px;
+  }
+  h1 { font-size: 23px; margin: 8px 0 8px; letter-spacing: -0.015em; font-weight: 700; }
+  h2 { font-size: 15.5px; margin: 0 0 10px; font-weight: 650; }
+  .muted { color: var(--text-dim); }
+  code, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; }
+  code {
+    background: var(--bg-soft); border: 1px solid var(--line);
+    border-radius: 4px; padding: 1px 6px; color: var(--text);
+  }
+  a { color: var(--accent); }
+
+  .eyebrow {
+    font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--text-faint);
+  }
+  .subtitle { color: var(--text-dim); max-width: 760px; margin: 0; }
+  .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11.5px; color: var(--text-dim);
+    background: var(--bg-soft); border: 1px solid var(--line);
+    border-radius: 5px; padding: 3px 10px;
+  }
+
+  /* ---------- tabs ---------- */
+  .tabs {
+    display: flex; gap: 2px; margin: 24px 0 0;
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    padding: 11px 16px; cursor: pointer; white-space: nowrap;
+    color: var(--text-faint); font-size: 13.5px; font-weight: 600;
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+    transition: color 0.15s ease;
+  }
+  .tab:hover { color: var(--text-dim); }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+
+  .screen { display: none; padding-top: 22px; }
+  .screen.active { display: block; }
+
+  /* ---------- cards ---------- */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: 16px 18px;
+  }
+  .card + .card { margin-top: 12px; }
+  .hint {
+    background: var(--bg-soft);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--r-md);
+    padding: 12px 16px; margin-bottom: 18px; font-size: 13.5px; color: var(--text-dim);
+  }
+  .hint b { color: var(--text); }
+
+  .caption {
+    margin: 10px 2px 0; font-size: 12.5px; color: var(--text-faint); line-height: 1.6;
+  }
+  .caption b { color: var(--text-dim); font-weight: 600; }
+
+  /* ---------- chat ---------- */
+  .msg { display: flex; gap: 12px; margin-bottom: 18px; }
+  .avatar {
+    width: 32px; height: 32px; border-radius: var(--r-sm); flex: none;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12.5px; font-weight: 700;
+  }
+  .avatar.user { background: var(--card-2); border: 1px solid var(--line-strong); color: var(--text-dim); }
+  .avatar.bot { background: var(--accent-dim); border: 1px solid var(--accent); color: var(--accent); }
+  .bubble { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .who { font-size: 11.5px; color: var(--text-faint); margin-bottom: 7px; }
+
+  .steps { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+  .step {
+    display: flex; gap: 10px; align-items: center; font-size: 13px; color: var(--text-dim);
+    background: var(--bg-soft); border: 1px solid var(--line);
+    border-radius: var(--r-sm); padding: 8px 12px;
+  }
+  .step .idx {
+    width: 18px; height: 18px; border-radius: 4px; flex: none;
+    background: var(--accent-dim); border: 1px solid var(--accent);
+    color: var(--accent); font-size: 10.5px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* ---------- diagram card ---------- */
+  .diagram-card { padding: 0; overflow: hidden; }
+  .dc-head {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 11px 16px; background: var(--card-2);
+    border-bottom: 1px solid var(--line); font-size: 12.5px;
+  }
+  .dc-head .tool-name {
+    font-weight: 700; color: var(--amber);
+    background: var(--bg-soft); border: 1px solid var(--line-strong);
+    border-radius: 5px; padding: 2px 9px;
+  }
+  .dc-head .file { color: var(--text-dim); }
+  .dc-head .spacer { flex: 1; }
+  .dc-body { padding: 12px 6px 4px; background: var(--bg-soft); border-bottom: 1px solid var(--line); }
+  .dc-foot {
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+    padding: 11px 16px; background: var(--card-2);
+  }
+  .btn {
+    border: 1px solid var(--line-strong); background: var(--card-2);
+    color: var(--text); border-radius: var(--r-sm); padding: 7px 13px;
+    font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .btn:hover { background: var(--line); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #101418; }
+  details.src {
+    margin-top: 12px; background: var(--bg-soft);
+    border: 1px solid var(--line); border-radius: var(--r-md); padding: 11px 14px;
+  }
+  details.src summary { cursor: pointer; font-size: 12.5px; color: var(--accent); font-weight: 600; }
+  pre.mer {
+    background: var(--bg); border: 1px solid var(--line);
+    border-radius: var(--r-sm); padding: 12px 14px;
+    font: 11.5px/1.7 ui-monospace, "SF Mono", Menlo, monospace;
+    color: var(--text-dim); overflow-x: auto; margin: 10px 0 0;
+  }
+
+  /* ---------- SVG ---------- */
+  svg { width: 100%; height: auto; display: block; }
+  .n rect { stroke-width: 1.1; rx: 7; }
+  .n text.t { fill: var(--text); font-size: 12.5px; font-weight: 650; }
+  .n text.s { fill: var(--text-dim); font-size: 10.5px; }
+  .lbl { fill: var(--text-faint); font-size: 10px; }
+  .band-label { fill: var(--text-faint); font-size: 10px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; }
+  .band { fill: rgba(255, 255, 255, 0.018); stroke: var(--line); rx: 10; }
+  .arrow { stroke: #5b636e; stroke-width: 1.2; fill: none; }
+  .arrow.hl { stroke: var(--accent); stroke-width: 1.5; }
+  .numtxt { fill: var(--text); font-size: 10px; font-weight: 700; }
+
+  /* ---------- map ---------- */
+  .map-wrap { display: flex; gap: 16px; align-items: flex-start; }
+  .map-main { flex: 1; min-width: 0; }
+  .map-side { width: 310px; flex: none; display: flex; flex-direction: column; gap: 12px; }
+  .toolbar {
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: var(--r-md); padding: 8px; margin-bottom: 12px;
+  }
+  .search {
+    flex: 1; min-width: 150px; background: var(--bg-soft);
+    border: 1px solid var(--line); border-radius: var(--r-sm);
+    padding: 7px 12px; color: var(--text-faint); font-size: 12.5px;
+  }
+  .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-sm); overflow: hidden; }
+  .seg span {
+    padding: 6px 13px; font-size: 12px; color: var(--text-dim);
+    cursor: pointer; background: var(--card-2);
+  }
+  .seg span + span { border-left: 1px solid var(--line-strong); }
+  .seg span.on { background: var(--accent); color: #101418; font-weight: 700; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin: 0 0 12px; font-size: 11.5px; color: var(--text-dim); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; border: 1px solid var(--line-strong); }
+  .info-row {
+    display: flex; justify-content: space-between; gap: 12px;
+    padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12.5px;
+  }
+  .info-row:last-of-type { border-bottom: none; }
+  .info-row span:first-child { color: var(--text-faint); }
+  .diff ul { margin: 10px 0 0; padding-left: 0; list-style: none; font-size: 12.5px; color: var(--text-dim); }
+  .diff li { margin: 7px 0; display: flex; align-items: center; gap: 10px; }
+  .tag {
+    width: 20px; height: 20px; border-radius: 4px; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 800; border: 1px solid;
+  }
+  .tag.add { color: var(--green); border-color: var(--green); background: rgba(127, 191, 154, 0.1); }
+  .tag.chg { color: var(--amber); border-color: var(--amber); background: rgba(201, 168, 106, 0.1); }
+  .tag.del { color: var(--red); border-color: var(--red); background: rgba(201, 138, 132, 0.1); }
+
+  .footnote {
+    margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line);
+    color: var(--text-faint); font-size: 12px;
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+  }
+
+  /* ---------- экран «как открыть» ---------- */
+  .entry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+  .entry-card h3 { margin: 0 0 4px; font-size: 14px; font-weight: 650; }
+  .entry-card .how { color: var(--text-dim); font-size: 12.5px; margin: 0 0 14px; }
+  .mock {
+    background: var(--bg-soft); border: 1px solid var(--line);
+    border-radius: var(--r-md); padding: 12px;
+  }
+  .mock-head {
+    display: flex; align-items: center; gap: 8px;
+    padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 10px;
+    font-size: 12.5px; font-weight: 650;
+  }
+  .mock-head .sp { flex: 1; }
+  .mock-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+    padding: 5px 10px; font-size: 11.5px; color: var(--text-dim); background: var(--card-2);
+  }
+  .mock-btn.hl { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+  .mock-input {
+    background: var(--card-2); border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm); padding: 9px 12px; font-size: 12.5px; color: var(--text);
+  }
+  .mock-menu {
+    margin-top: 8px; border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+    background: var(--card-2); overflow: hidden;
+  }
+  .mock-item {
+    display: flex; gap: 10px; align-items: baseline;
+    padding: 7px 12px; font-size: 12px; color: var(--text-dim);
+    border-bottom: 1px solid var(--line);
+  }
+  .mock-item:last-child { border-bottom: none; }
+  .mock-item.hl { background: var(--accent-dim); color: var(--text); }
+  .mock-item .cmd { font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); }
+  .mock-item.hl .cmd { color: var(--accent); font-weight: 700; }
+  .kbd {
+    display: inline-block; font-size: 10.5px; color: var(--text-dim);
+    border: 1px solid var(--line-strong); border-bottom-width: 2px;
+    border-radius: 4px; padding: 1px 6px; background: var(--bg-soft);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  .approve {
+    margin-top: 22px; background: var(--card); border: 1px solid var(--line);
+    border-radius: var(--r-lg); padding: 16px 18px;
+  }
+  .approve ol { margin: 10px 0 0; padding-left: 20px; color: var(--text-dim); font-size: 13.5px; }
+  .approve li { margin: 6px 0; }
+  .approve li b { color: var(--text); }
+
+  @media (max-width: 920px) {
+    .map-wrap { flex-direction: column; }
+    .map-side { width: 100%; }
+  }
+  @media (max-width: 620px) {
+    body { padding: 16px 12px 50px; }
+    .card { padding: 13px; }
+    .dc-foot .btn { flex: 1; display: inline-flex; justify-content: center; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="eyebrow">Harbor Agents · концепт фичи</div>
+  <h1>Блок-схемы и карты проекта</h1>
+  <p class="subtitle">
+    Один рендерер на всё: агент рисует архитектурные схемы, панель показывает карту проекта —
+    как он устроен и как работает. Этот мокап — для утверждения направления до написания кода.
+  </p>
+  <div class="meta">
+    <span class="chip">статус: на утверждении</span>
+    <span class="chip">формат: Mermaid / SVG · .harbor/diagrams/</span>
+    <span class="chip">VS Code + WebStorm</span>
+    <span class="chip">мокап, код продукта не затронут</span>
+  </div>
+</header>
+
+<nav class="tabs">
+  <div class="tab active" data-screen="chat">1 · Чат: схема и render_diagram</div>
+  <div class="tab" data-screen="map">2 · Карта проекта</div>
+  <div class="tab" data-screen="flow">3 · Как это работает</div>
+  <div class="tab" data-screen="entry">4 · Как открыть в приложении</div>
+</nav>
+
+<!-- ================= 1. ЧАТ ================= -->
+<section class="screen active" id="screen-chat">
+  <div class="hint">
+    <b>Экран 1. Диаграммы в чате.</b> Агент рисует блок-схему прямо в ленте (Mermaid → SVG)
+    или через тул <code>render_diagram</code> — тогда появляется карточка с зумом, экспортом
+    и ссылкой на файл <code>.harbor/diagrams/</code>. Клик по блоку открывает соответствующий код.
+  </div>
+
+  <div class="msg">
+    <div class="avatar user">А</div>
+    <div class="bubble">
+      <div class="who">Вы</div>
+      <div class="card">Спроектируй архитектуру нового модуля «Карты проекта» и покажи блок-схему: как ход агента проходит через панель, host и Pi.</div>
+    </div>
+  </div>
+
+  <div class="msg">
+    <div class="avatar bot">H</div>
+    <div class="bubble">
+      <div class="who">Harbor · Agent mode · mimo-v2.6-pro</div>
+
+      <div class="card">
+        Схема хода агента укладывается в три слоя: <b>панель (webview)</b> — лента и карточки,
+        <b>host</b> — контекст и роутинг в Pi, <b>Pi-сессия</b> — тулы и правки. Панель и host
+        общаются только через контракт <code>packages/harbor-host-protocol</code>.
+        <div class="steps">
+          <div class="step"><span class="idx">1</span>turnContext: editor, git, диагностики, @db, правила</div>
+          <div class="step"><span class="idx">2</span>живая Pi-сессия (фингерпринт, checkpoints, reflection)</div>
+          <div class="step"><span class="idx">3</span>тулы: read/grep · edit/write/bash · MCP · spawn_agent</div>
+        </div>
+      </div>
+
+      <div class="card diagram-card">
+        <div class="dc-head">
+          <span class="tool-name">render_diagram</span>
+          <span class="file mono">.harbor/diagrams/agent-turn-flow.mmd</span>
+          <span class="spacer"></span>
+          <span class="chip">Mermaid · flowchart</span>
+          <span class="chip">обновлена только что</span>
+        </div>
+        <div class="dc-body">
+          <svg viewBox="0 0 940 430" role="img" aria-label="Блок-схема хода агента">
+            <defs>
+              <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#5b636e"></path>
+              </marker>
+              <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#6a9ee8"></path>
+              </marker>
+            </defs>
+
+            <!-- row 1 -->
+            <g class="n">
+              <rect x="30" y="30" width="220" height="64" fill="#243447" stroke="#7fa8d9"></rect>
+              <text class="t" x="46" y="57">Панель (webview)</text>
+              <text class="s" x="46" y="77">composer · лента · карточки шагов</text>
+            </g>
+            <g class="n">
+              <rect x="310" y="30" width="240" height="64" fill="#2e2a44" stroke="#a99cc9"></rect>
+              <text class="t" x="326" y="57">Host — agentPanelProvider</text>
+              <text class="s" x="326" y="77">agentLoop → runAgentTurn</text>
+            </g>
+            <g class="n">
+              <rect x="620" y="30" width="290" height="64" fill="#223a30" stroke="#86c3a4"></rect>
+              <text class="t" x="636" y="57">runPiAgentTurn — живая Pi-сессия</text>
+              <text class="s" x="636" y="77">фингерпринт · checkpoints · reflection</text>
+            </g>
+
+            <path class="arrow" d="M250,62 L304,62" marker-end="url(#ah)"></path>
+            <text class="lbl" x="252" y="52">WebviewToHost /</text>
+            <text class="lbl" x="252" y="82">HostToWebview</text>
+            <path class="arrow" d="M550,62 L614,62" marker-end="url(#ah)"></path>
+
+            <!-- turnContext -->
+            <g class="n">
+              <rect x="310" y="150" width="240" height="56" fill="#2e2a44" stroke="#a99cc9"></rect>
+              <text class="t" x="326" y="175">turnContext</text>
+              <text class="s" x="326" y="193">editor · git · диагностики · @db · правила</text>
+            </g>
+            <path class="arrow" d="M430,150 L430,100" marker-end="url(#ah)"></path>
+            <text class="lbl" x="438" y="128">контекст хода</text>
+
+            <!-- bus -->
+            <path class="arrow" d="M800,94 L800,240" marker-end="url(#ah)"></path>
+            <path class="arrow" d="M382,240 L847,240"></path>
+            <path class="arrow" d="M382,240 L382,266" marker-end="url(#ah)"></path>
+            <path class="arrow" d="M537,240 L537,266" marker-end="url(#ah)"></path>
+            <path class="arrow" d="M692,240 L692,266" marker-end="url(#ah)"></path>
+            <path class="arrow" d="M847,240 L847,266" marker-end="url(#ah)"></path>
+            <text class="lbl" x="808" y="180">вызовы тулов</text>
+
+            <!-- tools -->
+            <g class="n">
+              <rect x="310" y="270" width="145" height="52" fill="#3b3226" stroke="#d1b083"></rect>
+              <text class="t" x="326" y="293">read / grep / ls</text>
+              <text class="s" x="326" y="310">поиск по коду</text>
+            </g>
+            <g class="n">
+              <rect x="465" y="270" width="145" height="52" fill="#3b3226" stroke="#d1b083"></rect>
+              <text class="t" x="481" y="293">edit / write / bash</text>
+              <text class="s" x="481" y="310">правки и сборка</text>
+            </g>
+            <g class="n">
+              <rect x="620" y="270" width="145" height="52" fill="#3b3226" stroke="#d1b083"></rect>
+              <text class="t" x="636" y="293">MCP</text>
+              <text class="s" x="636" y="310">Jira · Confluence · Figma</text>
+            </g>
+            <g class="n">
+              <rect x="775" y="270" width="145" height="52" fill="#3b3226" stroke="#d1b083"></rect>
+              <text class="t" x="791" y="293">render_diagram</text>
+              <text class="s" x="791" y="310">+ spawn_agent · code_nav</text>
+            </g>
+
+            <!-- feedback -->
+            <g class="n">
+              <rect x="30" y="270" width="240" height="52" fill="#243447" stroke="#7fa8d9"></rect>
+              <text class="t" x="46" y="293">AgentStepEvent → карточки</text>
+              <text class="s" x="46" y="310">шаги тулов, диффы, диаграммы</text>
+            </g>
+            <path class="arrow hl" d="M310,296 L276,296" marker-end="url(#ah2)"></path>
+            <path class="arrow hl" d="M150,270 L150,100" marker-end="url(#ah2)"></path>
+            <text class="lbl" x="158" y="190">стрим ответа и события шагов</text>
+
+            <!-- storage -->
+            <g class="n">
+              <rect x="30" y="356" width="240" height="52" fill="#3c2938" stroke="#bb93ac"></rect>
+              <text class="t" x="46" y="379">sessionStore (workspaceState)</text>
+              <text class="s" x="46" y="396">чаты, диаграммы, карты сессии</text>
+            </g>
+            <g class="n">
+              <rect x="310" y="356" width="240" height="52" fill="#3c2938" stroke="#bb93ac"></rect>
+              <text class="t" x="326" y="379">.harbor/diagrams/</text>
+              <text class="s" x="326" y="396">*.mmd / *.json · экспорт SVG/PNG</text>
+            </g>
+            <path class="arrow" d="M150,356 L150,326" marker-end="url(#ah)"></path>
+            <path class="arrow" d="M430,356 L430,326" marker-end="url(#ah)"></path>
+          </svg>
+        </div>
+        <div class="dc-foot">
+          <button class="btn primary">Экспорт SVG</button>
+          <button class="btn">PNG</button>
+          <button class="btn">Открыть файл</button>
+          <button class="btn">Обновить схему</button>
+          <span class="spacer"></span>
+          <span class="chip">зум 100%</span>
+          <span class="chip">пан</span>
+          <span class="chip">клик по блоку → код</span>
+        </div>
+      </div>
+
+      <p class="caption">
+        <b>Что показано на схеме.</b> Синий слой — панель, фиолетовый — host, зелёный — Pi-ядро,
+        янтарный — тулы, розовый — хранение. Жирные синие стрелки — обратный путь: события шагов
+        и стрим ответа возвращаются в ленту. Хост посреди (turnContext) собирает контекст хода
+        и подаёт его в Pi-сессию.
+      </p>
+
+      <details class="src">
+        <summary>Показать исходник (Mermaid)</summary>
+        <pre class="mer">flowchart TD
+  P[Панель: composer, лента, карточки] <--> H[Host: agentPanelProvider / agentLoop]
+  H --> C[runPiAgentTurn: живая Pi-сессия]
+  CT[turnContext: editor, git, @db] --> C
+  C --> T1[read / grep / ls]
+  C --> T2[edit / write / bash]
+  C --> T3[MCP: Jira, Confluence]
+  C --> T4[render_diagram / spawn_agent]
+  T4 --> S[.harbor/diagrams/]
+  T1 & T2 & T3 --> E[AgentStepEvent] --> P</pre>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 2. КАРТА ПРОЕКТА ================= -->
+<section class="screen" id="screen-map">
+  <div class="hint">
+    <b>Экран 2. Карта проекта.</b> Команда панели «Открыть карту проекта». Скелет графа строит
+    host (импорты и референсы через <code>code_nav</code>) — детерминированно и без обращений к
+    модели; поверх агент кладёт аннотации «чем отвечает модуль». Клик по блоку открывает файл,
+    переключатель сверху — уровень детализации.
+  </div>
+
+  <div class="map-wrap">
+    <div class="map-main">
+      <div class="toolbar">
+        <div class="search">Поиск по карте: agentLoop…</div>
+        <div class="seg"><span>Пакеты</span><span class="on">Папки</span><span>Файлы</span></div>
+        <button class="btn">Обновить</button>
+        <button class="btn">Diff с веткой</button>
+        <button class="btn primary">Экспорт SVG</button>
+      </div>
+
+      <div class="legend">
+        <span><i style="background: #2b2f36"></i>IDE-оболочки</span>
+        <span><i style="background: #243447"></i>Панель (webview)</span>
+        <span><i style="background: #2e2a44"></i>Host</span>
+        <span><i style="background: #223a30"></i>Pi runtime</span>
+        <span><i style="background: #3c2938"></i>Данные / артефакты</span>
+      </div>
+
+      <div class="card">
+        <svg viewBox="0 0 720 430" role="img" aria-label="Карта проекта">
+          <defs>
+            <marker id="ahm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="#5b636e"></path>
+            </marker>
+          </defs>
+
+          <!-- bands -->
+          <rect class="band" x="120" y="14" width="590" height="66"></rect>
+          <rect class="band" x="120" y="96" width="590" height="66"></rect>
+          <rect class="band" x="120" y="178" width="590" height="66"></rect>
+          <rect class="band" x="120" y="260" width="590" height="66"></rect>
+          <rect class="band" x="120" y="342" width="590" height="66"></rect>
+          <text class="band-label" x="14" y="42">IDE-оболочки</text>
+          <text class="band-label" x="14" y="58">2 targets</text>
+          <text class="band-label" x="14" y="124">Панель</text>
+          <text class="band-label" x="14" y="140">webview UI</text>
+          <text class="band-label" x="14" y="206">Host</text>
+          <text class="band-label" x="14" y="222">30+ модулей</text>
+          <text class="band-label" x="14" y="288">Общее ядро</text>
+          <text class="band-label" x="14" y="304">packages/</text>
+          <text class="band-label" x="14" y="370">Runtime</text>
+          <text class="band-label" x="14" y="386">Pi · .harbor</text>
+
+          <!-- row 1 -->
+          <g class="n">
+            <rect x="136" y="24" width="250" height="46" fill="#2b2f36" stroke="#97a0ac"></rect>
+            <text class="t" x="152" y="45">VS Code — src/extension.ts</text>
+            <text class="s" x="152" y="62">host-панель, команды, вебвью</text>
+          </g>
+          <g class="n">
+            <rect x="404" y="24" width="290" height="46" fill="#2b2f36" stroke="#97a0ac"></rect>
+            <text class="t" x="420" y="45">WebStorm — jetbrains/ + sidecar</text>
+            <text class="s" x="420" y="62">та же панель, тот же протокол</text>
+          </g>
+
+          <!-- row 2 (selected) -->
+          <g class="n">
+            <rect x="136" y="106" width="310" height="46" fill="#243447" stroke="#9fc2ec" stroke-width="2"></rect>
+            <text class="t" x="152" y="127">media/src/panel/ — 25 модулей</text>
+            <text class="s" x="152" y="144">лента, карточки диаграмм, настройки, git</text>
+          </g>
+          <g class="n">
+            <rect x="464" y="106" width="230" height="46" fill="#243447" stroke="#7fa8d9"></rect>
+            <text class="t" x="480" y="127">media/panel.js</text>
+            <text class="s" x="480" y="144">сборка esbuild (не править руками)</text>
+          </g>
+
+          <!-- row 3 -->
+          <g class="n">
+            <rect x="136" y="188" width="220" height="46" fill="#2e2a44" stroke="#a99cc9"></rect>
+            <text class="t" x="152" y="209">agentPanelProvider</text>
+            <text class="s" x="152" y="226">мост панель ↔ host</text>
+          </g>
+          <g class="n">
+            <rect x="374" y="188" width="170" height="46" fill="#2e2a44" stroke="#a99cc9"></rect>
+            <text class="t" x="390" y="209">agentLoop</text>
+            <text class="s" x="390" y="226">runAgentTurn</text>
+          </g>
+          <g class="n">
+            <rect x="562" y="188" width="132" height="46" fill="#2e2a44" stroke="#a99cc9"></rect>
+            <text class="t" x="578" y="209">sessionStore</text>
+            <text class="s" x="578" y="226">workspaceState</text>
+          </g>
+
+          <!-- row 4 -->
+          <g class="n">
+            <rect x="136" y="270" width="270" height="46" fill="#223a30" stroke="#86c3a4"></rect>
+            <text class="t" x="152" y="291">packages/harbor-host-protocol</text>
+            <text class="s" x="152" y="308">контракт сообщений (обе стороны)</text>
+          </g>
+          <g class="n">
+            <rect x="424" y="270" width="270" height="46" fill="#223a30" stroke="#86c3a4"></rect>
+            <text class="t" x="440" y="291">packages/harbor-core</text>
+            <text class="s" x="440" y="308">reflection, общая логика оболочек</text>
+          </g>
+
+          <!-- row 5 -->
+          <g class="n">
+            <rect x="136" y="352" width="270" height="46" fill="#3c2938" stroke="#bb93ac"></rect>
+            <text class="t" x="152" y="373">out/pi/pi.mjs — агент-ядро</text>
+            <text class="s" x="152" y="390">бандл Pi, живые сессии, чекпоинты</text>
+          </g>
+          <g class="n">
+            <rect x="424" y="352" width="270" height="46" fill="#3c2938" stroke="#bb93ac"></rect>
+            <text class="t" x="440" y="373">.harbor/ — skills, maps, artifacts</text>
+            <text class="s" x="440" y="390">диаграммы, карты, артефакты агента</text>
+          </g>
+
+          <!-- arrows between bands -->
+          <path class="arrow" d="M240,80 L240,102" marker-end="url(#ahm)"></path>
+          <text class="lbl" x="250" y="97">сообщения протокола</text>
+          <path class="arrow" d="M240,162 L240,184" marker-end="url(#ahm)"></path>
+          <text class="lbl" x="250" y="179">тулы, шаги, стрим</text>
+          <path class="arrow" d="M240,244 L240,266" marker-end="url(#ahm)"></path>
+          <text class="lbl" x="250" y="261">типы и контракт</text>
+          <path class="arrow" d="M240,326 L240,348" marker-end="url(#ahm)"></path>
+          <text class="lbl" x="250" y="343">сессия и артефакты</text>
+          <path class="arrow" d="M560,80 L560,102" marker-end="url(#ahm)"></path>
+          <path class="arrow" d="M560,162 L560,184" marker-end="url(#ahm)"></path>
+          <path class="arrow" d="M560,244 L560,266" marker-end="url(#ahm)"></path>
+          <path class="arrow" d="M560,326 L560,348" marker-end="url(#ahm)"></path>
+        </svg>
+
+        <p class="caption">
+          <b>Что показано на схеме.</b> Пять слоёв сверху вниз: оболочки IDE → панель → host →
+          общее ядро → runtime и данные. Стрелки между слоями — направление взаимодействия;
+          протокол проходит через все слои. Выделенный блок — «медиа-панель», её карточка справа.
+          Детализация (Пакеты / Папки / Файлы) меняет глубину: на уровне «Файлы» вместо блока
+          <code>media/src/panel/</code> появятся 25 его модулей со связями.
+        </p>
+      </div>
+    </div>
+
+    <aside class="map-side">
+      <div class="card">
+        <h2>media/src/panel/</h2>
+        <div class="info-row"><span>Слой</span><span>Панель (webview UI)</span></div>
+        <div class="info-row"><span>Файлы</span><span>25 модулей · ~18 400 строк</span></div>
+        <div class="info-row"><span>Связи</span><span>12 входящих / 5 исходящих</span></div>
+        <div class="info-row"><span>Hotspot</span><span class="mono">17-message-render.js</span></div>
+        <div class="info-row"><span>Правки в ветке</span><span>3 файла</span></div>
+        <p class="muted" style="font-size:12.5px; margin: 10px 0">
+          Чем отвечает: лента чата, карточки шагов и диаграмм, настройки, git-панель,
+          прогресс SDD-спеки. Аннотация агента от 28.12.2026.
+        </p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap">
+          <button class="btn primary">Открыть в редакторе</button>
+          <button class="btn">Показать подграф</button>
+          <button class="btn">Аннотация агента</button>
+        </div>
+      </div>
+
+      <div class="card diff">
+        <b>Diff карты с main</b>
+        <ul>
+          <li><span class="tag add">+</span>render_diagram — карточка диаграммы</li>
+          <li><span class="tag add">+</span>projectMap — модуль карты проекта</li>
+          <li><span class="tag chg">~</span>17-message-render.js — рендер Mermaid</li>
+          <li><span class="tag del">−</span>связь 20-message-router → panel.js</li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ================= 3. RUNTIME-FLOW ================= -->
+<section class="screen" id="screen-flow">
+  <div class="hint">
+    <b>Экран 3. Как это работает.</b> Runtime-флоу одного хода в виде дорожек (swimlanes).
+    В отличие от структурной карты, её рисует <b>агент</b>: обходит код через
+    <code>code_nav</code> / grep и описывает потоки управления и данных. Сохраняется в
+    <code>.harbor/maps/</code>, обновляется кнопкой «Пересчитать флоу».
+  </div>
+
+  <div class="card">
+    <svg viewBox="0 0 720 380" role="img" aria-label="Runtime-флоу хода агента">
+      <defs>
+        <marker id="ahf" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="#6a9ee8"></path>
+        </marker>
+      </defs>
+
+      <!-- lanes -->
+      <rect class="band" x="14" y="14" width="166" height="330"></rect>
+      <rect class="band" x="186" y="14" width="166" height="330"></rect>
+      <rect class="band" x="358" y="14" width="166" height="330"></rect>
+      <rect class="band" x="530" y="14" width="176" height="330"></rect>
+      <text class="band-label" x="26" y="34">Панель</text>
+      <text class="band-label" x="198" y="34">Host</text>
+      <text class="band-label" x="370" y="34">Pi-ядро</text>
+      <text class="band-label" x="542" y="34">Файлы / тулы / MCP</text>
+
+      <!-- steps -->
+      <g class="n">
+        <rect x="30" y="56" width="134" height="46" fill="#243447" stroke="#7fa8d9"></rect>
+        <text class="t" x="52" y="75">Запрос в composer</text>
+        <text class="s" x="52" y="92">@-упоминания, skills</text>
+      </g>
+      <g class="n">
+        <rect x="202" y="122" width="134" height="46" fill="#2e2a44" stroke="#a99cc9"></rect>
+        <text class="t" x="224" y="141">turnContext</text>
+        <text class="s" x="224" y="158">editor · git · @db</text>
+      </g>
+      <g class="n">
+        <rect x="374" y="188" width="134" height="46" fill="#223a30" stroke="#86c3a4"></rect>
+        <text class="t" x="396" y="207">Живая сессия Pi</text>
+        <text class="s" x="396" y="224">фингерпринт · план</text>
+      </g>
+      <g class="n">
+        <rect x="546" y="188" width="144" height="46" fill="#3b3226" stroke="#d1b083"></rect>
+        <text class="t" x="568" y="207">Правки и тулы</text>
+        <text class="s" x="568" y="224">edit · bash · MCP · code_nav</text>
+      </g>
+      <g class="n">
+        <rect x="374" y="262" width="134" height="46" fill="#223a30" stroke="#86c3a4"></rect>
+        <text class="t" x="396" y="281">reflection</text>
+        <text class="s" x="396" y="298">самопроверка ответа</text>
+      </g>
+      <g class="n">
+        <rect x="30" y="262" width="134" height="46" fill="#243447" stroke="#7fa8d9"></rect>
+        <text class="t" x="52" y="281">Карточки + схема</text>
+        <text class="s" x="52" y="298">шаги, диффы, диаграммы</text>
+      </g>
+
+      <!-- number badges -->
+      <g><circle cx="30" cy="56" r="10" fill="#2c3a4d" stroke="#6a9ee8"></circle><text class="numtxt" x="30" y="60" text-anchor="middle">1</text></g>
+      <g><circle cx="202" cy="122" r="10" fill="#2c3a4d" stroke="#6a9ee8"></circle><text class="numtxt" x="202" y="126" text-anchor="middle">2</text></g>
+      <g><circle cx="374" cy="188" r="10" fill="#2c3a4d" stroke="#6a9ee8"></circle><text class="numtxt" x="374" y="192" text-anchor="middle">3</text></g>
+      <g><circle cx="546" cy="188" r="10" fill="#2c3a4d" stroke="#6a9ee8"></circle><text class="numtxt" x="546" y="192" text-anchor="middle">4</text></g>
+      <g><circle cx="374" cy="262" r="10" fill="#2c3a4d" stroke="#6a9ee8"></circle><text class="numtxt" x="374" y="266" text-anchor="middle">5</text></g>
+      <g><circle cx="30" cy="262" r="10" fill="#2c3a4d" stroke="#6a9ee8"></circle><text class="numtxt" x="30" y="266" text-anchor="middle">6</text></g>
+
+      <!-- arrows -->
+      <path class="arrow hl" d="M164,88 L200,140" marker-end="url(#ahf)"></path>
+      <path class="arrow hl" d="M336,152 L372,200" marker-end="url(#ahf)"></path>
+      <path class="arrow hl" d="M508,211 L544,211" marker-end="url(#ahf)"></path>
+      <path class="arrow hl" d="M546,234 L512,278" marker-end="url(#ahf)"></path>
+      <path class="arrow hl" d="M374,288 L168,288" marker-end="url(#ahf)"></path>
+      <text class="lbl" x="200" y="282">ответ + события шагов (AgentStepEvent)</text>
+    </svg>
+
+    <p class="caption">
+      <b>Что показано на схеме.</b> Шесть шагов одного хода слева направо и сверху вниз:
+      (1) запрос в composer → (2) host собирает контекст → (3) живая Pi-сессия строит план →
+      (4) правки файлов и вызовы тулов → (5) reflection проверяет результат → (6) ответ, карточки
+      шагов и диаграммы возвращаются в ленту. Шаг 5→6 может повториться один раз —
+      корректирующий раунд reflection.
+    </p>
+  </div>
+
+  <div class="card">
+    <b>Как это читается пользователем:</b>
+    <span class="muted">
+      клик по шагу 4 показывает, какие файлы меняются на этом шаге и через какие тулы;
+      клик по стрелке «→ 6» — что возвращается в панель. Схему можно «оживить»:
+      подсветить реальный путь последнего хода (трейс поверх карты).
+    </span>
+  </div>
+</section>
+
+<!-- ================= 4. КАК ОТКРЫТЬ В ПРИЛОЖЕНИИ ================= -->
+<section class="screen" id="screen-entry">
+  <div class="hint">
+    <b>Экран 4. Точки входа в приложении.</b> Как пользователь доходит до фичи в панели Harbor Agents:
+    кнопка в шапке панели, slash-команда в composer и команда палитры редактора.
+    Диаграммы в чате открывать не нужно — они появляются в ленте сами.
+  </div>
+
+  <div class="entry-grid">
+    <div class="card entry-card">
+      <h3>1 · Кнопка в шапке панели</h3>
+      <p class="how">Постоянная точка входа. Кнопка открывает экран карты внутри панели (полностью, не модалку) с кнопкой «Назад к чату».</p>
+      <div class="mock">
+        <div class="mock-head">
+          <span>Harbor Agents</span>
+          <span class="sp"></span>
+          <span class="mock-btn">новый чат</span>
+          <span class="mock-btn hl">◈ карта проекта</span>
+          <span class="mock-btn">⚙</span>
+        </div>
+        <div class="mock-btn hl" style="display:flex; justify-content:center">◈ Открыть карту проекта</div>
+        <p class="caption" style="margin-top:10px">
+          Иконка — Material Symbols (правило продукта). Или убираем кнопку из шапки и оставляем
+          только команду палитры + <code>/map</code> — если не хотим загружать шапку.
+        </p>
+      </div>
+    </div>
+
+    <div class="card entry-card">
+      <h3>2 · Slash-команда в composer</h3>
+      <p class="how">Привычный путь для тех, кто работает с клавиатуры: <code>/map</code> в строке ввода — автодополнение показывает команду.</p>
+      <div class="mock">
+        <div class="mock-input">/map<span style="color: var(--text-faint)">▌</span></div>
+        <div class="mock-menu">
+          <div class="mock-item hl"><span class="cmd">/map</span><span>карта проекта — как устроен репозиторий</span></div>
+          <div class="mock-item"><span class="cmd">/map flow</span><span>как это работает — runtime-флоу</span></div>
+          <div class="mock-item"><span class="cmd">/map diff</span><span>что изменилось в архитектуре ветки</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card entry-card">
+      <h3>3 · Палитра команд редактора</h3>
+      <p class="how">Классический путь VS Code / WebStorm. Работает из любого места, даже когда панель свёрнута.</p>
+      <div class="mock">
+        <div class="mock-input"><span class="kbd">⌘</span> <span class="kbd">⇧</span> <span class="kbd">P</span>   Harbor: карта</div>
+        <div class="mock-menu">
+          <div class="mock-item hl"><span class="cmd">Harbor: Открыть карту проекта</span></div>
+          <div class="mock-item"><span class="cmd">Harbor: Показать флоу «как это работает»</span></div>
+          <div class="mock-item"><span class="cmd">Harbor: Экспортировать схему в SVG</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card entry-card">
+      <h3>4 · Диаграммы в ленте — без «открытия»</h3>
+      <p class="how">Схемы появляются сами: агент пишет <code>```mermaid</code> или вызывает <code>render_diagram</code>. Действия — прямо в карточке.</p>
+      <div class="mock">
+        <div class="mock-head">
+          <span class="mock-btn" style="border-color: var(--amber); color: var(--amber)">render_diagram</span>
+          <span class="sp"></span>
+          <span class="mock-btn">экспорт SVG</span>
+          <span class="mock-btn hl">показать флоу</span>
+        </div>
+        <div class="mock-input" style="color: var(--text-dim); text-align:center">↑ здесь отрисованная схема</div>
+        <p class="caption" style="margin-top:10px">
+          «Показать флоу» открывает runtime-флоу (экран 3) поверх схемы; «открыть файл» ведёт в
+          <code>.harbor/diagrams/</code>; клик по блоку — в код.
+        </p>
+      </div>
+    </div>
+    <div class="card entry-card">
+      <h3>5 · Правая панель (secondary sidebar)</h3>
+      <p class="how">Карта открывается справа от редактора и живёт отдельно от чата: схема видна, пока вы переписываетесь с агентом или правите код. Чат слева продолжает работать.</p>
+      <div class="mock">
+        <div style="display:flex; gap:8px; align-items:stretch">
+          <div style="flex: 0 0 96px; background: var(--card-2); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px;">
+            <div class="band-label" style="margin-bottom:6px">Harbor · чат</div>
+            <div style="height: 10px; background: var(--line-strong); border-radius: 3px; margin: 5px 0;"></div>
+            <div style="height: 10px; background: var(--line); border-radius: 3px; margin: 5px 0; width: 80%;"></div>
+            <div style="height: 10px; background: var(--line); border-radius: 3px; margin: 5px 0; width: 65%;"></div>
+          </div>
+          <div style="flex: 1; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px; display:flex; align-items:center; justify-content:center;">
+            <span style="color: var(--text-faint); font-size: 11px;">редактор / код</span>
+          </div>
+          <div style="flex: 0 0 128px; background: var(--card-2); border: 1px solid var(--accent); border-radius: var(--r-sm); padding: 8px;">
+            <div class="band-label" style="margin-bottom:6px; color: var(--accent)">Карта проекта</div>
+            <div style="height: 12px; background: var(--accent-dim); border: 1px solid var(--accent); border-radius: 3px; margin: 5px 0;"></div>
+            <div style="height: 12px; background: var(--line); border-radius: 3px; margin: 5px 0; width: 85%;"></div>
+            <div style="height: 12px; background: var(--line); border-radius: 3px; margin: 5px 0; width: 70%;"></div>
+            <div style="height: 12px; background: var(--line); border-radius: 3px; margin: 5px 0; width: 90%;"></div>
+          </div>
+        </div>
+        <p class="caption" style="margin-top:10px">
+          VS Code — view во вторичной боковой панели («Secondary Sidebar», открывается кнопкой в
+          правом верхнем углу или <span class="kbd">⌘B</span> на развёрнутой); WebStorm — tool window
+          справа. Плюс настройка <code>agentPanel.maps.openIn</code>: «правая панель» (по умолчанию),
+          «вкладка редактора», «внутри чата».
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <b>Итого точки входа:</b>
+    <span class="muted">
+      кнопка в шапке панели → открывает карту в правой панели (или в чате — по настройке);
+      <code>/map</code> в composer; палитра команд редактора. Диаграммы в ленте появляются сами,
+      из карточки — «показать флоу» и «открыть в правой панели».
+    </span>
+  </div>
+</section>
+
+<div class="approve">
+  <b>Что нужно утвердить</b>
+  <ol>
+    <li><b>Стиль подачи</b> — спокойный, приглушённый, документационный (текущий вариант).</li>
+    <li><b>Концепция трёх экранов</b> — диаграммы в чате + render_diagram, карта проекта, runtime-флоу.</li>
+    <li><b>Объём первой спеки</b> — предлагаю начать с экрана 1 (рендер + render_diagram), экран 2 второй спекой.</li>
+  </ol>
+</div>
+
+<div class="footnote">
+  <span>мокап для утверждения · код продукта не затронут · сервер: 192.168.0.135:8123</span>
+</div>
+
+<script>
+  const tabs = document.querySelectorAll('.tab');
+  tabs.forEach(tab => tab.addEventListener('click', () => {
+    tabs.forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('screen-' + tab.dataset.screen).classList.add('active');
+  }));
+</script>
+</body>
+</html>

@@ -36,3 +36,29 @@ test("copy-fallback save survives a failing tmp unlink", async (t) => {
     hello: "world",
   });
 });
+
+// Файл машинный: save() пишет компактный JSON (без отступов) — до 2x меньше
+// на диске и дешевле; читается он тем же JSON.parse, старые «pretty»-файлы
+// тоже остаются читаемыми.
+test("save() пишет компактный JSON, load() читает и его, и старый формат с отступами", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harbor-session-store-compact-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "session.v2.json");
+  const store = createFileSessionStore(file);
+  const payload = {
+    version: 2,
+    agents: [{ id: "a1", name: "A", chatIds: ["c1"] }],
+    chats: { c1: { id: "c1", title: "t", uiMessages: [{ role: "user", text: "hi" }] } },
+    activeChatId: "c1",
+  };
+
+  await store.save(payload);
+  const raw = fs.readFileSync(file, "utf8");
+  assert.equal(raw, JSON.stringify(payload), "save() должен писать компактный JSON");
+  assert.ok(!raw.includes("\n"), "в машинном файле не должно быть отступов/переводов строк");
+  assert.deepEqual(await store.load(), payload);
+
+  // Обратная совместимость: файл, записанный прежней версией с отступами.
+  fs.writeFileSync(file, JSON.stringify(payload, null, 2), "utf8");
+  assert.deepEqual(await store.load(), payload);
+});

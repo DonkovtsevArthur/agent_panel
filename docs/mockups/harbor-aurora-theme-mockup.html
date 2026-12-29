@@ -1,0 +1,813 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Мокап — «Гавань»-тема для панели Harbor Agents (спокойный уровень)</title>
+<style>
+  :root {
+    --bg: #1a1d26;
+    --bg-deep: #14161d;
+    --fg: #e6eaf2;
+    --fg-dim: rgba(230, 234, 242, 0.7);
+    --fg-faint: rgba(230, 234, 242, 0.46);
+    --line: rgba(255, 255, 255, 0.11);
+    --line-soft: rgba(255, 255, 255, 0.065);
+    --accent: #4f8cff;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro", "Segoe UI", system-ui, sans-serif;
+
+    /* ── уровень «спокойный» (по умолчанию): приглушённая сталь ── */
+    --grad: linear-gradient(115deg, #8fa8c9 0%, #8590c8 55%, #a08fc4 100%);
+    --grad-bg: linear-gradient(115deg, rgba(143,168,201,.13), rgba(160,143,196,.15));
+    --grad-stop: linear-gradient(115deg, #b98d8d, #b287a6);
+    --aurora-op: .16;
+    --glow-a: .13;
+    --c-read: #7fa3bb;
+    --c-edit: #83ab97;
+    --c-bash: #b3a074;
+    --c-mcp: #a093c6;
+    --c-run: #83ab97;
+    --c-wait: #c2a870;
+    --c-sub: #7fa3bb;
+  }
+  /* уровень «умеренный» */
+  body[data-lvl="mid"] {
+    --grad: linear-gradient(115deg, #5aa3d0 0%, #6d8ce2 52%, #9b80d4 100%);
+    --grad-bg: linear-gradient(115deg, rgba(90,163,208,.16), rgba(155,128,212,.18));
+    --grad-stop: linear-gradient(115deg, #cf7f87, #b574b0);
+    --aurora-op: .38;
+    --glow-a: .26;
+    --c-read: #5da9c6;
+    --c-edit: #6bb08e;
+    --c-bash: #c2a467;
+    --c-mcp: #9c86cf;
+    --c-run: #6bb08e;
+    --c-wait: #cfae66;
+    --c-sub: #5da9c6;
+  }
+  /* уровень «яркий» (как на сайте-визитке) */
+  body[data-lvl="vivid"] {
+    --grad: linear-gradient(115deg, #22d3ee 0%, #4f8cff 38%, #8b5cf6 68%, #ec4899 100%);
+    --grad-bg: linear-gradient(115deg, rgba(34,211,238,.16), rgba(139,92,246,.2));
+    --grad-stop: linear-gradient(115deg, #f87171, #ec4899);
+    --aurora-op: .85;
+    --glow-a: .5;
+    --c-read: #22d3ee;
+    --c-edit: #34d399;
+    --c-bash: #fbbf24;
+    --c-mcp: #b79dff;
+    --c-run: #34d399;
+    --c-wait: #fbbf24;
+    --c-sub: #22d3ee;
+  }
+  [data-theme="light"] {
+    --bg: #eef1f7;
+    --bg-deep: #e7eaf2;
+    --fg: #1c2333;
+    --fg-dim: rgba(28, 35, 51, 0.72);
+    --fg-faint: rgba(28, 35, 51, 0.5);
+    --line: rgba(0, 0, 0, 0.13);
+    --line-soft: rgba(0, 0, 0, 0.065);
+    --grad: linear-gradient(115deg, #6d87ab 0%, #6a74ab 55%, #8676a8 100%);
+    --grad-bg: linear-gradient(115deg, rgba(109,135,171,.12), rgba(134,118,168,.13));
+    --c-read: #5c7f99;
+    --c-edit: #5c8a72;
+    --c-bash: #8d7a4e;
+    --c-mcp: #7c6cab;
+  }
+  body[data-theme="light"][data-lvl="mid"] {
+    --grad: linear-gradient(115deg, #3c7fb4 0%, #4f66c2 52%, #7c62b8 100%);
+    --c-read: #2f7ba0;
+    --c-edit: #2f7d5c;
+    --c-bash: #927229;
+    --c-mcp: #6a51b0;
+  }
+  [data-theme="light"] body[data-lvl="vivid"] {
+    --grad: linear-gradient(115deg, #0ea5c4 0%, #3b6fe0 38%, #7c3aed 68%, #db2777 100%);
+    --c-read: #0e88a8;
+    --c-edit: #18875c;
+    --c-bash: #a16207;
+    --c-mcp: #7c3aed;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background:
+      radial-gradient(900px 420px at 85% -5%, rgba(120, 140, 190, .1), transparent 60%),
+      radial-gradient(700px 380px at 5% 8%, rgba(130, 120, 180, .08), transparent 60%),
+      var(--bg-deep);
+    color: var(--fg);
+    font: 13px/1.5 var(--sans);
+    min-height: 100vh;
+    padding-bottom: 80px;
+    transition: .3s;
+  }
+
+  /* ── панель управления мокапом ─────────────────────────────── */
+  .mock-bar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--line-soft);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .mock-bar h1 { font-size: 13.5px; font-weight: 650; margin: 0 auto 0 0; letter-spacing: -.01em; }
+  .mock-bar h1 .grad-text { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .mock-bar .sub { display: block; font-size: 11px; font-weight: 450; color: var(--fg-faint); margin-top: 2px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .seg button {
+    border: 0; background: transparent; color: var(--fg-dim);
+    font: inherit; font-size: 12px; padding: 5px 13px; cursor: pointer;
+  }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.is-active { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--fg); font-weight: 650; }
+  .seg-label { font-size: 11px; color: var(--fg-faint); margin-right: 2px; }
+  .switch {
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 1px solid var(--line); border-radius: 999px;
+    padding: 4px 12px 4px 8px; cursor: pointer; user-select: none;
+    font-size: 12px; color: var(--fg-dim); background: transparent;
+  }
+  .switch .box {
+    width: 15px; height: 15px; border-radius: 5px;
+    border: 1.5px solid var(--line); display: grid; place-items: center;
+    font-size: 10px; color: transparent; transition: .18s;
+  }
+  .switch.is-on { color: var(--fg); border-color: color-mix(in srgb, var(--accent) 38%, transparent); }
+  .switch.is-on .box {
+    background: var(--grad); border-color: transparent; color: #fff;
+    box-shadow: 0 2px 10px rgba(120, 135, 180, calc(var(--glow-a) * 2));
+  }
+
+  /* ── зал «сейчас / предложение» ────────────────────────────── */
+  .hall {
+    display: grid; grid-template-columns: repeat(2, minmax(360px, 430px));
+    gap: 26px; justify-content: center; align-items: start;
+    padding: 34px 18px 10px;
+  }
+  .hall-col { display: flex; flex-direction: column; gap: 12px; }
+  .col-title { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
+  .col-title b { font-size: 14px; letter-spacing: -.01em; }
+  .col-title span { font-size: 11.5px; color: var(--fg-faint); }
+  .col-title .tagline {
+    font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+    padding: 3px 9px; border-radius: 999px;
+  }
+  .tagline.now { background: rgba(255,255,255,.07); color: var(--fg-faint); border: 1px solid var(--line-soft); }
+  .tagline.new { background: var(--grad-bg); color: var(--fg-dim); border: 1px solid var(--line); }
+
+  /* ── каркас панели Harbor (sidebar) ────────────────────────── */
+  .panel {
+    position: relative; overflow: hidden;
+    width: 100%; height: 660px;
+    display: flex; flex-direction: column;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 26px 70px rgba(0,0,0,.3);
+  }
+  .panel-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 11px 14px; border-bottom: 1px solid var(--line-soft);
+    font-size: 12px; color: var(--fg-dim);
+  }
+  .panel-head .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; color: var(--fg); }
+  .beacon {
+    width: 22px; height: 22px; border-radius: 7px;
+    background: color-mix(in srgb, var(--fg) 13%, transparent);
+    display: grid; place-items: center;
+    border: 1px solid var(--line-soft);
+    transition: .3s;
+  }
+  .beacon svg { width: 13px; height: 13px; }
+  .panel-head .sp { margin-left: auto; display: flex; gap: 4px; color: var(--fg-faint); }
+  .ic {
+    width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center;
+    border: 1px solid transparent; color: var(--fg-faint); font-size: 11px;
+    transition: .18s;
+  }
+  .ic:hover { border-color: var(--line); color: var(--fg); background: rgba(255,255,255,.05); }
+
+  /* agents strip */
+  .agents { display: flex; gap: 7px; padding: 10px 12px 4px; overflow: hidden; }
+  .agent {
+    display: flex; align-items: center; gap: 7px; flex: none;
+    padding: 6px 11px 6px 7px; border-radius: 999px;
+    border: 1px solid var(--line-soft);
+    background: rgba(255,255,255,.035);
+    font-size: 11.5px; color: var(--fg-dim); white-space: nowrap;
+    transition: .25s;
+  }
+  .agent .av {
+    width: 17px; height: 17px; border-radius: 6px; flex: none;
+    background: color-mix(in srgb, var(--fg) 15%, transparent);
+  }
+  .agent.is-active { color: var(--fg); background: rgba(255,255,255,.07); border-color: var(--line); }
+
+  /* feed */
+  .feed {
+    flex: 1; overflow: hidden; padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .day-chip {
+    align-self: center; font-size: 10.5px; color: var(--fg-faint);
+    padding: 3px 11px; border-radius: 999px; border: 1px solid var(--line-soft);
+  }
+  .msg { max-width: 88%; padding: 10px 13px; border-radius: 13px; font-size: 12.5px; line-height: 1.62; }
+  .msg.user {
+    align-self: flex-end;
+    background: color-mix(in srgb, var(--fg) 11%, transparent);
+    border: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
+  }
+  .msg.bot {
+    align-self: flex-start;
+    background: rgba(255,255,255,.045);
+    border: 1px solid var(--line-soft);
+    color: var(--fg-dim);
+  }
+  .msg.bot b, .msg.user b { color: var(--fg); font-weight: 650; }
+  .msg code {
+    font-family: var(--mono); font-size: 11px; padding: 1.5px 6px; border-radius: 6px;
+    background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg);
+    transition: .3s;
+  }
+
+  /* tool chips */
+  .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+  .tool {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-family: var(--mono); font-size: 10.5px;
+    padding: 4px 9px; border-radius: 8px;
+    background: rgba(255,255,255,.045);
+    border: 1px solid var(--line-soft);
+    color: var(--fg-dim);
+    transition: .3s;
+  }
+  .tool .k { width: 5px; height: 5px; border-radius: 50%; background: var(--fg-faint); transition: .3s; }
+
+  /* typing */
+  .typing {
+    align-self: flex-start; display: inline-flex; gap: 5px; align-items: center;
+    padding: 11px 14px; border-radius: 13px;
+    background: rgba(255,255,255,.045); border: 1px solid var(--line-soft);
+  }
+  .typing i {
+    width: 5px; height: 5px; border-radius: 50%;
+    background: var(--fg-faint); opacity: .55;
+    animation: blink 1.2s infinite;
+  }
+  .typing i:nth-child(2) { animation-delay: .18s; }
+  .typing i:nth-child(3) { animation-delay: .36s; }
+  @keyframes blink { 0%,100% { opacity:.25; transform:translateY(0);} 50% { opacity:1; transform:translateY(-2.5px);} }
+
+  /* status pills */
+  .status-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+  .status {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 10px; font-weight: 650; letter-spacing: .03em;
+    padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--line-soft); color: var(--fg-faint);
+    background: rgba(255,255,255,.035);
+    transition: .3s;
+  }
+  .status .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--fg-faint); transition: .3s; }
+
+  /* composer */
+  .composer-wrap { padding: 10px 12px 13px; }
+  .composer {
+    border: 1px solid var(--line); border-radius: 15px;
+    background: color-mix(in srgb, var(--fg) 4.5%, transparent);
+    padding: 11px 13px 9px;
+    transition: .3s;
+  }
+  .composer .ph { font-size: 12px; color: var(--fg-faint); min-height: 30px; }
+  .composer-foot { display: flex; align-items: center; gap: 7px; margin-top: 4px; }
+  .foot-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 10.5px; font-weight: 600;
+    padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--line-soft); color: var(--fg-dim);
+    background: rgba(255,255,255,.035);
+    transition: .3s;
+  }
+  .send {
+    margin-left: auto;
+    width: 30px; height: 30px; border-radius: 10px;
+    display: grid; place-items: center;
+    background: color-mix(in srgb, var(--fg) 15%, transparent);
+    color: var(--bg);
+    border: 1px solid var(--line-soft);
+    transition: .3s;
+  }
+  .send svg { width: 14px; height: 14px; }
+
+  /* ── эффекты (классы на .panel) ───────────────────────────── */
+
+  /* 1. aurora — светится по --aurora-op */
+  .panel.fx-aurora { background: var(--bg-deep); }
+  .panel.fx-aurora .aurora { opacity: var(--aurora-op); }
+  .aurora {
+    position: absolute; inset: 0; opacity: 0; pointer-events: none;
+    transition: opacity .5s;
+    background:
+      radial-gradient(320px 220px at 85% -5%, rgba(110, 135, 200, .34), transparent 65%),
+      radial-gradient(300px 200px at 5% 12%, rgba(140, 115, 205, .26), transparent 65%),
+      radial-gradient(380px 260px at 55% 108%, rgba(95, 165, 195, .2), transparent 65%);
+  }
+  body[data-lvl="mid"] .aurora {
+    background:
+      radial-gradient(320px 220px at 85% -5%, rgba(80, 140, 225, .38), transparent 65%),
+      radial-gradient(300px 200px at 5% 12%, rgba(145, 100, 225, .3), transparent 65%),
+      radial-gradient(380px 260px at 55% 108%, rgba(55, 190, 215, .24), transparent 65%);
+  }
+  body[data-lvl="vivid"] .aurora {
+    background:
+      radial-gradient(320px 220px at 85% -5%, rgba(79, 140, 255, .42), transparent 65%),
+      radial-gradient(300px 200px at 5% 12%, rgba(139, 92, 246, .36), transparent 65%),
+      radial-gradient(380px 260px at 55% 108%, rgba(34, 211, 238, .3), transparent 65%);
+  }
+  .panel.fx-aurora .grid-lines { opacity: calc(var(--aurora-op) * .8); }
+  .grid-lines {
+    position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .5s;
+    background-image:
+      linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(ellipse 90% 60% at 50% 0%, #000 25%, transparent 80%);
+    -webkit-mask-image: radial-gradient(ellipse 90% 60% at 50% 0%, #000 25%, transparent 80%);
+  }
+  .panel.fx-aurora .feed, .panel.fx-aurora .panel-head,
+  .panel.fx-aurora .agents, .panel.fx-aurora .composer-wrap { position: relative; z-index: 1; }
+
+  /* 2. glass */
+  .panel.fx-glass .msg.bot,
+  .panel.fx-glass .typing { background: rgba(255,255,255,.06); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  .panel.fx-glass .composer {
+    background: rgba(255,255,255,.07);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  }
+  [data-theme="light"] .panel.fx-glass .msg.bot,
+  [data-theme="light"] .panel.fx-glass .typing,
+  [data-theme="light"] .panel.fx-glass .composer { background: rgba(255,255,255,.6); }
+
+  /* 3. gradient accents */
+  .panel.fx-grad .beacon { background: var(--grad); border-color: transparent; box-shadow: 0 4px 16px rgba(110,125,180,var(--glow-a)); }
+  .panel.fx-grad .beacon svg path { stroke: #fff; }
+  .panel.fx-grad .agent .av { background: var(--grad); opacity: .8; }
+  .panel.fx-grad .agent.is-active {
+    border-color: color-mix(in srgb, var(--c-mcp) 45%, transparent);
+    background: var(--grad-bg);
+  }
+  .panel.fx-grad .send {
+    background: var(--grad); color: #fff; border-color: transparent;
+    box-shadow: 0 6px 18px rgba(110,125,180,var(--glow-a));
+  }
+  .panel.fx-grad .foot-pill.mode-plan {
+    background: var(--grad-bg);
+    border-color: color-mix(in srgb, var(--c-wait) 34%, transparent); color: var(--c-wait);
+  }
+  .panel.fx-grad .msg.user {
+    background: var(--grad-bg);
+    border-color: color-mix(in srgb, var(--c-mcp) 28%, transparent);
+  }
+  .panel.fx-grad .msg code {
+    background: color-mix(in srgb, var(--c-read) 13%, transparent); color: var(--c-read);
+  }
+
+  /* 4. glow */
+  .panel.fx-glow .send { box-shadow: 0 8px 24px rgba(110,125,180,calc(var(--glow-a) * 1.35)); }
+  .panel.fx-glow .composer {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--c-mcp) calc(var(--glow-a) * 80%), transparent),
+                0 14px 44px rgba(110,125,180,var(--glow-a));
+  }
+  .panel.fx-glow .agent.is-active { box-shadow: 0 6px 20px rgba(120,110,190,var(--glow-a)); }
+  .panel.fx-glow .tool { box-shadow: 0 4px 14px rgba(110,125,180,calc(var(--glow-a) * .8)); }
+
+  /* 5. semantic tags */
+  .fx-tags .tool.t-read  { background: color-mix(in srgb, var(--c-read) 13%, transparent); border-color: color-mix(in srgb, var(--c-read) 30%, transparent); color: var(--c-read); }
+  .fx-tags .tool.t-edit  { background: color-mix(in srgb, var(--c-edit) 13%, transparent); border-color: color-mix(in srgb, var(--c-edit) 30%, transparent); color: var(--c-edit); }
+  .fx-tags .tool.t-bash  { background: color-mix(in srgb, var(--c-bash) 13%, transparent); border-color: color-mix(in srgb, var(--c-bash) 30%, transparent); color: var(--c-bash); }
+  .fx-tags .tool.t-mcp   { background: color-mix(in srgb, var(--c-mcp) 14%, transparent); border-color: color-mix(in srgb, var(--c-mcp) 32%, transparent); color: var(--c-mcp); }
+  .fx-tags .tool .k { background: currentColor; box-shadow: 0 0 7px currentColor; }
+
+  /* 6. status pills alive */
+  .fx-tags .status.s-run  { color: var(--c-run); border-color: color-mix(in srgb, var(--c-run) 32%, transparent); background: color-mix(in srgb, var(--c-run) 10%, transparent); }
+  .fx-tags .status.s-run .dot { background: var(--c-run); box-shadow: 0 0 7px var(--c-run); animation: pulse 1.6s infinite; }
+  .fx-tags .status.s-wait { color: var(--c-wait); border-color: color-mix(in srgb, var(--c-wait) 30%, transparent); background: color-mix(in srgb, var(--c-wait) 10%, transparent); }
+  .fx-tags .status.s-wait .dot { background: var(--c-wait); }
+  .fx-tags .status.s-sub  { color: var(--c-sub); border-color: color-mix(in srgb, var(--c-sub) 30%, transparent); background: color-mix(in srgb, var(--c-sub) 10%, transparent); }
+  .fx-tags .status.s-sub .dot { background: var(--c-sub); }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+
+  /* 7. typing dots */
+  .panel.fx-grad .typing i { background: var(--c-sub); box-shadow: 0 0 7px color-mix(in srgb, var(--c-sub) 65%, transparent); opacity: .8; }
+
+  /* 8. motion: reveal */
+  .panel.fx-motion .msg, .panel.fx-motion .typing, .panel.fx-motion .day-chip {
+    animation: rise .55s cubic-bezier(.2,.7,.2,1) both;
+  }
+  .panel.fx-motion .msg:nth-child(2) { animation-delay: .05s; }
+  .panel.fx-motion .msg:nth-child(3) { animation-delay: .12s; }
+  .panel.fx-motion .typing { animation-delay: .2s; }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+  /* pointer glow on cards */
+  .glowcard { position: relative; overflow: hidden; }
+  .glowcard::before {
+    content: ""; position: absolute; inset: 0; opacity: 0; transition: opacity .35s; pointer-events: none;
+    background: radial-gradient(240px circle at var(--mx,50%) var(--my,50%), rgba(110,125,180,.12), transparent 62%);
+  }
+  .glowcard:hover::before { opacity: 1; }
+
+  /* ── галерея модулей ───────────────────────────────────────── */
+  .gallery {
+    max-width: 1140px; margin: 26px auto 0; padding: 0 18px;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px;
+  }
+  .g-card {
+    border: 1px solid var(--line); border-radius: 16px;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    padding: 18px 18px 16px; overflow: hidden; position: relative;
+  }
+  .g-card h3 { font-size: 13px; margin: 0 0 3px; letter-spacing: -.01em; }
+  .g-card .where {
+    font-family: var(--mono); font-size: 10px; color: var(--c-read);
+    background: color-mix(in srgb, var(--c-read) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--c-read) 22%, transparent);
+    padding: 2px 8px; border-radius: 999px; display: inline-block; margin-bottom: 12px;
+  }
+  .g-card p.hint { font-size: 11.5px; color: var(--fg-faint); margin: 12px 0 0; line-height: 1.6; }
+
+  /* module: welcome hero */
+  .welcome {
+    border-radius: 14px; padding: 26px 18px; text-align: center; position: relative; overflow: hidden;
+    border: 1px solid var(--line-soft); background: var(--bg-deep);
+  }
+  .welcome .aur { position: absolute; inset: 0; opacity: var(--aurora-op);
+    background:
+      radial-gradient(220px 130px at 80% -10%, rgba(110,135,200,.34), transparent 65%),
+      radial-gradient(200px 120px at 15% 110%, rgba(150,110,190,.26), transparent 65%); }
+  .welcome .beacon-big {
+    position: relative; width: 46px; height: 46px; border-radius: 15px; margin: 0 auto 12px;
+    background: var(--grad); display: grid; place-items: center;
+    box-shadow: 0 10px 30px rgba(110,125,180,var(--glow-a));
+  }
+  .welcome .beacon-big svg { width: 25px; height: 25px; }
+  .welcome h4 {
+    position: relative; margin: 0 0 6px; font-size: 15px; letter-spacing: -.02em;
+    background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .welcome p { position: relative; margin: 0; font-size: 11px; color: var(--fg-dim); }
+  .welcome .quick { position: relative; display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-top: 13px; }
+  .welcome .quick span {
+    font-size: 10px; font-weight: 650; padding: 4px 11px; border-radius: 999px;
+    border: 1px solid var(--line-soft); color: var(--fg-dim); background: rgba(255,255,255,.045);
+  }
+
+  /* module: send button trio */
+  .btn-row { display: flex; align-items: center; gap: 14px; }
+  .btn-cell { text-align: center; }
+  .send-demo {
+    width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
+  }
+  .send-demo svg { width: 17px; height: 17px; }
+  .sd-flat { background: color-mix(in srgb, var(--fg) 15%, transparent); color: var(--bg); border: 1px solid var(--line-soft); }
+  .sd-grad { background: var(--grad); color: #fff; box-shadow: 0 10px 26px rgba(110,125,180,var(--glow-a)); transition: .25s; cursor: pointer; }
+  .sd-grad:hover { transform: translateY(-2px) scale(1.05); box-shadow: 0 16px 38px rgba(110,125,180,calc(var(--glow-a) * 1.4)); }
+  .sd-stop { background: var(--grad-stop); color: #fff; box-shadow: 0 10px 26px rgba(170,110,140,var(--glow-a)); }
+  .btn-cell label { font-size: 10.5px; color: var(--fg-faint); display: block; margin-top: 6px; }
+
+  /* module: context bar */
+  .ctx { margin-top: 4px; }
+  .ctx-row { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--fg-faint); margin-bottom: 7px; }
+  .ctx-row b { color: var(--fg); font-family: var(--mono); font-size: 10px; }
+  .ctx-track { height: 6px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden; }
+  .ctx-fill {
+    height: 100%; width: 38%; border-radius: 999px; background: var(--grad);
+    box-shadow: 0 0 12px rgba(110,125,180,var(--glow-a));
+  }
+
+  /* module: mode switcher */
+  .modes-demo { display: flex; gap: 7px; }
+  .mode-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 650; padding: 6px 13px; border-radius: 999px;
+    border: 1px solid var(--line-soft); color: var(--fg-dim); background: rgba(255,255,255,.045);
+    transition: .25s;
+  }
+  .mode-pill .dotm { width: 6px; height: 6px; border-radius: 50%; }
+  .mode-pill.on-agent {
+    background: var(--grad-bg); border-color: color-mix(in srgb, var(--c-mcp) 40%, transparent);
+    color: var(--fg); box-shadow: 0 8px 22px rgba(110,125,180,var(--glow-a));
+  }
+  .mode-pill.on-agent .dotm { background: var(--c-sub); box-shadow: 0 0 7px var(--c-sub); }
+  .mode-pill .dotm.p { background: var(--c-wait); }
+  .mode-pill .dotm.a { background: var(--c-edit); }
+
+  /* module: subagent card */
+  .sub-card {
+    border: 1px solid var(--line-soft); border-radius: 13px; padding: 12px 13px;
+    background: rgba(255,255,255,.045);
+  }
+  .sub-head { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 650; }
+  .sub-head .av2 { width: 20px; height: 20px; border-radius: 7px; background: var(--grad); opacity: .85; }
+  .sub-head .st {
+    margin-left: auto; font-size: 9.5px; font-weight: 700; letter-spacing: .05em;
+    color: var(--c-run); background: color-mix(in srgb, var(--c-run) 11%, transparent);
+    border: 1px solid color-mix(in srgb, var(--c-run) 28%, transparent);
+    padding: 2px 8px; border-radius: 999px;
+  }
+  .sub-card p { margin: 8px 0 0; font-size: 11px; color: var(--fg-dim); line-height: 1.6; }
+  .sub-bar { height: 4px; border-radius: 999px; background: rgba(255,255,255,.08); margin-top: 9px; overflow: hidden; }
+  .sub-bar i { display: block; height: 100%; width: 64%; border-radius: 999px; background: var(--grad); }
+
+  /* module: chips semantic */
+  .chip-demo { display: flex; flex-wrap: wrap; gap: 6px; }
+
+  .foot-note {
+    max-width: 1140px; margin: 30px auto 0; padding: 0 18px;
+    color: var(--fg-faint); font-size: 11.5px; line-height: 1.75;
+  }
+  .foot-note b { color: var(--fg-dim); }
+  .foot-note code { font-family: var(--mono); font-size: 10.5px; color: var(--c-read); }
+
+  @media (max-width: 900px) {
+    .hall { grid-template-columns: 1fr; }
+    .gallery { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 620px) {
+    .gallery { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body data-theme="dark" data-lvl="soft">
+
+<div class="mock-bar">
+  <h1>Мокап — <span class="grad-text">«Гавань»-тема</span> для панели Harbor Agents
+    <span class="sub">по умолчанию — спокойный уровень: приглушённые акценты, едва заметное свечение</span>
+  </h1>
+
+  <span class="seg-label">Яркость</span>
+  <div class="seg" id="lvlSeg">
+    <button data-lvl="soft" class="is-active">Спокойная</button>
+    <button data-lvl="mid">Умеренная</button>
+    <button data-lvl="vivid">Яркая</button>
+  </div>
+  <div class="seg" id="themeSeg">
+    <button data-theme="dark" class="is-active">Тёмная</button>
+    <button data-theme="light">Светлая</button>
+  </div>
+
+  <button class="switch is-on" data-fx="aurora"><span class="box">✓</span>Подложка</button>
+  <button class="switch is-on" data-fx="grad"><span class="box">✓</span>Акценты</button>
+  <button class="switch is-on" data-fx="glass"><span class="box">✓</span>Стекло</button>
+  <button class="switch is-on" data-fx="glow"><span class="box">✓</span>Свечение</button>
+  <button class="switch is-on" data-fx="tags"><span class="box">✓</span>Статусы</button>
+  <button class="switch is-on" data-fx="motion"><span class="box">✓</span>Анимации</button>
+</div>
+
+<!-- ─── сейчас / предложение ─────────────────────────────────── -->
+<div class="hall">
+  <!-- NOW -->
+  <div class="hall-col">
+    <div class="col-title">
+      <b>Сейчас</b>
+      <span class="tagline now">нейтральная тема</span>
+      <span>панель сливается с редактором, акцентов нет</span>
+    </div>
+    <div class="panel">
+      <div class="aurora"></div><div class="grid-lines"></div>
+      <div class="panel-head">
+        <span class="brand">
+          <span class="beacon"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2v6M12 22c4.4 0 8-4 8-9 0-3-2-6-4-7-1.3 3-2.3 5-4 5s-2.7-2-4-5c-2 1-4 4-4 7 0 5 3.6 9 8 9Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+          Harbor Agents
+        </span>
+        <span class="sp"><span class="ic">＋</span><span class="ic">⋯</span></span>
+      </div>
+      <div class="agents">
+        <span class="agent is-active"><span class="av"></span>Рефакторинг API</span>
+        <span class="agent"><span class="av"></span>Ревью PR #482</span>
+        <span class="agent"><span class="av"></span>Тесты</span>
+      </div>
+      <div class="feed">
+        <span class="day-chip">Сегодня</span>
+        <div class="msg user">Возьми выделенный код и разнеси на слои, потом прогони тесты</div>
+        <div class="msg bot">
+          Изучил <code>src/payments</code> — вынес роутинг в отдельный слой. Правки в 4 файлах, тесты зелёные.
+          <div class="tools">
+            <span class="tool"><span class="k"></span>read payments.ts</span>
+            <span class="tool"><span class="k"></span>edit router.ts</span>
+            <span class="tool"><span class="k"></span>bash npm test</span>
+            <span class="tool"><span class="k"></span>mcp figma</span>
+          </div>
+          <div class="status-row">
+            <span class="status"><span class="dot"></span>Ход завершён</span>
+            <span class="status"><span class="dot"></span>1m 12s</span>
+          </div>
+        </div>
+        <div class="typing"><i></i><i></i><i></i></div>
+      </div>
+      <div class="composer-wrap">
+        <div class="composer">
+          <div class="ph">Спросите что-нибудь…</div>
+          <div class="composer-foot">
+            <span class="foot-pill mode-plan">Plan</span>
+            <span class="foot-pill">gpt-5.2-codex</span>
+            <span class="send"><svg viewBox="0 0 24 24" fill="none"><path d="M4 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AFTER -->
+  <div class="hall-col">
+    <div class="col-title">
+      <b>Предложение</b>
+      <span class="tagline new">гавань-тема</span>
+      <span>уровень яркости и эффекты — переключателями сверху</span>
+    </div>
+    <div class="panel fx-aurora fx-grad fx-glass fx-glow fx-tags fx-motion" id="afterPanel">
+      <div class="aurora"></div><div class="grid-lines"></div>
+      <div class="panel-head">
+        <span class="brand">
+          <span class="beacon"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2v6M12 22c4.4 0 8-4 8-9 0-3-2-6-4-7-1.3 3-2.3 5-4 5s-2.7-2-4-5c-2 1-4 4-4 7 0 5 3.6 9 8 9Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+          Harbor Agents
+        </span>
+        <span class="sp"><span class="ic">＋</span><span class="ic">⋯</span></span>
+      </div>
+      <div class="agents">
+        <span class="agent is-active"><span class="av"></span>Рефакторинг API</span>
+        <span class="agent"><span class="av"></span>Ревью PR #482</span>
+        <span class="agent"><span class="av"></span>Тесты</span>
+      </div>
+      <div class="feed">
+        <span class="day-chip">Сегодня</span>
+        <div class="msg user">Возьми выделенный код и разнеси на слои, потом прогони тесты</div>
+        <div class="msg bot">
+          Изучил <code>src/payments</code> — вынес роутинг в отдельный слой. Правки в 4 файлах, тесты зелёные.
+          <div class="tools">
+            <span class="tool t-read"><span class="k"></span>read payments.ts</span>
+            <span class="tool t-edit"><span class="k"></span>edit router.ts</span>
+            <span class="tool t-bash"><span class="k"></span>bash npm test</span>
+            <span class="tool t-mcp"><span class="k"></span>mcp figma</span>
+          </div>
+          <div class="status-row">
+            <span class="status s-run"><span class="dot"></span>Ход завершён</span>
+            <span class="status s-sub"><span class="dot"></span>Субагент ×2</span>
+            <span class="status s-wait"><span class="dot"></span>Ждёт ответа</span>
+          </div>
+        </div>
+        <div class="typing"><i></i><i></i><i></i></div>
+      </div>
+      <div class="composer-wrap">
+        <div class="composer">
+          <div class="ph">Спросите что-нибудь…</div>
+          <div class="composer-foot">
+            <span class="foot-pill mode-plan">Plan</span>
+            <span class="foot-pill">gpt-5.2-codex</span>
+            <span class="send"><svg viewBox="0 0 24 24" fill="none"><path d="M4 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ─── галерея модулей ──────────────────────────────────────── -->
+<div class="gallery">
+
+  <div class="g-card glowcard">
+    <h3>1. Пустой экран — «маяк гавани»</h3>
+    <span class="where">.chat-welcome</span>
+    <div class="welcome">
+      <div class="aur"></div>
+      <div class="beacon-big">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M12 2v6M12 22c4.4 0 8-4 8-9 0-3-2-6-4-7-1.3 3-2.3 5-4 5s-2.7-2-4-5c-2 1-4 4-4 7 0 5 3.6 9 8 9Z" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </div>
+      <h4>Гавань открыта</h4>
+      <p>Первый ход — с выделения, файла или Figma-ссылки</p>
+      <div class="quick"><span>Agent</span><span>Plan</span><span>Ask</span></div>
+    </div>
+    <p class="hint">Логотип-маяк и очень мягкое свечение вместо серого текста. При выключенной «яркости» — почти монохром.</p>
+  </div>
+
+  <div class="g-card glowcard">
+    <h3>2. Кнопка Send: плоская → градиент</h3>
+    <span class="where">button.primary</span>
+    <div class="btn-row">
+      <div class="btn-cell">
+        <div class="send-demo sd-flat"><svg viewBox="0 0 24 24" fill="none"><path d="M4 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <label>сейчас</label>
+      </div>
+      <div class="btn-cell">
+        <div class="send-demo sd-grad"><svg viewBox="0 0 24 24" fill="none"><path d="M4 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <label>отправить</label>
+      </div>
+      <div class="btn-cell">
+        <div class="send-demo sd-stop"><svg viewBox="0 0 24 24" fill="none"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg></div>
+        <label>стоп (ход идёт)</label>
+      </div>
+    </div>
+    <p class="hint">На спокойном уровне градиент приглушённый, свечение минимальное. Стоп — тёплый приглушённый, не «пожарная кнопка».</p>
+  </div>
+
+  <div class="g-card glowcard">
+    <h3>3. Индикатор контекста</h3>
+    <span class="where">индикатор context window</span>
+    <div class="ctx">
+      <div class="ctx-row"><span>Контекст</span><b>76k / 200k · 38%</b></div>
+      <div class="ctx-track"><div class="ctx-fill"></div></div>
+      <div class="ctx-row" style="margin:8px 0 0"><span>прогресс спеки SDD</span><b>4 / 7</b></div>
+      <div class="ctx-track"><div class="ctx-fill" style="width:57%"></div></div>
+    </div>
+    <p class="hint">Градиентная заливка вместо серой полосы; ринг прогресса спеки — в той же палитре.</p>
+  </div>
+
+  <div class="g-card glowcard">
+    <h3>4. Переключатель режимов</h3>
+    <span class="where">.composer-footer · mode pill</span>
+    <div class="modes-demo">
+      <span class="mode-pill on-agent"><span class="dotm"></span>Agent</span>
+      <span class="mode-pill"><span class="dotm p"></span>Plan</span>
+      <span class="mode-pill"><span class="dotm a"></span>Ask</span>
+    </div>
+    <p class="hint">Активный режим — пилюля с мягким градиентным фоном. Цвета Plan/Ask из panel.css сохраняются.</p>
+  </div>
+
+  <div class="g-card glowcard">
+    <h3>5. Карточка субагентов</h3>
+    <span class="where">карточка субагентов · .tl-card</span>
+    <div class="sub-card">
+      <div class="sub-head"><span class="av2"></span>Исследователь edge-cases<span class="st">в работе</span></div>
+      <p>Проверяет поведение при пустом списке платежей и повторных запросах.</p>
+      <div class="sub-bar"><i></i></div>
+    </div>
+    <p class="hint">Градиентный аватар и прогресс, спокойный статус. Свечение карточки при наведении — еле заметное.</p>
+  </div>
+
+  <div class="g-card glowcard">
+    <h3>6. Семантические чипы инструментов</h3>
+    <span class="where">chips инструментов в ленте</span>
+    <div class="chip-demo">
+      <span class="tool t-read"><span class="k"></span>read</span>
+      <span class="tool t-edit"><span class="k"></span>edit</span>
+      <span class="tool t-bash"><span class="k"></span>bash</span>
+      <span class="tool t-mcp"><span class="k"></span>mcp</span>
+    </div>
+    <div class="chip-demo" style="margin-top:8px">
+      <span class="status s-run"><span class="dot"></span>Выполняется</span>
+      <span class="status s-wait"><span class="dot"></span>Ждёт ответа</span>
+      <span class="status s-sub"><span class="dot"></span>Субагент ×2</span>
+    </div>
+    <p class="hint">Цвет = тип инструмента, но приглушённый: различаются скорее оттенком, чем яркостью. Видны боковым зрением.</p>
+  </div>
+</div>
+
+<p class="foot-note">
+  <b>Как это ложится на panel.css:</b> три уровня яркости — это смена значений нескольких токенов
+  (<code>--grad</code>, палитра чипов, прозрачность подложки и свечения) без изменения раскладки и плотности.
+  Всё строится на <code>color-mix()</code> поверх <code>--vscode-*</code>, поэтому светлые и тёмные темы редактора продолжают работать.
+  По умолчанию — <b>спокойный уровень</b>: цвет только там, где несёт смысл (статусы, типы инструментов, активный режим),
+  свечение почти не видно. Уровень переключается настройкой, например <code>agentPanel.appearance.vivid</code> (off / soft / vivid).
+</p>
+
+<script>
+  // тема
+  document.getElementById('themeSeg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    document.body.dataset.theme = b.dataset.theme;
+    document.querySelectorAll('#themeSeg button').forEach(x => x.classList.toggle('is-active', x === b));
+  });
+
+  // уровень яркости
+  document.getElementById('lvlSeg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    document.body.dataset.lvl = b.dataset.lvl;
+    document.querySelectorAll('#lvlSeg button').forEach(x => x.classList.toggle('is-active', x === b));
+  });
+
+  // переключатели эффектов
+  const after = document.getElementById('afterPanel');
+  document.querySelectorAll('.switch[data-fx]').forEach(sw => {
+    sw.addEventListener('click', () => {
+      const on = sw.classList.toggle('is-on');
+      sw.querySelector('.box').textContent = on ? '✓' : '';
+      after.classList.toggle('fx-' + sw.dataset.fx, on);
+    });
+  });
+
+  // свечение за курсором на карточках
+  document.querySelectorAll('.glowcard').forEach(card => {
+    card.addEventListener('pointermove', e => {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+      card.style.setProperty('--my', (e.clientY - r.top) + 'px');
+    });
+  });
+</script>
+</body>
+</html>

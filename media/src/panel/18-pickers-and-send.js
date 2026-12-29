@@ -1,6 +1,6 @@
   import { panelState } from "./lib/panel-state.js";
   import { host, state, t } from "./01-bootstrap-i18n.js";
-  import { attachPreviewEl, chatScreen, composerDropHintEl, composerEl, composerPlanActionsEl, composerPlusBtn, composerPlusEl, composerPlusMenu, composerScmActionsEl, composerWrapEl, mentionMenuEl, messageQueueEl, messagesEl, modeLabel, modelLabel, modelMenu, modelPicker, modelTrigger, modeMenu, modePicker, modeTrigger, promptEl, promptSuggestionRequested, reasonLabel, reasonMenu, reasonPicker, reasonTrigger, selectionPreviewEl, sendBtn } from "./02-dom-refs.js";
+  import { attachPreviewEl, chatScreen, composerDockAnchor, composerDropHintEl, composerEl, composerPlanActionsEl, composerPlusBtn, composerPlusEl, composerPlusMenu, composerScmActionsEl, composerWrapEl, mentionMenuEl, messageQueueEl, messagesEl, modeLabel, modelLabel, modelMenu, modelPicker, modelTrigger, modeMenu, modePicker, modeTrigger, promptEl, promptSuggestionRequested, reasonLabel, reasonMenu, reasonPicker, reasonTrigger, selectionPreviewEl, sendBtn } from "./02-dom-refs.js";
   import { CHECK_ICON, DEFAULT_MODELS, HEART_ICON, localizeModeMeta, runStartedAtByChat } from "./04-i18n-apply.js";
   import { attachmentPayload, buildMessageWithMentions, buildMessageWithSelections, clearPendingAttachments, clearPendingMentions, clearPendingSelections, clearPromptSuggestion, composerHasContent, enqueueComposerMessage, parseSlashCommand, removePendingAttachment, removePendingMention, removePendingSelection, removeQueuedMessage, restoreQueuedMessage, sendQueuedMessageNow, setPromptBasePlaceholder, tryDrainQueue, updateSendButton } from "./05-composer-core.js";
   import { closeImgLightbox, closeMentionMenu, closeSlashMenu, extractDropUris, imgLightboxEl, ingestDroppedFiles, isDesktopShell, isFileDrag, mentionOpen, mentionTarget, pickDesktopFiles } from "./07-composer-dom.js";
@@ -1018,7 +1018,7 @@
     el.className = "composer-risk-notice";
     el.setAttribute("role", "alert");
     el.hidden = true;
-    wrap.insertBefore(el, composerEl && composerEl.parentElement === wrap ? composerEl : wrap.firstChild);
+    wrap.insertBefore(el, composerEl && composerEl.parentElement === wrap ? composerDockAnchor() : wrap.firstChild);
     composerRiskNoticeEl = el;
     return el;
   }

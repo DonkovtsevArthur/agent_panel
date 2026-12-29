@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Варианты вывода текста — инлайн-код</title>
+<style>
+  :root {
+    --fg: #1f2328;
+    --muted: #6a737d;
+    --bg: #ffffff;
+    --page: #f4f5f7;
+    --accent: #1f6feb;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --radius-xs: 3px;
+  }
+  body {
+    margin: 0;
+    padding: 28px;
+    background: var(--page);
+    color: var(--fg);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  h1 { font-size: 18px; margin: 0 0 18px; }
+  .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); align-items: start; }
+  .card {
+    background: var(--bg);
+    border: 1px solid #e1e4e8;
+    border-radius: 8px;
+    padding: 18px 20px 22px;
+  }
+  .card > h2 { font-size: 14px; margin: 0 0 4px; }
+  .card > .hint { color: var(--muted); font-size: 12px; margin: 0 0 14px; }
+  ol.steps { margin: 0; padding-left: 22px; }
+  ol.steps > li { margin-bottom: 6px; }
+  ol.steps > li > b { font-weight: 600; }
+  p { margin: 0 0 8px; }
+  .arrow { color: var(--muted); }
+
+  /* ---- A: текущее ---- */
+  .variant-a ol.steps { line-height: 1.5; }
+  .variant-a .code {
+    font-family: var(--mono);
+    font-size: 0.92em;
+    padding: 1px 6px;
+    border-radius: var(--radius-xs);
+    background: rgba(31, 35, 40, 8%);
+    border: 1px solid rgba(31, 35, 40, 10%);
+  }
+
+  /* ---- B: тихий код ---- */
+  .variant-b ol.steps { line-height: 1.55; }
+  .variant-b .code {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    padding: 0 4px;
+    border-radius: var(--radius-xs);
+    background: rgba(31, 35, 40, 5%);
+    border: none;
+    color: rgba(31, 35, 40, 88%);
+    overflow-wrap: anywhere;
+  }
+
+  /* ---- C: тихий код + файлы-ссылки + воздух + подпункты ---- */
+  .variant-c ol.steps { line-height: 1.6; padding-left: 26px; }
+  .variant-c ol.steps > li { margin-bottom: 14px; padding-left: 4px; }
+  .variant-c .code {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    padding: 0 3px;
+    border-radius: var(--radius-xs);
+    background: rgba(31, 35, 40, 5%);
+    border: none;
+    color: rgba(31, 35, 40, 88%);
+    overflow-wrap: anywhere;
+  }
+  .variant-c a.file {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-color: rgba(31, 111, 235, 35%);
+    text-underline-offset: 2px;
+  }
+  .variant-c a.file:hover { text-decoration-color: var(--accent); }
+  .variant-c ul.sub { margin: 6px 0 0; padding-left: 18px; }
+  .variant-c ul.sub > li { margin-bottom: 3px; }
+
+  /* маленькая отметка A/B/C на карточке */
+  .tag {
+    display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: .04em;
+    padding: 1px 6px; border-radius: 4px; margin-right: 6px; vertical-align: 1px;
+  }
+  .tag.a { background: #ffe9e9; color: #b42318; }
+  .tag.b { background: #e8f1ff; color: #1f6feb; }
+  .tag.c { background: #e7f6ec; color: #1a7f37; }
+</style>
+</head>
+<body>
+<h1>Как выводится текст — три варианта (на примере вашего скриншота)</h1>
+
+<div class="grid">
+
+  <!-- ================= A ================= -->
+  <section class="card variant-a">
+    <h2><span class="tag a">A</span>Сейчас</h2>
+    <p class="hint">Пилюля с рамкой и фоном 8% на каждом идентификаторе — код спорит с текстом.</p>
+    <ol class="steps">
+      <li><b>Авторизация (Keycloak).</b> Если в cookies есть актуальные <span class="code">accessToken</span> / <span class="code">refreshToken</span> — они поднимаются в <span class="code">$keycloakTokens</span>. Иначе <span class="code">keycloakInitCustomFx</span> уводит на Keycloak (<span class="code">client_id=briefings-main</span>, <span class="code">response_mode=fragment</span>, <span class="code">response_type=code</span>, <span class="code">scope=openid</span>), вернувшийся <span class="code">#code</span> меняется на токены в <span class="code">keycloakGetTokenFx</span>. Токены пишутся в cookies, <span class="code">$auth</span> становится <span class="code">true</span>.</li>
+      <li><b>Гейты рендера.</b> <span class="code">$auth === false</span> → <span class="code">null</span> (пустой экран). <span class="code">$isAccessResourcesError</span> → <span class="code">ErrorPage 403</span>. Иначе <span class="code">ErrorBoundary</span> → <span class="code">SkeletonProvider</span> → <span class="code">ThemeProvider</span> → <span class="code">Layout</span>.</li>
+      <li><b>HTTP.</b> <span class="code">fetchApi</span> строит URL от <span class="code">/proxyAPI/backend</span> (dev, через Vite-прокси) или <span class="code">&lt;origin&gt;/backend</span> (prod), подставляет <span class="code">Authorization: Bearer</span>, отменяет дубли GET через <span class="code">abortController</span> (ключ — путь без query). 401 → <span class="code">tokenManager.handleTokenRefresh()</span> (single-flight: один refresh на все параллельные запросы, <span class="code">refreshPromise</span>) → повтор запроса; если refresh неактуален/протух — <span class="code">resetKeycloakTokenFx</span> → сброс токенов → <span class="code">authStart</span> → новый вход. Прочие ошибки → <span class="code">parseApiError</span> / <span class="code">handleApiError</span> → <span class="code">ApiError</span> + уведомление.</li>
+    </ol>
+  </section>
+
+  <!-- ================= B ================= -->
+  <section class="card variant-b">
+    <h2><span class="tag b">B</span>Тихий код</h2>
+    <p class="hint">Без рамки, фон 5%, компактнее — код остаётся, но не перетягивает внимание.</p>
+    <ol class="steps">
+      <li><b>Авторизация (Keycloak).</b> Если в cookies есть актуальные <span class="code">accessToken</span> / <span class="code">refreshToken</span> — они поднимаются в <span class="code">$keycloakTokens</span>. Иначе <span class="code">keycloakInitCustomFx</span> уводит на Keycloak (<span class="code">client_id=briefings-main</span>, <span class="code">response_mode=fragment</span>, <span class="code">response_type=code</span>, <span class="code">scope=openid</span>), вернувшийся <span class="code">#code</span> меняется на токены в <span class="code">keycloakGetTokenFx</span>. Токены пишутся в cookies, <span class="code">$auth</span> становится <span class="code">true</span>.</li>
+      <li><b>Гейты рендера.</b> <span class="code">$auth === false</span> → <span class="code">null</span> (пустой экран). <span class="code">$isAccessResourcesError</span> → <span class="code">ErrorPage 403</span>. Иначе <span class="code">ErrorBoundary</span> → <span class="code">SkeletonProvider</span> → <span class="code">ThemeProvider</span> → <span class="code">Layout</span>.</li>
+      <li><b>HTTP.</b> <span class="code">fetchApi</span> строит URL от <span class="code">/proxyAPI/backend</span> (dev, через Vite-прокси) или <span class="code">&lt;origin&gt;/backend</span> (prod), подставляет <span class="code">Authorization: Bearer</span>, отменяет дубли GET через <span class="code">abortController</span> (ключ — путь без query). 401 → <span class="code">tokenManager.handleTokenRefresh()</span> (single-flight: один refresh на все параллельные запросы, <span class="code">refreshPromise</span>) → повтор запроса; если refresh неактуален/протух — <span class="code">resetKeycloakTokenFx</span> → сброс токенов → <span class="code">authStart</span> → новый вход. Прочие ошибки → <span class="code">parseApiError</span> / <span class="code">handleApiError</span> → <span class="code">ApiError</span> + уведомление.</li>
+    </ol>
+  </section>
+
+  <!-- ================= C ================= -->
+  <section class="card variant-c">
+    <h2><span class="tag c">C</span>Тихий код + файлы-ссылки + воздух</h2>
+    <p class="hint">То же самое, но файлы — ссылки, между пунктами воздух, длинная цепочка разбита на подпункты.</p>
+    <ol class="steps">
+      <li><b>Авторизация (Keycloak).</b> Если в cookies есть актуальные <span class="code">accessToken</span> / <span class="code">refreshToken</span> — они поднимаются в <span class="code">$keycloakTokens</span>. Иначе <span class="code">keycloakInitCustomFx</span> уводит на Keycloak (<span class="code">client_id=briefings-main</span>, <span class="code">response_mode=fragment</span>, <span class="code">response_type=code</span>, <span class="code">scope=openid</span>), вернувшийся <span class="code">#code</span> меняется на токены в <span class="code">keycloakGetTokenFx</span>. Токены пишутся в cookies, <span class="code">$auth</span> становится <span class="code">true</span>.</li>
+      <li><b>Гейты рендера.</b> <span class="code">$auth === false</span> → <span class="code">null</span> (пустой экран). <span class="code">$isAccessResourcesError</span> → <span class="code">ErrorPage 403</span>. Иначе <span class="code">ErrorBoundary</span> → <span class="code">SkeletonProvider</span> → <span class="code">ThemeProvider</span> → <span class="code">Layout</span>.</li>
+      <li><b>HTTP.</b> <span class="code">fetchApi</span> строит URL от <span class="code">/proxyAPI/backend</span> (dev, через Vite-прокси) или <span class="code">&lt;origin&gt;/backend</span> (prod), подставляет <span class="code">Authorization: Bearer</span>, отменяет дубли GET через <span class="code">abortController</span> (ключ — путь без query).
+        <ul class="sub">
+          <li><b>401</b> → <span class="code">tokenManager.handleTokenRefresh()</span> (single-flight: один refresh на все параллельные запросы, <span class="code">refreshPromise</span>) → повтор запроса.</li>
+          <li><b>Refresh протух</b> → <span class="code">resetKeycloakTokenFx</span> → сброс токенов → <span class="code">authStart</span> → новый вход.</li>
+          <li><b>Прочие ошибки</b> → <span class="code">parseApiError</span> / <span class="code">handleApiError</span> → <span class="code">ApiError</span> + уведомление.</li>
+        </ul>
+      </li>
+      <li><b>Окружение.</b> Роуты всегда с <span class="code">/new</span> (<span class="code">MAIN_PATH</span> в <a class="file" href="#">paths.ts</a>).</li>
+    </ol>
+  </section>
+
+</div>
+</body>
+</html>

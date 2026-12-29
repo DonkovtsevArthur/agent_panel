@@ -202,15 +202,16 @@ test("plugin auth.mjs fails loudly when the SSO is unreachable", { skip: !hasPlu
 });
 
 /** Minimal Keycloak device-flow endpoints: /auth/device then /token. */
-function startLoginSso() {
+function startLoginSso(tokenBehaviour) {
   const requests = [];
+  let tokenCalls = 0;
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
     req.on("end", () => {
       const params = new URLSearchParams(body);
       requests.push({ url: req.url, params: Object.fromEntries(params) });
-      res.writeHead(200, { "content-type": "application/json" });
+      res.setHeader("content-type", "application/json");
       if (req.url.includes("/auth/device")) {
         res.end(
           JSON.stringify({
@@ -222,13 +223,18 @@ function startLoginSso() {
         );
         return;
       }
-      res.end(
-        JSON.stringify({
-          access_token: fakeJwt({ sub: "u1", email: "user@example.com" }),
-          refresh_token: "refresh-1",
-          expires_in: 1800,
-        })
-      );
+      const answer = tokenBehaviour
+        ? tokenBehaviour(params, (tokenCalls += 1))
+        : {
+            status: 200,
+            json: {
+              access_token: fakeJwt({ sub: "u1", email: "user@example.com" }),
+              refresh_token: "refresh-1",
+              expires_in: 1800,
+            },
+          };
+      res.statusCode = answer.status;
+      res.end(JSON.stringify(answer.json));
     });
   });
   return new Promise((resolve) => {
@@ -269,6 +275,126 @@ test("plugin login.mjs runs the device flow with PKCE and writes the session", {
     assert.equal(stored.access, fakeJwt({ sub: "u1", email: "user@example.com" }));
     assert.equal(stored.refresh, "refresh-1");
     assert.equal(stored.email, "user@example.com");
+  } finally {
+    await sso.close();
+  }
+});
+
+test("plugin auth.mjs rotates a live token when the host asks --force (401 retry)", { skip: !hasPlugin }, async () => {
+  const store = tempStore({
+    access: "live-token",
+    refresh: "refresh-1",
+    expires: Date.now() + 30 * 60_000,
+  });
+  const sso = await startSso(() => ({
+    status: 200,
+    json: {
+      access_token: "rotated-token",
+      refresh_token: "refresh-2",
+      expires_in: 1800,
+    },
+  }));
+  try {
+    const run = await runAuth(store.file, { GENNADIY_SSO_URL: sso.url }, [
+      "--force",
+    ]);
+    assert.equal(run.code, 0, run.stderr);
+    assert.equal(JSON.parse(run.stdout).access, "rotated-token");
+    assert.equal(store.read().access, "rotated-token");
+    assert.equal(sso.requests.length, 1);
+  } finally {
+    await sso.close();
+  }
+});
+
+test("plugin auth.mjs reads the CLI store under XDG_DATA_HOME when HARBOR_AUTH_STORE is unset", { skip: !hasPlugin }, async () => {
+  // Store path ownership moved out of the host: the plugin knows its own
+  // store (`$XDG_DATA_HOME/gennadiy/auth.json`, the `gennadiy auth login`
+  // CLI store) and the host only passes HARBOR_AUTH_STORE through when the
+  // user set one.
+  const dataHome = fs.mkdtempSync(path.join(os.tmpdir(), "gennadiy-xdg-"));
+  const expires = Date.now() + 30 * 60_000;
+  fs.mkdirSync(path.join(dataHome, "gennadiy"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dataHome, "gennadiy", "auth.json"),
+    JSON.stringify({ keycloak: { access: "xdg-token", expires } })
+  );
+  const run = await new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      [authScript],
+      {
+        cwd: pluginDir,
+        env: {
+          PATH: process.env.PATH,
+          HOME: SCRATCH_HOME,
+          XDG_DATA_HOME: dataHome,
+        },
+        timeout: 15000,
+      },
+      (error, stdout, stderr) =>
+        resolve({ code: error ? (error.code ?? 1) : 0, stdout, stderr })
+    );
+  });
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), {
+    access: "xdg-token",
+    expiresAt: expires,
+  });
+});
+
+test("plugin login.mjs polls through authorization_pending then stores the session", { skip: !hasPlugin }, async () => {
+  const store = tempStore({});
+  const sso = await startLoginSso((_params, call) =>
+    call < 2
+      ? { status: 400, json: { error: "authorization_pending" } }
+      : {
+          status: 200,
+          json: {
+            access_token: fakeJwt({ sub: "u1", email: "user@example.com" }),
+            refresh_token: "refresh-1",
+            expires_in: 1800,
+          },
+        }
+  );
+  try {
+    const run = await runLogin(store.file, { GENNADIY_SSO_URL: sso.url });
+    assert.equal(run.code, 0, run.stderr);
+    assert.ok(
+      sso.requests.filter((r) => r.url.includes("/token")).length >= 2,
+      "the token endpoint must be polled while authorization_pending"
+    );
+    assert.equal(store.read().refresh, "refresh-1");
+  } finally {
+    await sso.close();
+  }
+});
+
+test("plugin login.mjs reports an expired confirmation code", { skip: !hasPlugin }, async () => {
+  const store = tempStore({});
+  const sso = await startLoginSso(() => ({
+    status: 400,
+    json: { error: "expired_token" },
+  }));
+  try {
+    const run = await runLogin(store.file, { GENNADIY_SSO_URL: sso.url });
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /expired/);
+  } finally {
+    await sso.close();
+  }
+});
+
+test("plugin login.mjs reports a cancelled sign-in", { skip: !hasPlugin }, async () => {
+  const store = tempStore({});
+  const sso = await startLoginSso(() => ({
+    status: 400,
+    json: { error: "access_denied" },
+  }));
+  try {
+    const run = await runLogin(store.file, { GENNADIY_SSO_URL: sso.url });
+    assert.equal(run.code, 1);
+    assert.match(run.stderr, /cancelled/i);
   } finally {
     await sso.close();
   }

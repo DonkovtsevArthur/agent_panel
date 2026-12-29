@@ -40,7 +40,6 @@ export type WebviewToHost =
    * (JCEF OSR can lose `executeJavaScript`) stop retrying.
    */
   | { type: "initApplied"; surface?: "panel" | "settings" }
-  | { type: "copyBrief"; text: string }
   | {
       type: "send";
       text: string;
@@ -81,7 +80,6 @@ export type WebviewToHost =
       /** Explicit branch-deletion choice for `remove`. */
       deleteBranch?: boolean;
     }
-  | { type: "worktreeStatusRequest"; chatId?: string }
   | { type: "openAgent"; agentId: string }
   | { type: "showAgents" }
   | { type: "showArchive" }
@@ -102,6 +100,8 @@ export type WebviewToHost =
       chatId?: string;
     }
   | { type: "openFile"; path: string; line?: number }
+  /** HTML-артефакт (render_artifact): открыть в системном браузере, не в IDE. */
+  | { type: "openArtifact"; path: string }
   | { type: "openFileDiff"; path: string }
   | {
       type: "openPlanMarkdown";
@@ -116,10 +116,8 @@ export type WebviewToHost =
       fallbackText?: string;
     }
   | { type: "commitAndPush"; paths: string[] }
-  | { type: "discardChanges"; paths: string[] }
   | { type: "openScm" }
   | { type: "openExternal"; url: string }
-  | { type: "pickModel" }
   | { type: "pickAttachments"; imagesOnly?: boolean }
   | { type: "attachUris"; uris: string[]; dropId?: string }
   | { type: "attachFiles"; files: IncomingAttachment[] }
@@ -167,19 +165,14 @@ export type WebviewToHost =
     }
   | { type: "mcpDeleteServer"; id: string }
   | { type: "mcpSetEnabled"; id: string; enabled: boolean }
-  | { type: "mcpConnectServer"; id: string }
   | { type: "skillsRefreshList" }
-  | { type: "skillsSetMasterEnabled"; enabled: boolean }
-  | { type: "skillsSetEnabled"; name: string; enabled: boolean }
   | {
       type: "skillsSetSourceEnabled";
       source: "workspace" | "global" | "extra";
       enabled: boolean;
       path?: string;
     }
-  | { type: "skillsAddDirectory"; path: string }
   | { type: "skillsRemoveDirectory"; path: string }
-  | { type: "skillsPickDirectory" }
   | { type: "skillsOpenPath"; path: string }
   | { type: "pluginsRefreshList" }
   | { type: "pluginsInstall"; spec: string; scope: "global" | "workspace" }
@@ -187,6 +180,12 @@ export type WebviewToHost =
   | { type: "pluginsUninstall"; name: string }
   | { type: "pluginsOpenPath"; path: string }
   | { type: "pluginsSaveSettings"; name: string; values: Record<string, unknown> }
+  | {
+      /** Read a custom notification sound file as a data URL (panel sound settings). */
+      type: "soundFileRead";
+      requestId: string;
+      path: string;
+    }
   | {
       type: "listProviderModels";
       requestId: string;
@@ -244,10 +243,6 @@ export type WebviewToHost =
    */
   | { type: "gennadiyLogin"; providerId?: string }
   // --- VS Code host surface ---
-  /** Re-read the user slash-command directory (.harbor/commands). */
-  | { type: "slashCommandsRefresh" }
-  /** Toggle the fullscreen editor chat tab. */
-  | { type: "toggleFullscreen" }
   /** The user answered a tool-approval prompt. */
   | { type: "toolApprovalResult"; requestId: string; approved: boolean }
   /**
@@ -351,6 +346,24 @@ export interface UiStatusLike {
 }
 
 /**
+ * Panel color theme: `auto` follows the IDE theme, `dark` / `light` force
+ * one palette (Settings → Appearance).
+ */
+export type UiAppearanceTheme = "auto" | "dark" | "light";
+
+/**
+ * Panel accent brightness: `soft` (calm, near-monochrome accents) or
+ * `mid` (the moderate gradient accents from the mockup).
+ */
+export type UiAppearanceBrightness = "soft" | "mid";
+
+/**
+ * Panel backdrop: `aurora` paints the soft glow + grid wash behind the chat
+ * (as on the landing page), `none` keeps the plain editor background.
+ */
+export type UiAppearanceBackdrop = "aurora" | "none";
+
+/**
  * The large state snapshot the webview gets on `init` and `showChat`. Both
  * messages are built from the same fields, so they share this shape.
  */
@@ -377,6 +390,12 @@ export interface ChatSurfaceState {
   fontSize?: number;
   /** Chat column width override in px; 0 / absent = the CSS default. */
   chatMaxWidth?: number;
+  /** Panel theme override (Settings → Appearance); absent = `auto`. */
+  appearanceTheme?: UiAppearanceTheme;
+  /** Panel accent brightness (Settings → Appearance); absent = `soft`. */
+  appearanceBrightness?: UiAppearanceBrightness;
+  /** Panel backdrop (Settings → Appearance); absent = `aurora`. */
+  appearanceBackdrop?: UiAppearanceBackdrop;
   scrollTop?: number;
   highlightMessageIndex?: number;
   branches?: unknown[];
@@ -410,6 +429,12 @@ export type HostToWebview =
     }
   | { type: "uiFontSize"; fontSize: number }
   | { type: "uiChatMaxWidth"; chatMaxWidth: number }
+  | {
+      type: "uiAppearance";
+      appearanceTheme?: UiAppearanceTheme;
+      appearanceBrightness?: UiAppearanceBrightness;
+      appearanceBackdrop?: UiAppearanceBackdrop;
+    }
   | {
       type: "agentsList";
       agents: UiAgentLike[];
@@ -456,9 +481,18 @@ export type HostToWebview =
     }
   | { type: "assistantStreamClear"; chatId?: string }
   | { type: "reasoning"; text: string; chatId?: string }
-  // --- core turn-event forwarding (VS Code `handleCoreEvent`) ---
-  // Same payloads as `step` / `assistantDelta` / `reasoning`; the panel routes
-  // them into the same handlers, so a turn may arrive over either path.
+  // --- core turn-event forwarding ---
+  //
+  // FORMAT DRIFT (kept deliberately; unification is a separate task): the turn
+  // event stream is declared in TWO wire formats — `turnStep` / `turnDelta` /
+  // `turnReasoning` (VS Code core `turn.*` event forwarding) and `step` /
+  // `assistantDelta` / `reasoning` (the direct stream produced by the headless
+  // host and the VS Code turn runner). Both are legal: the panel routes each
+  // pair into the same handler (media/src/panel/20-message-router.js has paired
+  // `case`s), so one turn may arrive in either format. Do NOT unify them here.
+  // NEW CODE MUST USE `step` / `assistantDelta` / `reasoning` — every live host
+  // produces that format today (VS Code turn runner, headless host, JetBrains
+  // bridge relays `assistantDelta`), so it is the de-facto main line.
   | {
       type: "turnStep";
       stepId?: string;
@@ -583,6 +617,17 @@ export type HostToWebview =
       error?: string;
     }
   | {
+      type: "soundFileData";
+      requestId: string;
+      ok: boolean;
+      dataUrl?: string;
+      error?: string;
+    }
+  | {
+      type: "soundPrefsUpdated";
+      prefs: Record<string, unknown>;
+    }
+  | {
       type: "providerModelsListed";
       requestId: string;
       providerId: string;
@@ -650,8 +695,6 @@ export type HostToWebview =
   | { type: "discardStarted"; chatId?: string }
   /** SCM discard aborted (no chat, a run is active, or the user kept changes). */
   | { type: "discardCancelled"; chatId?: string }
-  /** Chat history wiped; the panel must reset feed + composer state. */
-  | { type: "cleared"; chatId?: string }
   /**
    * `ask_question` tool: render the interactive question card above the
    * composer. The panel answers with `askQuestionResult`.
@@ -752,7 +795,18 @@ export type SidecarMethod =
   | "mcp.refresh"
   | "commit.andPush"
   | "commit.message"
-  | "webview.handle";
+  | "webview.handle"
+  // --- sidecar plumbing used by the desktop host / JetBrains shell ---
+  /** Reveal the chat panel for the current workspace. */
+  | "webview.reveal"
+  /** Proxy one HTTP fetch through the Node sidecar (browser proxy). */
+  | "browser.proxy"
+  /** Reply to a `host.ideRequest` notification (code_nav / rename_symbol). */
+  | "ide.response"
+  /** Scheduled turn (desktop scheduler) — `turn.start` plus task identity. */
+  | "scheduler.turn"
+  /** Abort one scheduled run by `taskId`. */
+  | "scheduler.abort";
 
 export type SidecarEventName =
   | "turn.step"
@@ -761,8 +815,21 @@ export type SidecarEventName =
   | "turn.review"
   | "turn.idle"
   | "turn.failed"
+  /**
+   * Second `turn.start` while a turn is already running: the request is
+   * rejected with `code: "turnBusy"` and the running turn is NOT aborted —
+   * the host decides (`turn.abort` or wait for `turn.idle`).
+   */
+  | "turn.busy"
   | "hostToWebview"
-  | "vfs.refresh";
+  | "vfs.refresh"
+  // --- host.* notifications: the sidecar asks the IDE host to act ---
+  /** Open a URL in the system browser. */
+  | "host.openExternal"
+  /** Run a tool-approval prompt; answered as the `toolApprovalResult` message. */
+  | "host.requestToolApproval"
+  /** IDE-side request (code_nav / rename_symbol) — answered with `ide.response`. */
+  | "host.ideRequest";
 
 export interface SidecarRequest {
   jsonrpc: "2.0";

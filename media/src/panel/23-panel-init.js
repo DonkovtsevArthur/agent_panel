@@ -17,6 +17,7 @@
   import { init06JetbrainsPolyfills } from "./06-jetbrains-polyfills.js";
   import { init07ComposerDom } from "./07-composer-dom.js";
   import { init09TimelineTools } from "./09-timeline-tools.js";
+  import { init16Diagrams } from "./16b-diagrams.js";
   import { init12SettingsMcpSkills } from "./12-settings-mcp-skills.js";
   import { init12bSettingsPlugins } from "./12b-settings-plugins.js";
   import { init13SettingsPersistModes } from "./13-settings-persist-modes.js";
@@ -40,6 +41,7 @@
   init06JetbrainsPolyfills();
   init07ComposerDom();
   init09TimelineTools();
+  init16Diagrams();
   init12SettingsMcpSkills();
   init12bSettingsPlugins();
   init13SettingsPersistModes();

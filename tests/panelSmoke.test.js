@@ -123,6 +123,42 @@ test("a host message drives the DOM: uiFontSize sets the panel font size", (t) =
   assert.notEqual(small, large, "changing the host font size must change the panel's");
 });
 
+test("a host message drives the DOM: uiAppearance switches theme and brightness", (t) => {
+  const { window } = bootPanel(t);
+  const { documentElement } = window.document;
+
+  hostSays(window, {
+    type: "uiAppearance",
+    appearanceTheme: "dark",
+    appearanceBrightness: "mid",
+    appearanceBackdrop: "none",
+  });
+  assert.equal(documentElement.getAttribute("data-harbor-theme"), "dark");
+  assert.equal(documentElement.getAttribute("data-harbor-brightness"), "mid");
+  assert.equal(documentElement.getAttribute("data-harbor-backdrop"), "none");
+
+  hostSays(window, {
+    type: "uiAppearance",
+    appearanceTheme: "light",
+    appearanceBrightness: "soft",
+    appearanceBackdrop: "aurora",
+  });
+  assert.equal(documentElement.getAttribute("data-harbor-theme"), "light");
+  assert.equal(documentElement.getAttribute("data-harbor-brightness"), "soft");
+  assert.equal(documentElement.getAttribute("data-harbor-backdrop"), "aurora");
+
+  // Unknown / legacy values fall back to the defaults instead of breaking.
+  hostSays(window, {
+    type: "uiAppearance",
+    appearanceTheme: "sepia",
+    appearanceBrightness: "neon",
+    appearanceBackdrop: "plasma",
+  });
+  assert.equal(documentElement.getAttribute("data-harbor-theme"), "auto");
+  assert.equal(documentElement.getAttribute("data-harbor-brightness"), "soft");
+  assert.equal(documentElement.getAttribute("data-harbor-backdrop"), "aurora");
+});
+
 test("a host message drives the DOM: append renders into the feed", (t) => {
   const { window } = bootPanel(t);
   hostSays(window, { type: "append", role: "user", text: "hello-from-smoke" });

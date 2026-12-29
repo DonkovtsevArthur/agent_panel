@@ -9,7 +9,10 @@
  * Protocol (docs/plugins.md → `providers[].auth`):
  *   argv        `--force` when the token must be rotated (401 retry / stale cache)
  *   env         HARBOR_AUTH_PROVIDER  provider id
- *               HARBOR_AUTH_STORE     shared CLI auth store path
+ *               HARBOR_AUTH_DATA_DIR  per-provider scratch dir
+ *               HARBOR_AUTH_STORE     passthrough only (a user-set override of
+ *                                     the plugin's own store path; the host
+ *                                     never computes one)
  *               HARBOR_AUTH_FORCE     "1" when `--force`
  *               + the names listed in `auth.command.env` (values from the IDE env)
  *   stdout      `{"access":"…","expiresAt":<epoch ms>}` (or `expiresIn` sec);
@@ -28,9 +31,8 @@ import * as os from "os";
 import * as path from "path";
 
 import {
-  gennadiyAuthJsonPath,
   type ProviderAuthDeclaration,
-} from "../gennadiyAuth";
+} from "../providerAuth";
 
 /** Default script budget; the manifest may raise it up to 5 minutes. */
 export const PLUGIN_AUTH_TIMEOUT_MS = 20_000;
@@ -209,12 +211,18 @@ function scriptEnv(
   const env: NodeJS.ProcessEnv = {
     ELECTRON_RUN_AS_NODE: "1",
     HARBOR_AUTH_PROVIDER: providerId,
-    HARBOR_AUTH_STORE: gennadiyAuthJsonPath(),
     HARBOR_AUTH_DATA_DIR: pluginAuthDataDir(providerId),
     HARBOR_AUTH_FORCE: flags.force ? "1" : "0",
     HARBOR_AUTH_LOGIN: flags.login ? "1" : "0",
     HARBOR_AUTH_STATUS: flags.status ? "1" : "0",
   };
+  // `HARBOR_AUTH_STORE` is a passthrough, never computed here: the plugin
+  // script knows its own token store (docs/plugins.md → `auth.command`), and
+  // a user who sets the variable themselves keeps full control over it.
+  const authStore = process.env.HARBOR_AUTH_STORE;
+  if (authStore !== undefined) {
+    env.HARBOR_AUTH_STORE = authStore;
+  }
   if (flags.login && authLoginUrlOpener) {
     env.HARBOR_AUTH_NO_BROWSER = "1";
   }

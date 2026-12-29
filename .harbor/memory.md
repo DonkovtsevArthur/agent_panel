@@ -1,0 +1,54 @@
+# Harbor project memory
+
+<!-- Facts saved by the agent via `remember` and injected into every new chat.
+     One fact per `- ` line. Edit, reorder or delete freely. -->
+- [fact] В этом репозитории сообщения коммитов пишутся по-русски с префиксом области (desktop:, ci:, test:); git-тегов нет, версия держится на package.json и заголовке коммита.
+- [fact] Артефакты сборки (harbor-cli/dist, *.tgz, desktop/build, out/) должны оставаться в .gitignore — в коммит их включать нельзя.
+- [fact] Версии артефактов проекта держатся на package.json (2.9.x) для VSIX/npm-пакета, но у Desktop-Tauri своя версия 0.1.0, а у JetBrains-плагина отдельная нумерация (2.1.x) — сверять каждую отдельно.
+- [fact] Сборки под Windows могут отставать от mac-arm64: проверять наличие каждого артефакта (win-x64 VSIX, JetBrains zip) в releases/ перед отчётом о «последних версиях».
+- [fact] git-коммит из shell-тула блокируется встроенным git-guard, если в сообщении пользователя нет однозначной просьбы о коммите (опечатки вроде «закмить» не распознаются) — штатный путь: кнопка «Commit and push» в панели или явная формулировка …
+- [fact] Сообщения коммитов в этом репозитории — по-русски с префиксом области (cli:, desktop:, ci:, test:).
+- [fact] Статика Harbor Desktop собирается в desktop/dist командой `node desktop/prepare.mjs --web-only`; `desktop/dist` и `harbor-cli/dist` в git не отслеживаются.
+- [fact] В webview/desktop CSS действует глобальный `* { box-sizing: border-box }` из panel.css; margin у блочного ::after внутри фиксированного контейнера схлопывается с родителем — задавать отступы позиционированием, а не margin.
+- [fact] Веб/десктоп-статику Harbor Desktop собирает `npm run compile` (шаг `desktop/prepare.mjs --web-only`), а веб-версию для CLI-пакета `harbor` — `npm run pack:cli`; нативная Tauri-сборка в них не входит и запускается отдельно через cargo/Tauri.
+- [fact] render_artifact сам добавляет расширение .html/.md к name — передавать имя без расширения, иначе получится двойное (foo.html.html).
+- [fact] Markdown-ответы ассистента в панели рендерятся классами md-* (заголовки .md-h/.md-h1..3, списки .md-list, цитата .md-quote, таблица .md-table, inline-code .md-code) и стилизуются в общем webview-CSS — это общий слой VS Code/Desktop/JetBrai…
+- [fact] render_artifact сам добавляет расширение (.html/.md) к name — передавать имя без расширения, иначе получится foo.html.html.
+- [fact] На macOS показать готовый HTML-макет пользователю можно командой open <путь> (открывает в ассоциированном браузере); запись файла через render_artifact сама по себе ничего не открывает.
+- [fact] npm run compile пересобирает веб-бандлы panel.js для VS Code и Desktop, поэтому после правок в media/ нужен один compile, а не ручная правка собранных файлов.
+- [fact] Markdown-рендер ассистента в webview стилизуется общими классами md-* в общем CSS-файле, который копируется в Desktop и JetBrains — правки видны во всех оболочках.
+- [fact] `npm run compile` — единственная сборка, пересобирающая сразу оба веб-бандла panel.js (media/ и desktop/dist/) и копирующая panel.css в Desktop.
+- [fact] `npm run pack:cli` требует предварительного `npm run compile` и кладёт tgz в `desktop/build/releases/`; версия файла берётся из package.json.
+- [fact] В Jira поиск пользователей по фамилии возвращает неполный список — исполнителя лучше искать через задачи проекта (assignee в MEOW), а не только через search_users, иначе теряются активные сотрудники (напр. ra.pronin).
+- [fact] Метрика СТ в отчётах по MEOW считается как интервал от перехода в статус «Разработка» до «Готово» по changelog задачи.
+- [fact] Desktop UI: ghost-кнопки оболочки — 28×28, border 0, radius 7px, прозрачный фон, цвет descriptionForeground, hover toolbar-hoverBackground; brand-пилюли (border + rgba(28,35,51,0.05)) в конце desktop.css перекрывают базовые стили кнопок.
+- [fact] desktop/dist и harbor-cli/dist — сборочные артефакты в .gitignore: правки делать только в desktop/ui/*, dist обновляет npm run compile или node desktop/prepare.mjs --web-only.
+- [fact] Визуальные макеты для UI-правок удобно показывать пользователю как HTML-артефакт в .harbor/artifacts и открывать командой open (macOS), дублируя реальные CSS-токены темы оболочки.
+- [fact] В desktop.css действуют базовые токены оболочки (--vscode-*), и ghost-кнопки описываются без border и заливки — hover через --vscode-toolbar-hoverBackground.
+- [fact] Правила вида `.agents-list.is-v2 …` в конце CSS-панели специфичнее брендовых правил выделения, поэтому брендовая заливка (`--harbor-grad-tint`) до v2-списка агентов не доезжает.
+- [fact] Брендовые токены панели (`--harbor-grad-tint`, `--harbor-accent-1/2`) зависят от `html[data-harbor-brightness]`, поэтому в правилах выделения нужно использовать их, а не hex.
+- [fact] Worktree-сессии в Harbor выключены по умолчанию (agentPanel.worktree.enabled=false); worktree создаётся при создании нового чата, привязка хранится у чата, каталог по умолчанию ~/.harbor/worktrees
+- [fact] В панели состояние worktree приходит сообщениями worktreeState/worktreeResult, а чип чата показывает ветку и data-state (ready/creating/missing/removed/error)
+- [fact] render_artifact с kind=html добавляет расширение сам — в name нужно передавать имя без .html, иначе получается двойное расширение.
+- [fact] Превью-макеты UI-вариантов удобно показывать через render_artifact в .harbor/artifacts — пользователь открывает их карточкой из ответа.
+- [fact] lint:media сверяет ошибки типов панели с baseline по номерам строк: после вставок строк в модулях панели нужен npm run lint:media:update, иначе гейт падает на сдвиге.
+- [fact] Новое сообщение webview→host требует трёх точек: тип в packages/harbor-host-protocol, case в роутере VS Code-хоста и отправка из панели — иначе падает tests/panelProtocol.test.js.
+- [fact] `npm run compile` — полная сборка: tsc → out/, esbuild-панель, desktop/prepare, бандлы sidecar/desktopServer/pi; exit-код и артефакты проверяются по out/ и media/panel.js.
+- [fact] Desktop-бинарник Tauri собирается отдельно (`cargo build` в desktop/src-tauri) — npm-сборка не обновляет Rust-команды.
+- [fact] `npm run lint:media` сверяет ошибки типов панели по номерам строк/столбцов: любая вставка строк в media/src/panel/* сдвигает baseline и даёт ложные «new» ошибки — лечится `npm run lint:media:update` (число ошибок должно остаться тем же).
+- [fact] `npm run compile` пересобирает оба бандла панели сразу — media/panel.js и desktop/dist/panel.js; править собранные файлы руками не нужно.
+- [fact] npm-пакет (бинарь `harbor`) собирается командой `npm run pack:cli` → desktop/build/releases/harbor-agents-<version>.tgz; версия берётся из package.json.
+- [fact] Содержимое npm-пакета проверяется распаковкой: dist/static/{panel,desktop}.{js,css} и dist/desktopServer.js.
+- [fact] Сборка npm-пакета: сначала `npm run compile`, затем `npm run pack:cli` — архив кладётся в `desktop/build/releases/harbor-agents-<version>.tgz` и версия должна совпадать с `package.json`.
+- [fact] Полные пути к файлам в ответах агента кликабельны; для списка изменённых файлов в промпте (src/i18n.ts, harborEvidenceRulesForLanguage) принят компактный формат с группировкой по типу и путями от корня воркспейса.
+- [fact] Статика десктоп-приложения (desktop/dist) собирается шагом `node desktop/prepare.mjs --web-only`, который входит в `npm run compile`; руками править dist не нужно.
+- [fact] В desktop-CSS кнопки-иконки (grid + place-items: center) требуют сброса `padding: 0` и `appearance: none`, иначе UA-стили кнопки смещают глиф внутри hover-подложки.
+- [fact] lint:media гоняет typecheck панели против scripts/panel-type-baseline.txt с номерами строк: любая правка, сдвигающая строки, требует `npm run lint:media:update` (число known не должно расти)
+- [fact] Чтобы добавить категорию в настройки панели, нужны три точки: пункт навигации и панель в shell-HTML, категория в списке allowed функции переключения категорий, и (если есть свой заголовок) перевод через setText/i18n-ключ
+- [fact] Карточка плана update_todo во время хода показывается компактным доком над полем ввода, а inline-карточка в ленте скрыта классом is-docked; после конца хода остаётся свёрнутым чипом.
+- [fact] update_todo приходит в веб-панель двумя событиями: generic tool-строка в таймлайне и отдельное событие kind "todo" для карточки плана; пустые steps дают только первую.
+- [fact] scripts/panel-type-baseline.txt ключуется по file(line,col): правка модулей панели не должна сдвигать номера строк, иначе npm run lint:media падает с «new» ошибками.
+- [fact] CSS панели живёт в media/panel.css, JS-бандл пересобирается через node scripts/build-panel-esbuild.js; локальная копия для Desktop лежит в desktop/dist и не отслеживается git.
+- [fact] Версия проекта (2.9.x) должна совпадать в корневом и CLI package.json, lockfile, футере сайта и CHANGELOG; у JetBrains-плагина (build.gradle.kts) и Tauri-десктопа отдельные шкалы версий — их не трогать.
+- [fact] Перед упаковкой VSIX старые vscode-agent-panel-*.vsix в корне надо удалять: версия в package.json, имя архива и заголовок коммита changelog должны совпадать.
+- [fact] В JS-регулярках \b не работает с кириллицей (\w только ASCII) — для границы после русского слова нужен lookahead вида (?![А-Яа-яЁёA-Za-z]).

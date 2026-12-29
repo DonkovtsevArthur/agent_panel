@@ -61,14 +61,16 @@ export interface PluginProviderKeycloak {
 /**
  * How a plugin provider authenticates. Two kinds are supported:
  *
- * - `keycloak-cli` — a live Keycloak access token read from the `gennadiy` CLI
- *   store (`~/.local/share/gennadiy/auth.json`) and refreshed by the host with
- *   the offline refresh token. This is the piece that lets a Marketplace build
- *   reach a corporate gateway: the build ships no hostnames at all, the plugin
- *   manifest carries them.
+ * - `keycloak-cli` — **legacy**, kept for old manifests and user-settings
+ *   rows. The host runs no Keycloak store/refresh of its own any more: such a
+ *   row is routed to a covering plugin's `command` scripts by
+ *   {@link inheritPluginAuth} (docs/plugins.md → «Мост старой дистрибуции:
+ *   keycloak-cli → плагин»). New plugins should declare `command`.
  * - `command` — the plugin ships its **own script** that produces the token
  *   (any gateway, any SSO). The host only runs it (`authRuntime`) and uses the
- *   JSON it prints; the refresh logic itself lives in the plugin.
+ *   JSON it prints; the refresh logic itself lives in the plugin. This is the
+ *   piece that lets a Marketplace build reach a corporate gateway: the build
+ *   ships no hostnames at all, the plugin carries them.
  */
 export type PluginProviderAuth =
   | PluginProviderKeycloakAuth
@@ -667,8 +669,15 @@ function hintWordRegExp(id: string): RegExp | undefined {
 /**
  * Give provider rows on a plugin-declared gateway the plugin's `auth` block
  * (the live token + refresh path). A row that declares its own auth is left
- * untouched; a user row keeps its id / baseUrl / apiKey and only inherits the
- * non-static auth, so "user row wins" still holds for everything else.
+ * untouched — with one exception: the legacy `keycloak-cli` kind. The host
+ * runs no Keycloak store/refresh of its own any more, so such a row (old
+ * installs declare it in user settings) is routed to the same plugin scripts
+ * when a plugin covers that provider/gateway. The plugin scripts read the same
+ * CLI token store the old host path read, so an already-signed-in session
+ * keeps working without a re-login (docs/plugins.md → «Мост старой
+ * дистрибуции: keycloak-cli → плагин»). A user row keeps its id / baseUrl /
+ * apiKey and only inherits the non-static auth, so "user row wins" still
+ * holds for everything else.
  *
  * Match order: provider identity (same id) → gateway URL (prefix/nested) →
  * hint word in id/name/baseUrl (FR-AUT-01, alias rows).
@@ -680,7 +689,8 @@ export function inheritPluginAuth<
   pluginRows: readonly PluginProviderContribution[]
 ): T[] {
   return rows.map((row) => {
-    if (row.auth) {
+    const declaredKind = String(row.auth?.kind || "").trim();
+    if (row.auth && declaredKind !== "keycloak-cli") {
       return row;
     }
     const auth =

@@ -13,6 +13,7 @@ import * as http from "http";
 import * as https from "https";
 import * as vscode from "vscode";
 import {
+  findProviderByBaseUrl,
   getContextWindow,
   getConfig,
   getEnabledModels,
@@ -24,6 +25,7 @@ import {
   getOrCreateHttpAgent,
   HARBOR_USER_AGENT,
 } from "./openaiClient";
+import { createProviderApiKeyResolver } from "./providerAuth";
 import type { ClientTlsOptions } from "./openaiTypes";
 import * as core from "./lmProviderCore";
 
@@ -136,8 +138,15 @@ async function respondWithHarborModel(
         model: wireModel,
         maxTokens: model.maxOutputTokens || core.DEFAULT_LM_MAX_OUTPUT_TOKENS,
       });
+      // Raw SSE transport (no `openaiClient`): resolve the live key here —
+      // same shared resolver the OpenAI branch and the probe use, so rows
+      // with plugin auth send their current token instead of the raw key.
+      const resolveApiKey = createProviderApiKeyResolver(findProviderByBaseUrl);
+      const apiKey =
+        (await resolveApiKey(endpoint.baseUrl, endpoint.apiKey)) ||
+        endpoint.apiKey;
       await streamAnthropicMessages(
-        endpoint,
+        { baseUrl: endpoint.baseUrl, apiKey },
         body,
         tlsOptionsFromConfig(),
         controller.signal,

@@ -8,6 +8,7 @@ import {
 import { resolveUiLanguage } from "./i18n";
 import { selectUtilityModel } from "./modelRouting";
 import { getOpenAICompatibleClient, type ChatCompletionRequest } from "./openaiClient";
+import { endpointHasUsableKey } from "./providerAuth";
 import {
   applyAgentName,
   applyBranchTabTitle,
@@ -24,9 +25,21 @@ const MAX_TITLE_CHARS = 40;
 const MAX_TITLE_WORDS = 6;
 const titleRetryChatIds = new Set<string>();
 const tabTitleRetryChatIds = new Set<string>();
-const MAX_ASSISTANT_EXCERPT = 400;
-const MAX_USER_EXCERPT = 280;
+const MAX_ASSISTANT_EXCERPT = 500;
+const MAX_USER_EXCERPT = 320;
+/** Files the chat touches (attachments + tool metrics) fed to the titler. */
+const MAX_TITLE_FILES = 6;
 const inflightChatIds = new Set<string>();
+
+/** A label that names nothing: drop it instead of keeping as a title. */
+const GENERIC_TITLE_RE =
+  /^(помощь( с кодом)?|помогите|вопрос(ы)?|чат|диалог|задача|обсуждение|нов(ый|ая)\s*(чат|диалог)|help( me( out)?)?|question(s)?|chat|discussion|task|assistance|new chat)$/i;
+
+/** Sentence-style openers: a title must name the topic, not ask for help. */
+// Latin `\b` does not see Cyrillic letters (\w is ASCII-only), so the opener
+// check uses an explicit "no letter follows" lookahead instead.
+const REQUEST_OPENERS_RE =
+  /^(помогите|помоги|подскажите|подскажи|давайте|давай|пожалуйста|расскажите|объясните|нужно|надо|хочу|можете|можешь|please|can you|could you|would you|i need|i want|let'?s|tell me|help me)(?![А-Яа-яЁёA-Za-z])/i;
 
 export function titleNeedsRetry(title?: string): boolean {
   const text = String(title || "").trim();
@@ -41,6 +54,12 @@ export function titleNeedsRetry(title?: string): boolean {
       text
     )
   ) {
+    return true;
+  }
+  if (/скриншот|screenshot/i.test(text)) {
+    return true;
+  }
+  if (REQUEST_OPENERS_RE.test(text)) {
     return true;
   }
   if (/[—.!?]/.test(text)) {
@@ -150,8 +169,24 @@ export function cleanChatTitle(raw: string): string {
     .split("\n")
     .map((line) => line.trim())
     .find(Boolean) || "";
-  text = text.replace(/^["«»“”'`]+|["«»“”'`]+$/g, "").trim();
-  text = text.replace(/[.。]+$/g, "").trim();
+  // Markdown emphasis and labels like "Title: …" / "Заголовок: …" around the name.
+  text = text.replace(/\*\*([^*]+)\*\*/g, "$1").trim();
+  text = text
+    .replace(
+      /^(title|chat title|заголовок( чата)?|название( чата)?)\s*[:\-–—]\s*/i,
+      ""
+    )
+    .trim();
+  // Bullets / numbering a model may prepend despite "no punctuation".
+  text = text.replace(/^[•*·\-\u2022]\s+/, "").replace(/^\d+[.)]\s+/, "").trim();
+  // Wrapping quotes and the trailing full stop come in any order ("«…»."),
+  // so strip both twice: a quote may hide a stop and a stop may hide a quote.
+  for (let pass = 0; pass < 2; pass += 1) {
+    text = text
+      .replace(/[.。:;!?,…]+$/g, "")
+      .replace(/^["«»“”'`]+|["«»“”'`]+$/g, "")
+      .trim();
+  }
   const words = text.split(/\s+/).filter(Boolean);
   if (words.length > MAX_TITLE_WORDS) {
     text = words.slice(0, MAX_TITLE_WORDS).join(" ");
@@ -159,7 +194,12 @@ export function cleanChatTitle(raw: string): string {
   if (text.length > MAX_TITLE_CHARS) {
     text = `${text.slice(0, MAX_TITLE_CHARS - 1).trim()}…`;
   }
-  if (!text || /^new (agent|chat)$/i.test(text) || text === "Chat") {
+  if (
+    !text ||
+    GENERIC_TITLE_RE.test(text) ||
+    /^new (agent|chat)$/i.test(text) ||
+    text === "Chat"
+  ) {
     return "";
   }
   return text;
@@ -178,7 +218,8 @@ function collectPromptLines(
   maxUsers: number
 ): string[] {
   const lines: string[] = [];
-  let users = 0;
+  const userLines: string[] = [];
+  let firstAssistant = "";
   let lastAssistant = "";
   for (const msg of uiMessages) {
     if (msg.role === "user") {
@@ -190,18 +231,57 @@ function collectPromptLines(
       if (!body) {
         continue;
       }
-      users += 1;
-      if (users <= maxUsers) {
-        lines.push(`User: ${body}`);
-      }
+      userLines.push(`User: ${body}`);
     } else if (msg.role === "assistant" && String(msg.text || "").trim()) {
-      lastAssistant = excerpt(msg.text, MAX_ASSISTANT_EXCERPT);
+      const ex = excerpt(msg.text, MAX_ASSISTANT_EXCERPT);
+      if (!firstAssistant) {
+        firstAssistant = ex;
+      }
+      lastAssistant = ex;
     }
+  }
+  // Keep the opening asks and the latest one: once the context is established
+  // the tail is where the real topic of the chat usually lands.
+  if (userLines.length > maxUsers) {
+    lines.push(...userLines.slice(0, Math.max(1, maxUsers - 1)), "…");
+    lines.push(userLines[userLines.length - 1]);
+  } else {
+    lines.push(...userLines);
+  }
+  if (firstAssistant && firstAssistant !== lastAssistant) {
+    lines.push(`Assistant: ${firstAssistant}`);
   }
   if (lastAssistant) {
     lines.push(`Assistant: ${lastAssistant}`);
   }
   return lines;
+}
+
+/**
+ * Files the conversation is about: attachment names plus paths seen in tool
+ * metrics (read_files / editor). One compact line so the titler can name the
+ * module instead of guessing from prose.
+ */
+function collectFileMentions(uiMessages: UiMessage[]): string[] {
+  const seen = new Map<string, string>();
+  for (const msg of uiMessages) {
+    for (const att of msg.attachments || []) {
+      const name = displayAttachmentName(att);
+      if (name) {
+        seen.set(name, name);
+      }
+    }
+    const step = msg.step;
+    if (step?.kind === "tool") {
+      for (const file of step.metrics?.files || []) {
+        const path = String(file || "").trim();
+        if (path) {
+          seen.set(path, path);
+        }
+      }
+    }
+  }
+  return [...seen.values()].slice(0, MAX_TITLE_FILES);
 }
 
 function titleLanguageInstruction(): string {
@@ -211,11 +291,27 @@ function titleLanguageInstruction(): string {
     : "Write the label in English, even if the chat text is in another language.";
 }
 
+/** Shared notebook-label style rules for chat and branch titles. */
+function titleStyleInstruction(): string {
+  return (
+    "Reply with 2-5 words only, like a notebook label: a noun phrase naming the " +
+    "concrete task or topic of the whole conversation, not just the first message. " +
+    "Never a sentence and never a polite request ('Помогите…', 'Подскажите…', 'Help me…'). " +
+    "No generic labels ('Помощь', 'Вопрос', 'Чат', 'Help', 'Question'). " +
+    "No quotes, no punctuation. Never describe a screenshot and never start with " +
+    "'На скриншоте' or 'On the screenshot'."
+  );
+}
+
 function buildTitlePrompt(uiMessages: UiMessage[]): { system: string; user: string } {
-  const lines = collectPromptLines(uiMessages, 3);
+  const lines = collectPromptLines(uiMessages, 4);
+  const files = collectFileMentions(uiMessages);
+  if (files.length) {
+    lines.push(`Files: ${files.join(", ")}`);
+  }
   return {
     system:
-      `You write a short sidebar chat title. Reply with 2-5 words only, like a notebook label. ${titleLanguageInstruction()} Never a sentence, never describe a screenshot, never start with 'На скриншоте' or 'On the screenshot'. No quotes, no punctuation.`,
+      `You write a short sidebar chat title. The excerpt shows the first and latest user asks, key assistant replies and the files the chat touches. ${titleStyleInstruction()} ${titleLanguageInstruction()}`,
     user: lines.join("\n") || "Name this chat.",
   };
 }
@@ -262,9 +358,13 @@ function buildBranchTitlePrompt(chat: ChatSession): { system: string; user: stri
   } else {
     parts.push("This branch: just created, no new messages yet.");
   }
+  const files = collectFileMentions(ui);
+  if (files.length) {
+    parts.push(`Files: ${files.join(", ")}`);
+  }
   return {
     system:
-      `You write a short tab label for a conversation branch, created immediately when the user forks. Reply with 2-5 words only, like a notebook label. Name the topic they forked from, or the new direction if this branch already has messages. ${titleLanguageInstruction()} Never a sentence, never describe a screenshot, never start with 'На скриншоте' or 'On the screenshot'. No quotes, no punctuation.`,
+      `You write a short tab label for a conversation branch, created immediately when the user forks. Name the topic they forked from, or the new direction if this branch already has messages. ${titleStyleInstruction()} ${titleLanguageInstruction()}`,
     user: parts.join("\n"),
   };
 }
@@ -305,7 +405,7 @@ export async function completeUtilityText(
 ): Promise<string> {
   const enabled = getEnabledModels().filter((m) => {
     const endpoint = resolveModelEndpoint(m.id);
-    return Boolean(endpoint.baseUrl && endpoint.apiKey);
+    return Boolean(endpoint.baseUrl && endpointHasUsableKey(endpoint));
   });
   const fallback = String(
     options.fallbackModelId || options.chatModelId || ""
@@ -318,7 +418,7 @@ export async function completeUtilityText(
     return "";
   }
   const endpoint = resolveModelEndpoint(modelId);
-  if (!endpoint.baseUrl || !endpoint.apiKey) {
+  if (!endpoint.baseUrl || !endpointHasUsableKey(endpoint)) {
     return "";
   }
   const config = getConfig();

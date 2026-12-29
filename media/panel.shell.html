@@ -279,6 +279,10 @@
           <span class="material-symbols-outlined" aria-hidden="true">format_size</span>
           <span class="settings-nav-label" data-i18n-nav="appearanceSection">Appearance</span>
         </button>
+        <button type="button" class="settings-nav-item" data-settings-cat="notifications">
+          <span class="material-symbols-outlined" aria-hidden="true">notifications</span>
+          <span class="settings-nav-label" data-i18n-nav="notificationsSection">Notifications</span>
+        </button>
         <button type="button" class="settings-nav-item" data-settings-cat="commit">
           <span class="material-symbols-outlined" aria-hidden="true">commit</span>
           <span class="settings-nav-label" data-i18n-nav="commitMessages">Commit messages</span>
@@ -298,6 +302,10 @@
         <button type="button" class="settings-nav-item" data-settings-cat="agent">
           <span class="material-symbols-outlined" aria-hidden="true">psychology</span>
           <span class="settings-nav-label" data-i18n-nav="agentBehavior">Agent behavior</span>
+        </button>
+        <button type="button" class="settings-nav-item" data-settings-cat="worktree">
+          <span class="material-symbols-outlined" aria-hidden="true">account_tree</span>
+          <span class="settings-nav-label" data-i18n-nav="worktree">Worktree sessions</span>
         </button>
         <button type="button" class="settings-nav-item" data-settings-cat="advanced">
           <span class="material-symbols-outlined" aria-hidden="true">construction</span>
@@ -356,7 +364,32 @@
 
         <section class="settings-panel" data-settings-panel="appearance" hidden>
           <h3 class="settings-section-title" id="settingsAppearanceTitle">Appearance</h3>
-          <p class="settings-section-note" id="settingsAppearanceNote">Chat text and composer size in the panel.</p>
+          <p class="settings-section-note" id="settingsAppearanceNote">Panel look: theme, accent brightness, and chat text size.</p>
+          <label class="settings-field">
+            <span class="settings-label" id="settingsAppearanceThemeLabel">Theme</span>
+            <select id="settingsAppearanceTheme" class="settings-input">
+              <option value="auto">Follow the IDE theme</option>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+            </select>
+            <span class="settings-field-hint" id="settingsAppearanceThemeHint">Auto follows the editor theme.</span>
+          </label>
+          <label class="settings-field">
+            <span class="settings-label" id="settingsAppearanceBrightnessLabel">Brightness</span>
+            <select id="settingsAppearanceBrightness" class="settings-input">
+              <option value="soft">Soft — calm accents</option>
+              <option value="mid">Mid — moderate gradient accents</option>
+            </select>
+            <span class="settings-field-hint" id="settingsAppearanceBrightnessHint">Soft keeps the panel near-monochrome; Mid adds the gradient accents.</span>
+          </label>
+          <label class="settings-field">
+            <span class="settings-label" id="settingsAppearanceBackdropLabel">Backdrop</span>
+            <select id="settingsAppearanceBackdrop" class="settings-input">
+              <option value="aurora">Aurora — soft glow behind the chat</option>
+              <option value="none">Plain — editor background</option>
+            </select>
+            <span class="settings-field-hint" id="settingsAppearanceBackdropHint">Aurora paints the landing-page style glow and grid behind the conversation.</span>
+          </label>
           <label class="settings-field">
             <span class="settings-label" id="settingsFontSizeLabel">Font size</span>
             <div class="settings-font-size-row">
@@ -366,6 +399,91 @@
             <span class="settings-field-hint" id="settingsFontSizeHint">Applies to messages and the input field.</span>
           </label>
           <p class="settings-font-preview" id="settingsFontPreview">The agent will reply at this size.</p>
+        </section>
+
+        <section class="settings-panel" data-settings-panel="notifications" hidden>
+          <h3 class="settings-section-title" id="settingsNotificationsTitle">Notifications</h3>
+          <p class="settings-section-note" id="settingsNotificationsNote">Sound cues when an agent finishes a turn. These sound settings live in this panel and apply to the current workspace.</p>
+          <div class="settings-card">
+            <label class="settings-toggle-row">
+              <span class="settings-toggle-text">
+                <span class="settings-toggle-title" id="settingsSoundNotificationsLabel">Sound notifications</span>
+                <span class="settings-toggle-hint" id="settingsSoundNotificationsNote">Signal when the agent finishes a turn.</span>
+              </span>
+              <span class="mcp-switch">
+                <input id="settingsSoundNotificationsEnabled" type="checkbox" />
+                <span class="mcp-switch-track"></span>
+              </span>
+            </label>
+            <div class="settings-sound-grid">
+              <div class="settings-field">
+                <span class="settings-label" id="settingsSoundSuccessLabel">Success sound</span>
+                <div class="settings-sound-row">
+                  <select id="settingsSoundSuccess" class="settings-input">
+                    <option value="chime" data-i18n-sound="soundPresetChime"></option>
+                    <option value="bell" data-i18n-sound="soundPresetBell"></option>
+                    <option value="soft" data-i18n-sound="soundPresetSoft"></option>
+                    <option value="low" data-i18n-sound="soundPresetLow"></option>
+                    <option value="buzz" data-i18n-sound="soundPresetBuzz"></option>
+                    <option value="none" data-i18n-sound="soundPresetNone"></option>
+                    <option value="custom" data-i18n-sound="soundPresetCustom"></option>
+                  </select>
+                  <button type="button" class="text-btn" id="settingsSoundTestSuccess">
+                    <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+                    <span data-i18n-sound="soundTestBtn">Play</span>
+                  </button>
+                </div>
+                <input id="settingsSoundSuccessPath" class="settings-input" type="text" spellcheck="false" placeholder="~/sounds/done.mp3" hidden />
+              </div>
+              <div class="settings-field">
+                <span class="settings-label" id="settingsSoundErrorLabel">Error sound</span>
+                <div class="settings-sound-row">
+                  <select id="settingsSoundError" class="settings-input">
+                    <option value="chime" data-i18n-sound="soundPresetChime"></option>
+                    <option value="bell" data-i18n-sound="soundPresetBell"></option>
+                    <option value="soft" data-i18n-sound="soundPresetSoft"></option>
+                    <option value="low" data-i18n-sound="soundPresetLow"></option>
+                    <option value="buzz" data-i18n-sound="soundPresetBuzz"></option>
+                    <option value="none" data-i18n-sound="soundPresetNone"></option>
+                    <option value="custom" data-i18n-sound="soundPresetCustom"></option>
+                  </select>
+                  <button type="button" class="text-btn" id="settingsSoundTestError">
+                    <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+                    <span data-i18n-sound="soundTestBtn">Play</span>
+                  </button>
+                </div>
+                <input id="settingsSoundErrorPath" class="settings-input" type="text" spellcheck="false" placeholder="~/sounds/error.mp3" hidden />
+              </div>
+            </div>
+            <span class="settings-field-hint" id="settingsSoundCustomHint">Custom files: absolute path or ~/… — .mp3, .wav, .ogg, .m4a.</span>
+            <label class="settings-field">
+              <span class="settings-label" id="settingsSoundVolumeLabel">Volume</span>
+              <div class="settings-font-size-row">
+                <input id="settingsSoundVolume" class="settings-range" type="range" min="0" max="100" step="5" value="80" />
+                <span class="settings-font-size-value" id="settingsSoundVolumeValue">80%</span>
+              </div>
+            </label>
+            <label class="settings-toggle-row">
+              <span class="settings-toggle-text">
+                <span class="settings-toggle-title" id="settingsSoundQuietLabel">Quiet hours</span>
+                <span class="settings-toggle-hint" id="settingsSoundQuietNote">Do not play sounds in this time range.</span>
+              </span>
+              <span class="mcp-switch">
+                <input id="settingsSoundQuietEnabled" type="checkbox" />
+                <span class="mcp-switch-track"></span>
+              </span>
+            </label>
+            <div class="settings-sound-quiet-row" id="settingsSoundQuietRow" hidden>
+              <label class="settings-field">
+                <span class="settings-label" id="settingsSoundQuietStartLabel">From</span>
+                <input id="settingsSoundQuietStart" class="settings-input" type="time" value="22:00" />
+              </label>
+              <label class="settings-field">
+                <span class="settings-label" id="settingsSoundQuietEndLabel">To</span>
+                <input id="settingsSoundQuietEnd" class="settings-input" type="time" value="08:00" />
+              </label>
+            </div>
+          </div>
         </section>
 
         <section class="settings-panel" data-settings-panel="commit" hidden>
@@ -683,6 +801,25 @@
                 <span class="mcp-switch-track"></span>
               </span>
             </label>
+          </div>
+          <h4 class="settings-section-title settings-group-title" id="settingsInterfaceTitle">Interface</h4>
+          <div class="settings-card">
+            <label class="settings-toggle-row">
+              <span class="settings-toggle-text">
+                <span class="settings-toggle-title" id="settingsSelectionHintsLabel">Selection hints</span>
+                <span class="settings-toggle-hint" id="settingsSelectionHintsNote">Action chip over selected code.</span>
+              </span>
+              <span class="mcp-switch">
+                <input id="settingsSelectionHintsEnabled" type="checkbox" />
+                <span class="mcp-switch-track"></span>
+              </span>
+            </label>
+          </div>
+        </section>
+
+        <section class="settings-panel" data-settings-panel="worktree" hidden>
+          <h3 class="settings-section-title" id="settingsWorktreeTitle">Worktree sessions</h3>
+          <div class="settings-card">
             <label class="settings-toggle-row">
               <span class="settings-toggle-text">
                 <span class="settings-toggle-title" id="settingsWorktreeLabel">Worktree sessions</span>
@@ -710,29 +847,6 @@
                 <span class="settings-toggle-title" id="settingsWorktreeBranchPrefixLabel">Branch prefix</span>
               </span>
               <input id="settingsWorktreeBranchPrefix" class="settings-input settings-approval-select" type="text" placeholder="harbor/" />
-            </label>
-          </div>
-          <h4 class="settings-section-title settings-group-title" id="settingsInterfaceTitle">Interface</h4>
-          <div class="settings-card">
-            <label class="settings-toggle-row">
-              <span class="settings-toggle-text">
-                <span class="settings-toggle-title" id="settingsSoundNotificationsLabel">Sound notifications</span>
-                <span class="settings-toggle-hint" id="settingsSoundNotificationsNote">Signal when the agent finishes a turn.</span>
-              </span>
-              <span class="mcp-switch">
-                <input id="settingsSoundNotificationsEnabled" type="checkbox" />
-                <span class="mcp-switch-track"></span>
-              </span>
-            </label>
-            <label class="settings-toggle-row">
-              <span class="settings-toggle-text">
-                <span class="settings-toggle-title" id="settingsSelectionHintsLabel">Selection hints</span>
-                <span class="settings-toggle-hint" id="settingsSelectionHintsNote">Action chip over selected code.</span>
-              </span>
-              <span class="mcp-switch">
-                <input id="settingsSelectionHintsEnabled" type="checkbox" />
-                <span class="mcp-switch-track"></span>
-              </span>
             </label>
           </div>
         </section>

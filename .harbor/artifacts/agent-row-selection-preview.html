@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Выделение строки агента — варианты</title>
+<style>
+  body { margin:0; padding:24px; font-family:-apple-system,"Segoe UI",Roboto,sans-serif; background:#f3f3f3; color:#2b2b2b; }
+  h1 { font-size:16px; margin:0 0 4px; }
+  .sub { font-size:12px; color:#6b6b6b; margin:0 0 20px; }
+  .grid { display:flex; gap:20px; flex-wrap:wrap; }
+  .card { width:300px; background:#f8f8f8; border:1px solid #e2e2e2; border-radius:10px; padding:14px; }
+  .card h2 { font-size:13px; margin:0 0 2px; }
+  .card .note { font-size:11px; color:#777; margin:0 0 12px; line-height:1.4; }
+  .list { display:flex; flex-direction:column; gap:1px; }
+  .row { position:relative; display:flex; align-items:flex-start; gap:8px; padding:6px 4px 6px 8px; border-radius:6px; font-size:13px; }
+  .row .title { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row .more { opacity:.85; color:#666; font-size:15px; line-height:1; letter-spacing:1px; }
+  .row .dot { width:6px; height:6px; border-radius:50%; background:#a48ad6; margin-top:6px; flex:0 0 auto; }
+  .row .dot.blank { background:transparent; }
+  .status { font-size:11px; color:#3b7fd4; margin:-2px 0 4px 22px; }
+  .row:hover { background:rgba(0,0,0,.05); }
+
+  .now .row.is-active,
+  .now .row.is-active:hover { background:#e4e4e4; }
+
+  .v-a .row.is-active,
+  .v-a .row.is-active:hover {
+    background: linear-gradient(115deg, color-mix(in srgb,#7a92bd 12%,transparent), color-mix(in srgb,#9285b8 14%,transparent));
+    outline: 1px solid color-mix(in srgb,#7a92bd 36%,transparent);
+    outline-offset:-1px;
+  }
+
+  .v-b .row.is-active,
+  .v-b .row.is-active:hover {
+    background: linear-gradient(115deg, color-mix(in srgb,#7a92bd 12%,transparent), color-mix(in srgb,#9285b8 14%,transparent));
+    box-shadow: inset 2px 0 0 #7a92bd;
+    outline:none;
+  }
+
+  .v-c .row.is-active,
+  .v-c .row.is-active:hover {
+    background: linear-gradient(115deg, color-mix(in srgb,#7a92bd 12%,transparent), color-mix(in srgb,#9285b8 14%,transparent));
+    box-shadow: inset 2px 0 0 #7a92bd;
+    outline: 1px solid color-mix(in srgb,#7a92bd 28%,transparent);
+    outline-offset:-1px;
+  }
+</style>
+</head>
+<body>
+<h1>Выделенная строка агента — варианты «нашего» стиля</h1>
+<p class="sub">Токены панели, светлая тема, brightness = soft. Тёмная тема получает те же правила автоматически: цвета идут через color-mix от --harbor-accent-1/2.</p>
+
+<div class="grid">
+  <div class="card now">
+    <h2>Сейчас (как на скриншоте)</h2>
+    <p class="note">Правило для v2-списка перекрывает брендовый стиль и отдаёт серый --vscode-list-inactiveSelectionBackground.</p>
+    <div class="list">
+      <div class="row is-active"><span class="title">New Agent</span><span class="more">···</span></div>
+      <div class="row"><span class="dot"></span><span class="title">Кнопки в стиле оболочки</span></div>
+      <div class="status">Работает</div>
+      <div class="row"><span class="dot blank"></span><span class="title">Красивое оформление ответов модели</span></div>
+      <div class="row"><span class="dot blank"></span><span class="title">кривой свитч</span></div>
+      <div class="row"><span class="dot blank"></span><span class="title">Коммит и пуш изменений</span></div>
+    </div>
+  </div>
+
+  <div class="card v-a">
+    <h2>Вариант A — заливка + рамка</h2>
+    <p class="note">Рецепт старого списка: градиентная брендовая заливка и тонкий outline. Без полосы.</p>
+    <div class="list">
+      <div class="row is-active"><span class="title">New Agent</span><span class="more">···</span></div>
+      <div class="row"><span class="dot"></span><span class="title">Кнопки в стиле оболочки</span></div>
+      <div class="status">Работает</div>
+      <div class="row"><span class="dot blank"></span><span class="title">Красивое оформление ответов модели</span></div>
+      <div class="row"><span class="dot blank"></span><span class="title">кривой свитч</span></div>
+      <div class="row"><span class="dot blank"></span><span class="title">Коммит и пуш изменений</span></div>
+    </div>
+  </div>
+
+  <div class="card v-b">
+    <h2>Вариант B — заливка + полоса слева</h2>
+    <p class="note">Заливка и акцентная полоса 2px слева, как у активного пункта настроек. Без рамки — самый спокойный.</p>
+    <div class="list">
+      <div class="row is-active"><span class="title">New Agent</span><span class="more">···</span></div>
+      <div class="row"><span class="dot"></span><span class="title">Кнопки в стиле оболочки</span></div>
+      <div class="status">Работает</div>
+      <div class="row"><span class="dot blank"></span><span class="title">Красивое оформление ответов модели</span></div>
+      <div class="row"><span class="dot blank"></span><span class="title">кривой свитч</span></div>
+      <div class="row"><span class="dot blank"></span><span class="title">Коммит и пуш изменений</span></div>
+    </div>
+  </div>
+
+  <div class="card v-c">
+    <h2>Вариант C — полоса + рамка</h2>
+    <p class="note">Полный рецепт: заливка, полоса 2px слева и тонкая рамка. Максимально заметное выделение.</p>
+    <div class="list">
+      <div class="row is-active"><span class="title">New Agent</span><span class="more">···</span></div>
+      <div class="row"><span class="dot"></span><span class="title">Кнопки в стиле оболочки</span></div>
+      <div class="status">Работает</div>
+      <div class="row"><span class="dot blank"></span><span class="title">Красивое оформление ответов модели</span></div>
+      <div class="row"><span class="dot blank"></span><span class="title">кривой свитч</span></div>
+      <div class="row"><span class="dot blank"></span><span class="title">Коммит и пуш изменений</span></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

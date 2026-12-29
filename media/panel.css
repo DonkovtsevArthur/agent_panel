@@ -577,12 +577,13 @@ body.is-resizing-chat-width * {
 
 .msg.assistant .md-code {
   font-family: var(--harbor-font-mono);
-  font-size: 0.92em;
-  padding: 1px 6px;
+  font-size: 0.88em;
+  padding: 0 4px;
   border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
-  color: var(--vscode-foreground);
+  background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
+  border: none;
+  color: color-mix(in srgb, var(--vscode-foreground) 88%, transparent);
+  overflow-wrap: anywhere;
 }
 
 .md-pre-wrap {
@@ -957,7 +958,7 @@ body.vscode-dark .md-pre .syntax-property {
 
 .msg.assistant .md-list {
   margin: 0 0 8px;
-  padding-left: 1.15em;
+  padding-left: 1.4em;
 }
 
 .msg.assistant .md-list:last-child {
@@ -965,12 +966,21 @@ body.vscode-dark .md-pre .syntax-property {
 }
 
 .msg.assistant .md-li {
-  margin: 0 0 4px;
-  padding-left: 0.15em;
+  margin: 0 0 10px;
+  padding-left: 0.25em;
 }
 
 .msg.assistant .md-li:last-child {
   margin-bottom: 0;
+}
+
+.msg.assistant .md-list .md-list {
+  margin: 6px 0 0;
+  padding-left: 1.25em;
+}
+
+.msg.assistant .md-list .md-list > .md-li {
+  margin-bottom: 4px;
 }
 
 .msg.assistant .md-ul > .md-li::marker {
@@ -1019,33 +1029,22 @@ body.vscode-dark .md-pre .syntax-property {
 
 .msg.assistant .md-file {
   font-family: var(--harbor-font-mono);
-  font-size: 0.92em;
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  font-size: 0.88em;
   color: var(--vscode-textLink-foreground, #006ab1);
-  text-decoration: none;
+  text-decoration: underline;
+  text-decoration-color: color-mix(
+    in srgb,
+    var(--vscode-textLink-foreground, #006ab1) 35%,
+    transparent
+  );
+  text-underline-offset: 2px;
   cursor: pointer;
-}
-
-.msg.assistant .md-file:not(.plan-file-chip)::before {
-  content: "insert_drive_file";
-  font-family: "Material Symbols Outlined";
-  font-size: 13px;
-  line-height: 1;
-  vertical-align: -3px;
-  margin-right: 3px;
-  opacity: 0.75;
-}
-
-.md-pre-meta .md-file::before {
-  content: none;
+  overflow-wrap: anywhere;
 }
 
 .msg.assistant .md-file:hover {
-  text-decoration: underline;
   color: var(--vscode-textLink-activeForeground, #006ab1);
+  text-decoration-color: currentColor;
 }
 
 .msg.tool .md-link,
@@ -1837,9 +1836,11 @@ body.vscode-dark .md-pre .syntax-property {
   overflow-wrap: anywhere;
 }
 
-/* Plan dock above the composer (mirrors the running plan card). */
+/* Plan dock above the composer (mirrors the running plan card).
+   The inline card in the turn stays visible while docked — the dock is an
+   extra one-line summary, not a replacement. */
 .agent-step.agent-step-todo.is-docked {
-  display: none;
+  /* marker class only (syncTodoDock bookkeeping); never hide the card */
 }
 
 .todo-dock {
@@ -3722,17 +3723,16 @@ body.vscode-dark .md-pre .syntax-property {
   font-size: 14px;
 }
 
-/* Interactive ask_question card (above the composer). */
+/* Interactive ask_question card (above the composer) — Harbor card style. */
 .question-card {
   margin: 0 0 8px;
-  padding: 12px 12px 10px;
-  border-radius: 12px;
-  border: 1px solid var(--vscode-editorWidget-border, rgba(127, 127, 127, 0.35));
-  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
+  background: var(--vscode-editor-background, var(--harbor-bubble-bg));
   display: flex;
   flex-direction: column;
-  gap: 10px;
   color: var(--vscode-foreground);
   font: inherit;
 }
@@ -3745,42 +3745,94 @@ body.vscode-dark .md-pre .syntax-property {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  padding: 10px 8px 0 12px;
 }
 
 .question-card-icon {
-  font-size: 18px;
-  line-height: 1.2;
-  opacity: 0.8;
   flex: none;
-  margin-top: 1px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--harbor-accent-1);
+}
+
+.question-card-icon .material-symbols-outlined {
+  font-size: 18px;
 }
 
 .question-card-question {
   flex: 1;
   min-width: 0;
   font-weight: 600;
-  font-size: calc(var(--harbor-font-size, 13px) * 1.02);
-  line-height: 1.35;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--vscode-foreground, #ccc);
   word-break: break-word;
+  padding-top: 3px;
+}
+
+.question-card-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  margin-top: 3px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--vscode-editorWarning-foreground, #bf8803);
+  background: color-mix(
+    in srgb,
+    var(--vscode-editorWarning-foreground, #bf8803) 14%,
+    transparent
+  );
+}
+
+.question-card-pill[hidden] {
+  display: none;
 }
 
 .question-card-dismiss {
   flex: none;
-  opacity: 0.7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--vscode-descriptionForeground, #888);
+  cursor: pointer;
+}
+
+.question-card-dismiss .material-symbols-outlined {
+  font-size: 17px;
 }
 
 .question-card-dismiss:hover {
-  opacity: 1;
+  color: var(--vscode-foreground, #ccc);
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.15));
 }
 
 .question-card-dismiss[hidden] {
   display: none;
 }
 
+.question-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px 12px;
+}
+
 .question-card-options {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .question-card-options[hidden] {
@@ -3794,22 +3846,21 @@ body.vscode-dark .md-pre .syntax-property {
   width: 100%;
   text-align: left;
   cursor: pointer;
-  padding: 8px;
-  border-radius: 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius-md);
   border: 1px solid transparent;
   background: transparent;
   color: inherit;
   font: inherit;
+  transition:
+    border-color 0.18s ease,
+    background 0.18s ease;
 }
 
 .question-card-option:hover,
 .question-card-option:focus-visible {
-  background: color-mix(
-    in srgb,
-    var(--vscode-editor-background) 82%,
-    var(--vscode-foreground) 18%
-  );
-  border-color: var(--vscode-input-border, rgba(127, 127, 127, 0.3));
+  background: color-mix(in srgb, var(--harbor-accent-1) 8%, transparent);
+  border-color: color-mix(in srgb, var(--harbor-accent-1) 35%, transparent);
   outline: none;
 }
 
@@ -3817,13 +3868,14 @@ body.vscode-dark .md-pre .syntax-property {
   flex: none;
   width: 20px;
   height: 20px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 11px;
   font-weight: 600;
-  background: color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
   color: var(--vscode-descriptionForeground, inherit);
 }
 
@@ -3836,18 +3888,27 @@ body.vscode-dark .md-pre .syntax-property {
 
 .question-card-option-label {
   font-weight: 500;
-  line-height: 1.3;
+  font-size: 12.5px;
+  line-height: 1.35;
 }
 
 .question-card-option-desc {
-  font-size: 0.92em;
-  opacity: 0.78;
-  line-height: 1.3;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--vscode-descriptionForeground, inherit);
+  opacity: 0.9;
 }
 
 .question-card-answer {
-  font-size: 0.95em;
-  opacity: 0.9;
+  display: flex;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--harbor-accent-ok) 20%, transparent);
+  background: color-mix(in srgb, var(--harbor-accent-ok) 9%, transparent);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--vscode-foreground, inherit);
 }
 
 .question-card-answer[hidden] {
@@ -3856,7 +3917,7 @@ body.vscode-dark .md-pre .syntax-property {
 
 .question-card-input-row {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
 }
 
@@ -3868,31 +3929,43 @@ body.vscode-dark .md-pre .syntax-property {
   flex: 1;
   min-width: 0;
   font: inherit;
+  font-size: 12.5px;
   color: var(--vscode-input-foreground, inherit);
-  background: var(--vscode-input-background, transparent);
-  border: 1px solid var(--vscode-input-border, rgba(127, 127, 127, 0.35));
-  border-radius: 8px;
-  padding: 7px 10px;
+  background: color-mix(
+    in srgb,
+    var(--vscode-input-background, var(--harbor-chat-bg)) 70%,
+    transparent
+  );
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+  border-radius: var(--radius-md);
+  padding: 6px 10px;
   outline: none;
 }
 
+.question-card-input::placeholder {
+  color: var(
+    --vscode-input-placeholderForeground,
+    var(--vscode-descriptionForeground, #888)
+  );
+}
+
 .question-card-input:focus {
-  border-color: var(--vscode-focusBorder, #3794ff);
+  border-color: color-mix(in srgb, var(--harbor-accent-1) 60%, transparent);
 }
 
 .question-card-send {
   flex: none;
-  font: inherit;
-  padding: 7px 14px;
-  border-radius: 8px;
-  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   cursor: pointer;
-  background: var(--vscode-button-background, #0e639c);
-  color: var(--vscode-button-foreground, #ffffff);
 }
 
-.question-card-send:hover {
-  background: var(--vscode-button-hoverBackground, #1177bb);
+.question-card-send .material-symbols-outlined {
+  font-size: 16px;
 }
 
 .composer {
@@ -7246,6 +7319,56 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   margin-bottom: 0;
 }
 
+.settings-sound-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  padding: 10px 12px 4px;
+}
+
+.settings-sound-grid .settings-field {
+  margin-bottom: 0;
+}
+
+.settings-sound-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-sound-row .settings-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-sound-row .text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.settings-sound-row .text-btn .material-symbols-outlined {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.settings-sound-quiet-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 0 12px 10px;
+}
+
+.settings-sound-quiet-row .settings-field {
+  margin-bottom: 0;
+}
+
+.settings-sound-grid + .settings-field-hint {
+  display: block;
+  padding: 0 12px 10px;
+}
+
 .settings-model-remove,
 .settings-model-edit {
   width: 28px;
@@ -10052,6 +10175,7 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
 
 /* generate_images / render_artifact tool cards */
 .agent-step .generated-image {
@@ -10064,9 +10188,85 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   cursor: zoom-in;
 }
 
+/* Ghost-кнопка в стиле оболочки: без рамки и заливки, hover — подсветка тулбара. */
 .agent-step .generated-open-btn {
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
   margin: 4px 0 2px;
+  padding: 0 8px 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground, var(--vscode-foreground));
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.agent-step .generated-open-btn .material-symbols-outlined {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.agent-step .generated-open-btn:hover {
+  background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.15));
+  color: var(--vscode-foreground);
+}
+
+.agent-step .generated-open-btn:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: 1px;
+}
+
+/* Diagram cards (docs/sdd/diagrams-maps): ```mermaid / ```diagram fences and
+   the render_diagram tool step card */
+.harbor-diagram {
+  margin: 8px 0;
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+  border-radius: 10px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--vscode-foreground) 3%, transparent);
+}
+
+.harbor-diagram-title {
+  padding: 8px 12px 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.harbor-diagram-canvas {
+  overflow: auto;
+  padding: 10px;
+}
+
+.harbor-diagram-canvas svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.harbor-diagram-canvas .dg-node[data-href] {
+  cursor: pointer;
+}
+
+.harbor-diagram-canvas .dg-node[data-href]:hover rect,
+.harbor-diagram-canvas .dg-node[data-href]:hover polygon {
+  filter: brightness(1.18);
+}
+
+.harbor-diagram-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 0 12px 10px;
+}
+
+.harbor-diagram-btn {
   padding: 2px 10px;
   border-radius: var(--radius-pill, 999px);
   border: 1px solid color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
@@ -10077,8 +10277,147 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   cursor: pointer;
 }
 
-.agent-step .generated-open-btn:hover {
+.harbor-diagram-btn:hover {
   border-color: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 60%, transparent);
+}
+
+.harbor-diagram-zoom-label {
+  min-width: 44px;
+  text-align: center;
+  font-size: 11px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+.harbor-diagram-details {
+  border-top: 1px solid color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  padding: 6px 12px 8px;
+}
+
+.harbor-diagram-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.harbor-diagram-source {
+  margin: 8px 0 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
+  font-size: 11.5px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+/* Сгенерированный контент (диаграммы, картинки) живёт в теле сообщения рядом
+   с группой шагов, а не внутри свёрнутой группы. */
+.agent-step.agent-step-content {
+  margin: 6px 0 10px;
+}
+
+/* Модалка блок-схемы: крупный вид, зум, панорама перетаскиванием. */
+.harbor-diagram-canvas {
+  cursor: zoom-in;
+}
+
+.dg-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(10, 12, 16, 0.55);
+}
+
+.dg-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(1200px, 96vw);
+  height: min(860px, 92vh);
+  background: var(--vscode-editorWidget-background, var(--harbor-chat-bg, #1e1e1e));
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground, #fff) 16%, transparent);
+  border-radius: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.dg-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground, #fff) 10%, transparent);
+}
+
+.dg-modal-title {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dg-modal-close,
+.dg-modal-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--vscode-foreground, #fff);
+  cursor: pointer;
+}
+
+.dg-modal-close:hover,
+.dg-modal-tool-btn:hover {
+  border-color: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 55%, transparent);
+  background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 12%, transparent);
+}
+
+.dg-modal-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground, #fff) 10%, transparent);
+}
+
+.dg-modal-zoom-label {
+  min-width: 48px;
+  text-align: center;
+  font-size: 11.5px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+.dg-modal-canvas {
+  flex: 1;
+  overflow: auto;
+  padding: 18px;
+  cursor: grab;
+  background: color-mix(in srgb, var(--vscode-foreground, #fff) 3%, transparent);
+}
+
+.dg-modal-canvas:active {
+  cursor: grabbing;
+}
+
+.dg-modal-canvas svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.dg-modal-canvas .dg-node[data-href] {
+  cursor: pointer;
 }
 }
 
@@ -11229,4 +11568,630 @@ html[data-harbor-host="jetbrains"] select.harbor-select-open {
   line-height: 1.5;
   vertical-align: middle;
   opacity: 0.85;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   Appearance — Settings → «Внешний вид» (theme + accent brightness).
+
+   `html[data-harbor-theme]` (auto | dark | light) forces a palette over
+   the IDE-provided `--vscode-*` variables; the selector outranks `:root`,
+   so it wins both in VS Code and over the JetBrains-injected theme.
+   `html[data-harbor-brightness]` (soft | mid) scales the accent strength.
+   Accent tones are kept deep enough for white icon glyphs and readable
+   gradient text on both light and dark palettes.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* ── Accent tokens: soft = default, mid = moderate ─────────────── */
+:root {
+  --harbor-grad: linear-gradient(115deg, #7a92bd 0%, #7c86bd 55%, #9285b8 100%);
+  --harbor-grad-stop: linear-gradient(115deg, #b28c94 0%, #a986ab 100%);
+  --harbor-grad-tint: linear-gradient(
+    115deg,
+    color-mix(in srgb, #7a92bd 12%, transparent),
+    color-mix(in srgb, #9285b8 14%, transparent)
+  );
+  --harbor-glow: 0 6px 18px rgba(110, 125, 180, 0.13);
+  --harbor-accent-1: #7a92bd;
+  --harbor-accent-2: #9285b8;
+  --harbor-aura-wash:
+    radial-gradient(420px 220px at 80% -20%, rgba(122, 146, 189, 0.15), transparent 70%),
+    radial-gradient(380px 200px at 10% 115%, rgba(146, 133, 184, 0.13), transparent 70%);
+  /* Semantic accent tones for tool steps / statuses (soft = muted). */
+  --harbor-accent-read: #6f93b4;
+  --harbor-accent-edit: #6da08a;
+  --harbor-accent-bash: #b39a66;
+  --harbor-accent-mcp: #9082bd;
+  --harbor-accent-web: #6c9fb0;
+  --harbor-accent-sub: #8f86c2;
+  --harbor-accent-ok: #6da08a;
+}
+
+html[data-harbor-brightness="mid"] {
+  --harbor-grad: linear-gradient(115deg, #4f86c4 0%, #5f77cf 52%, #8a6ec8 100%);
+  --harbor-grad-stop: linear-gradient(115deg, #c9808d 0%, #a974b4 100%);
+  --harbor-grad-tint: linear-gradient(
+    115deg,
+    color-mix(in srgb, #4f86c4 15%, transparent),
+    color-mix(in srgb, #8a6ec8 17%, transparent)
+  );
+  --harbor-glow: 0 8px 24px rgba(90, 110, 190, 0.26);
+  --harbor-accent-1: #4f86c4;
+  --harbor-accent-2: #8a6ec8;
+  --harbor-aura-wash:
+    radial-gradient(420px 220px at 80% -20%, rgba(79, 134, 196, 0.2), transparent 70%),
+    radial-gradient(380px 200px at 10% 115%, rgba(138, 110, 200, 0.16), transparent 70%);
+  --harbor-accent-read: #4b93c2;
+  --harbor-accent-edit: #3fa07c;
+  --harbor-accent-bash: #c99b3f;
+  --harbor-accent-mcp: #8a72d6;
+  --harbor-accent-web: #46a3b8;
+  --harbor-accent-sub: #7f6fd0;
+  --harbor-accent-ok: #3fa07c;
+}
+
+/* ── Accent applications ───────────────────────────────────────── */
+
+/* Send button: brand gradient; stop/queue while the turn runs. */
+button.primary {
+  background: var(--harbor-grad);
+  color: #fff;
+  box-shadow: var(--harbor-glow);
+}
+
+button.primary:hover {
+  background: var(--harbor-grad);
+  filter: brightness(1.07);
+}
+
+button.primary.is-stop,
+button.primary.is-queue,
+button.primary.is-stop:hover,
+button.primary.is-queue:hover {
+  background: var(--harbor-grad-stop);
+  filter: none;
+}
+
+/* User bubble: subtle brand wash instead of the flat grey tint. */
+.msg.user {
+  background: var(--harbor-grad-tint);
+}
+
+/* Empty chat hero: aura wash + gradient title + accented hover. */
+.chat-welcome {
+  padding: 24px 18px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--harbor-aura-wash);
+}
+
+.chat-welcome-title {
+  background: var(--harbor-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.chat-welcome-suggestion:hover,
+.chat-welcome-suggestion:focus-visible,
+.chat-welcome-agent:hover,
+.chat-welcome-agent:focus-visible {
+  border-color: color-mix(in srgb, var(--harbor-accent-1) 55%, transparent);
+}
+
+/* Context meter: the value arc takes the accent (warn/danger keep their
+   own colors — those rules win on specificity). */
+.context-ring-value {
+  stroke: var(--harbor-accent-1);
+}
+
+/* Spec progress ring (SDD dock): the same accent while in progress. */
+.spec-ring-val {
+  stroke: var(--harbor-accent-1);
+}
+
+/* Empty chat hero: the «harbor beacon» mark above the title. */
+.chat-welcome::before {
+  content: "sailing";
+  font-family: "Material Symbols Outlined";
+  font-weight: normal;
+  font-style: normal;
+  font-size: 24px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 4px;
+  border-radius: 15px;
+  background: var(--harbor-grad);
+  color: #fff;
+  box-shadow: var(--harbor-glow);
+  flex: none;
+  align-self: flex-start;
+}
+
+/* Tool steps: semantic accent per tool kind (read / edit / bash / mcp…).
+   Only sealed steps — running keeps its spinner color and error its red. */
+.agent-step[data-step-kind="tool"] {
+  --harbor-tool-color: var(--harbor-accent-web);
+}
+
+.agent-step[data-step-kind="tool"][data-tool-name="read_files"],
+.agent-step[data-step-kind="tool"][data-tool-name="list_files"],
+.agent-step[data-step-kind="tool"][data-tool-name="search_codebase"] {
+  --harbor-tool-color: var(--harbor-accent-read);
+}
+
+.agent-step[data-step-kind="tool"][data-tool-name="editor"],
+.agent-step[data-step-kind="tool"][data-tool-name="apply_patch"] {
+  --harbor-tool-color: var(--harbor-accent-edit);
+}
+
+.agent-step[data-step-kind="tool"][data-tool-name="run_commands"] {
+  --harbor-tool-color: var(--harbor-accent-bash);
+}
+
+.agent-step[data-step-kind="tool"][data-tool-name^="mcp__"] {
+  --harbor-tool-color: var(--harbor-accent-mcp);
+}
+
+.agent-step[data-step-kind="tool"][data-tool-name="spawn_agent"],
+.agent-step[data-step-kind="tool"][data-tool-name^="subagent_"] {
+  --harbor-tool-color: var(--harbor-accent-sub);
+}
+
+.agent-step[data-step-kind="tool"][data-status="done"] .agent-step-icon,
+.agent-step[data-step-kind="tool"]:not([data-status]) .agent-step-icon {
+  color: var(--harbor-tool-color);
+  opacity: 1;
+}
+
+.agent-step[data-step-kind="tool"][data-status="done"] .agent-step-label,
+.agent-step[data-step-kind="tool"]:not([data-status]) .agent-step-label {
+  background: color-mix(in srgb, var(--harbor-tool-color) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--harbor-tool-color) 20%, transparent);
+  border-radius: 8px;
+  padding: 2px 8px;
+}
+
+/* Subagent card: brand-tinted icon/badge, «live» status. */
+.subagent-card-icon:not([class*="is-error"]) {
+  color: var(--harbor-accent-sub);
+  opacity: 1;
+}
+
+.subagent-card[data-status="error"] .subagent-card-icon {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+
+.subagent-card-badge {
+  color: var(--harbor-accent-sub);
+  background: color-mix(in srgb, var(--harbor-accent-sub) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--harbor-accent-sub) 26%, transparent);
+  border-radius: 999px;
+  padding: 1px 8px;
+  opacity: 1;
+}
+
+.subagent-card[data-status="running"] .subagent-card-status,
+.subagent-card[data-status="queued"] .subagent-card-status {
+  color: var(--harbor-accent-ok);
+  opacity: 1;
+}
+
+.subagent-card[data-status="done"] .subagent-card-status {
+  color: var(--harbor-accent-ok);
+  opacity: 0.85;
+}
+
+/* Composer: the active mode pill takes the brand wash (Plan/Ask keep their
+   semantic colors — those rules only tint the label, the wash stays neutral
+   under them). */
+.mode-picker:not([data-mode="plan"]):not([data-mode="ask"]) .model-trigger {
+  background: var(--harbor-grad-tint);
+  border-color: color-mix(in srgb, var(--harbor-accent-1) 30%, transparent);
+}
+
+/* ── Theme override (auto = follow the IDE, no rules below) ────── */
+
+html[data-harbor-theme="dark"] {
+  color-scheme: dark;
+  /* Main area is the brighter surface, the left rail takes the deeper grey. */
+  --vscode-editor-background: #1e1e21;
+  --vscode-editor-foreground: #e6eaf2;
+  --vscode-foreground: #e6eaf2;
+  --vscode-descriptionForeground: rgba(230, 234, 242, 0.7);
+  --vscode-disabledForeground: rgba(230, 234, 242, 0.42);
+  --vscode-sideBar-background: #161619;
+  --vscode-editorWidget-background: #242428;
+  --vscode-editorWidget-foreground: #e6eaf2;
+  --vscode-editorWidget-border: rgba(255, 255, 255, 0.12);
+  --vscode-panel-border: rgba(255, 255, 255, 0.12);
+  --vscode-widget-border: rgba(255, 255, 255, 0.12);
+  --vscode-editorGroup-border: rgba(255, 255, 255, 0.12);
+  --vscode-widget-shadow: rgba(0, 0, 0, 0.4);
+  --vscode-input-background: #26262a;
+  --vscode-input-foreground: #e6eaf2;
+  --vscode-input-border: rgba(255, 255, 255, 0.14);
+  --vscode-input-placeholderForeground: rgba(230, 234, 242, 0.46);
+  --vscode-focusBorder: var(--harbor-accent-1);
+  --vscode-button-background: var(--harbor-accent-1);
+  --vscode-button-foreground: #ffffff;
+  --vscode-button-hoverBackground: var(--harbor-accent-2);
+  --vscode-textLink-foreground: var(--harbor-accent-1);
+  --vscode-textLink-activeForeground: var(--harbor-accent-2);
+  --vscode-errorForeground: #e57373;
+  --vscode-editorWarning-foreground: #c9a24a;
+  --vscode-testing-iconPassed: var(--harbor-accent-ok);
+  --vscode-list-hoverBackground: rgba(255, 255, 255, 0.05);
+  --vscode-list-activeSelectionBackground: rgba(255, 255, 255, 0.09);
+  --vscode-list-activeSelectionForeground: #e6eaf2;
+  --vscode-toolbar-hoverBackground: rgba(255, 255, 255, 0.05);
+  --vscode-textCodeBlock-background: rgba(255, 255, 255, 0.05);
+  --vscode-textBlockQuote-background: rgba(255, 255, 255, 0.04);
+  --vscode-badge-background: rgba(255, 255, 255, 0.1);
+  --vscode-badge-foreground: #e6eaf2;
+  --vscode-charts-blue: var(--harbor-accent-1);
+  --vscode-charts-green: var(--harbor-accent-ok);
+  --vscode-charts-yellow: #c9a24a;
+  --vscode-charts-orange: #c98a52;
+  --vscode-gitDecoration-addedResourceForeground: var(--harbor-accent-ok);
+  --vscode-gitDecoration-deletedResourceForeground: #d17a6e;
+}
+
+html[data-harbor-theme="light"] {
+  color-scheme: light;
+  /* Main area is white, the left rail takes the neutral grey. */
+  --vscode-editor-background: #ffffff;
+  --vscode-editor-foreground: #1c2333;
+  --vscode-foreground: #1c2333;
+  --vscode-descriptionForeground: rgba(28, 35, 51, 0.72);
+  --vscode-disabledForeground: rgba(28, 35, 51, 0.42);
+  --vscode-sideBar-background: #f5f5f5;
+  --vscode-editorWidget-background: #ffffff;
+  --vscode-editorWidget-foreground: #1c2333;
+  --vscode-editorWidget-border: rgba(28, 35, 51, 0.12);
+  --vscode-panel-border: rgba(28, 35, 51, 0.14);
+  --vscode-widget-border: rgba(28, 35, 51, 0.12);
+  --vscode-editorGroup-border: rgba(28, 35, 51, 0.12);
+  --vscode-widget-shadow: rgba(28, 35, 51, 0.12);
+  --vscode-input-background: #f7f7f8;
+  --vscode-input-foreground: #1c2333;
+  --vscode-input-border: rgba(28, 35, 51, 0.16);
+  --vscode-input-placeholderForeground: rgba(28, 35, 51, 0.5);
+  --vscode-focusBorder: var(--harbor-accent-1);
+  --vscode-button-background: var(--harbor-accent-1);
+  --vscode-button-foreground: #ffffff;
+  --vscode-button-hoverBackground: var(--harbor-accent-2);
+  --vscode-textLink-foreground: var(--harbor-accent-1);
+  --vscode-textLink-activeForeground: var(--harbor-accent-2);
+  --vscode-errorForeground: #b3402e;
+  --vscode-editorWarning-foreground: #9d6c00;
+  --vscode-testing-iconPassed: var(--harbor-accent-ok);
+  --vscode-list-hoverBackground: rgba(28, 35, 51, 0.05);
+  --vscode-list-activeSelectionBackground: rgba(28, 35, 51, 0.09);
+  --vscode-list-activeSelectionForeground: #1c2333;
+  --vscode-toolbar-hoverBackground: rgba(28, 35, 51, 0.05);
+  --vscode-textCodeBlock-background: rgba(28, 35, 51, 0.05);
+  --vscode-textBlockQuote-background: rgba(28, 35, 51, 0.04);
+  --vscode-badge-background: rgba(28, 35, 51, 0.1);
+  --vscode-badge-foreground: #1c2333;
+  --vscode-charts-blue: var(--harbor-accent-1);
+  --vscode-charts-green: var(--harbor-accent-ok);
+  --vscode-charts-yellow: #9d6c00;
+  --vscode-charts-orange: #bc4c00;
+  --vscode-gitDecoration-addedResourceForeground: var(--harbor-accent-ok);
+  --vscode-gitDecoration-deletedResourceForeground: #b3402e;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   Backdrop (Settings → «Внешний вид» → Фон): the soft aurora wash and
+   faint grid from the landing page, painted behind the conversation.
+   `html[data-harbor-backdrop]` — aurora (default) | none. Palette is the
+   site's, one pair of glows per theme × brightness.
+   ═══════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* dark + soft (default) — neutral graphite glow, no blue cast */
+  --harbor-aura-a: rgba(128, 132, 145, 0.13);
+  --harbor-aura-b: rgba(146, 133, 184, 0.13);
+}
+
+html[data-harbor-brightness="mid"] {
+  --harbor-aura-a: rgba(124, 130, 146, 0.18);
+  --harbor-aura-b: rgba(138, 110, 200, 0.16);
+}
+
+html[data-harbor-theme="light"] {
+  --harbor-aura-a: rgba(120, 124, 138, 0.13);
+  --harbor-aura-b: rgba(140, 125, 185, 0.12);
+}
+
+html[data-harbor-theme="light"][data-harbor-brightness="mid"] {
+  --harbor-aura-a: rgba(118, 124, 142, 0.18);
+  --harbor-aura-b: rgba(140, 115, 205, 0.16);
+}
+
+/* The wash covers the whole panel window (root background), not just the
+   chat column: the app screens sit above it with their translucent
+   surfaces. `body` must stay transparent or it would mask the layers. */
+html {
+  background:
+    linear-gradient(
+        color-mix(in srgb, var(--vscode-foreground) 3%, transparent) 1px,
+        transparent 1px
+      )
+      0 0 / 44px 44px,
+    linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--vscode-foreground) 3%, transparent) 1px,
+        transparent 1px
+      )
+      0 0 / 44px 44px,
+    radial-gradient(720px 320px at 82% -8%, var(--harbor-aura-a), transparent 62%),
+    radial-gradient(620px 300px at 6% 12%, var(--harbor-aura-b), transparent 62%),
+    var(--harbor-chat-bg);
+}
+
+body {
+  background: transparent;
+}
+
+html[data-harbor-backdrop="none"] {
+  background: var(--harbor-chat-bg);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   Menu / selection highlights (agents rail, settings nav): the brand
+   wash instead of the flat grey-blue tint.
+   ═══════════════════════════════════════════════════════════════════ */
+.agent-block.is-active > .agent-row-wrap,
+.agent-block.is-active > .agent-row-wrap:hover {
+  background: var(--harbor-grad-tint);
+  outline: 1px solid color-mix(in srgb, var(--harbor-accent-1) 36%, transparent);
+}
+
+.settings-nav-item.is-active {
+  background: var(--harbor-grad-tint);
+  color: var(--vscode-foreground);
+  box-shadow: inset 2px 0 0 var(--harbor-accent-1);
+}
+
+.settings-nav-item.is-active .material-symbols-outlined {
+  color: var(--harbor-accent-1);
+  opacity: 1;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   Buttons — the landing-page recipes (site/index.html → .btn-primary /
+   .btn-ghost): primary CTAs get the brand gradient with a soft glow and
+   a hover lift; secondary buttons become translucent ghost pills.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* Primary: gradient CTA. */
+.composer-plan-build,
+.proposed-plan-build,
+.question-card-send,
+.message-queue-send {
+  background: var(--harbor-grad);
+  color: #fff;
+  border-color: transparent;
+  border-radius: 12px;
+  box-shadow: var(--harbor-glow);
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    filter 0.18s ease;
+}
+
+.composer-plan-build:hover,
+.proposed-plan-build:hover,
+.question-card-send:hover,
+.message-queue-send:hover {
+  background: var(--harbor-grad);
+  border-color: transparent;
+  color: #fff;
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.composer-plan-build:disabled,
+.proposed-plan-build:disabled,
+.question-card-send:disabled,
+.message-queue-send:disabled {
+  background: var(--harbor-grad);
+  border-color: transparent;
+  color: #fff;
+  opacity: 0.55;
+  transform: none;
+  filter: none;
+}
+
+/* Secondary: ghost pill. */
+.text-btn,
+.proposed-plan-secondary-btn,
+.mcp-preset-btn,
+.subagent-card-stop {
+  border: 1px solid color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
+  color: var(--vscode-foreground);
+  transition:
+    transform 0.18s ease,
+    background 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.text-btn:hover,
+.proposed-plan-secondary-btn:hover,
+.mcp-preset-btn:hover,
+.subagent-card-stop:hover {
+  background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  border-color: color-mix(in srgb, var(--vscode-foreground) 28%, transparent);
+  transform: translateY(-1px);
+}
+
+.text-btn:disabled,
+.proposed-plan-secondary-btn:disabled,
+.mcp-preset-btn:disabled,
+.subagent-card-stop:disabled {
+  opacity: 0.55;
+  transform: none;
+}
+
+/* Stop inside the composer keeps the warm recipe (button.primary.is-stop). */
+.subagent-card-stop:hover {
+  border-color: color-mix(in srgb, var(--harbor-accent-2) 45%, transparent);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   Live & motion — states of a running turn.
+
+   Pure CSS: the «run is live» predicate is the composer's stop button
+   (`button.primary.is-stop` — toggled by 05-composer-core) or an unsealed
+   timeline; «text ready» is `#prompt:not(:placeholder-shown)`. All motion
+   is disabled under prefers-reduced-motion.
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* 1. Living composer: breathes with a soft accent glow while the run is
+   live; the send button gently pulses once there is text to send. */
+.composer:has(button.primary.is-stop) {
+  animation: harbor-composer-breathe 2.8s ease-in-out infinite;
+}
+
+@keyframes harbor-composer-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--harbor-accent-1) 16%, transparent),
+      0 0 12px color-mix(in srgb, var(--harbor-accent-1) 8%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--harbor-accent-1) 38%, transparent),
+      0 0 22px color-mix(in srgb, var(--harbor-accent-1) 18%, transparent);
+  }
+}
+
+.composer:has(#prompt:not(:placeholder-shown))
+  button.primary:not(.is-stop):not(.is-queue) {
+  animation: harbor-send-pulse 2.2s ease-in-out infinite;
+}
+
+@keyframes harbor-send-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+/* 2. Timeline rail: connects the step icons of an expanded work timeline.
+   A live timeline gets a flowing accent segment instead of the static
+   rail; step icons mask the line so it reads «behind» them. */
+.tool-group-body.agent-timeline-body {
+  position: relative;
+}
+
+.tool-group.agent-timeline.has-steps:not([data-sealed]) .tool-group-body::before,
+.tool-group.agent-timeline.has-steps[data-sealed] .tool-group-body::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 6px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 2px;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--vscode-foreground) 12%, transparent);
+}
+
+.tool-group.agent-timeline.has-steps:not([data-sealed]) .tool-group-body::before {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--harbor-accent-1) 55%, transparent) 0%,
+    color-mix(in srgb, var(--harbor-accent-1) 14%, transparent) 32%,
+    color-mix(in srgb, var(--vscode-foreground) 10%, transparent) 62%,
+    color-mix(in srgb, var(--vscode-foreground) 8%, transparent) 100%
+  );
+  background-size: 100% 240%;
+  background-position: 0 0;
+  animation: harbor-timeline-flow 2.2s linear infinite;
+}
+
+@keyframes harbor-timeline-flow {
+  from {
+    background-position: 0 140%;
+  }
+  to {
+    background-position: 0 -140%;
+  }
+}
+
+.tool-group-body.agent-timeline-body .agent-step-icon {
+  position: relative;
+  z-index: 1;
+  background: var(--harbor-chat-bg);
+  border-radius: 4px;
+}
+
+/* Cards inside the timeline mask the rail as well. */
+.tool-group-body.agent-timeline-body .subagent-card {
+  position: relative;
+  z-index: 1;
+}
+
+/* 3. Skeleton: a live timeline with no steps yet shows a calm shimmer
+   under the summary («выполняю…») instead of an empty body. */
+.tool-group.agent-timeline:not([data-sealed]):not(.has-steps) .tool-group-body {
+  display: block;
+  padding: 4px 2px 8px 22px;
+}
+
+.tool-group.agent-timeline:not([data-sealed]):not(.has-steps)
+  .tool-group-body::after {
+  content: "";
+  display: block;
+  height: 22px;
+  border-radius: 8px;
+  background:
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--vscode-foreground) 5%, transparent),
+      color-mix(in srgb, var(--vscode-foreground) 11%, transparent),
+      color-mix(in srgb, var(--vscode-foreground) 5%, transparent)
+    )
+    no-repeat 0 1px / 72% 7px,
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--vscode-foreground) 4%, transparent),
+      color-mix(in srgb, var(--vscode-foreground) 9%, transparent),
+      color-mix(in srgb, var(--vscode-foreground) 4%, transparent)
+    )
+    no-repeat 0 13px / 46% 7px;
+  animation: harbor-skeleton-pulse 1.7s ease-in-out infinite;
+}
+
+@keyframes harbor-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* No motion when the OS asks for calm. */
+@media (prefers-reduced-motion: reduce) {
+  .composer:has(button.primary.is-stop),
+  .composer:has(#prompt:not(:placeholder-shown)) button.primary,
+  .tool-group.agent-timeline.has-steps:not([data-sealed]) .tool-group-body::before,
+  .tool-group.agent-timeline:not([data-sealed]):not(.has-steps)
+    .tool-group-body::after {
+    animation: none;
+  }
 }

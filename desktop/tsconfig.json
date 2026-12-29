@@ -16,6 +16,10 @@
     // Код вебвью Tauri — без @types/node (он подменяет DOM-таймеры и тащит
     // Node-глобали в окружение, где их нет).
     "types": [],
+    // Общий движок диаграмм — чистые JS-модули media/src/panel/lib/diagram-*.js
+    // (без .d.ts): разрешаем импорт JS, сами файлы при этом не проверяем
+    // (checkJs выключен) — типы берутся из их JSDoc.
+    "allowJs": true,
 
     "strict": true,
     "noUnusedLocals": true,

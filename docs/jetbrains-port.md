@@ -75,7 +75,7 @@ Sessions: `.idea/harbor/session.v2.json`.
 `<workspace>/.harbor/skills`, `~/.harbor/skills`, and `skills.extraDirectories` from settings.
 Each source can be toggled off (`workspaceEnabled` / `globalEnabled` / `disabledExtraDirectories`) so it is not passed to the model.
 Does **not** auto-scan `.agents/skills`, `.cline/skills`, or `.cursor/skills`.
-Folder picker / open path are handled in the Kotlin host (`skillsPickDirectory`, `skillsOpenPath`).
+Folder picker / open path are handled in the Kotlin host. The folder picker no longer sends webview messages; the only path message is `skillsOpenPath` (see `packages/harbor-host-protocol`).
 
 ```bash
 npm run build:sidecar   # → out/harborSidecar.js (~670KB + external Pi chunk out/pi/pi.mjs)

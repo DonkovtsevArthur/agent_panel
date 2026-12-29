@@ -52,6 +52,20 @@ const chat = (id, updatedAt = 1, text = "") => ({
   text,
 });
 
+// Чат с реальными списками сообщений: `uiMessages` (лента, есть ts) и
+// `history` (контекст модели, ts нет) — форма ChatSession из src/sessionStore.ts.
+const chatWith = (id, updatedAt, uiMessages, history = []) => ({
+  id,
+  title: id,
+  selectedModel: "m",
+  history,
+  uiMessages,
+  updatedAt,
+});
+
+const msg = (role, text, ts) => ({ role, text, ts });
+const histMsg = (role, content) => ({ role, content });
+
 test("sharedSessionPath: один и тот же файл для папки и её симлинка", (t) => {
   const root = tempDir("shared-path");
   const real = path.join(root, "project");
@@ -174,6 +188,144 @@ test("mergeSessionStores: при конфликте побеждает боле�
   });
   const merged2 = mergeSessionStores(base, local, remoteOlder);
   assert.equal(merged2.chats.c1.text, "local");
+});
+
+test("mergeSessionStores: два окна дописали в один чат — выживают сообщения обоих (P0)", () => {
+  const question = msg("user", "вопрос", 100);
+  const base = store([agent("a1", "c1")], {
+    c1: chatWith("c1", 100, [question], [histMsg("user", "вопрос")]),
+  });
+  // Окно A дописало ответ, окно B — свой вопрос в ТОТ ЖЕ чат.
+  const local = store([agent("a1", "c1")], {
+    c1: chatWith(
+      "c1",
+      200,
+      [question, msg("assistant", "ответ окна A", 200)],
+      [histMsg("user", "вопрос"), histMsg("assistant", "ответ окна A")]
+    ),
+  });
+  const remote = store([agent("a1", "c1")], {
+    c1: chatWith(
+      "c1",
+      300,
+      [question, msg("user", "вопрос окна B", 300)],
+      [histMsg("user", "вопрос"), histMsg("user", "вопрос окна B")]
+    ),
+  });
+
+  const merged = mergeSessionStores(base, local, remote);
+  assert.deepEqual(
+    merged.chats.c1.uiMessages.map((m) => m.text),
+    ["вопрос", "ответ окна A", "вопрос окна B"],
+    "оба сообщения должны выжить, порядок — хронологический по ts"
+  );
+
+  // history без ts: сохраняется относительный порядок каждой из сторон.
+  const hist = merged.chats.c1.history.map((m) => m.content);
+  assert.equal(hist.length, 3, "оба дописанных хода в history должны выжить");
+  assert.equal(hist[0], "вопрос");
+  assert.ok(hist.indexOf("вопрос") < hist.indexOf("ответ окна A"));
+  assert.ok(hist.indexOf("вопрос") < hist.indexOf("вопрос окна B"));
+
+  // Второе окно видит ровно тот же результат.
+  const swapped = mergeSessionStores(base, remote, local);
+  assert.equal(syncableSessionJson(merged), syncableSessionJson(swapped));
+});
+
+test("mergeSessionStores: одно сообщение, изменённое с двух сторон — побеждает более свежее", () => {
+  // Шаг инструмента со стабильным stepId: обе стороны обновили один и тот же
+  // шаг (свой ts) — остаётся более свежая версия.
+  const stepOf = (ts, status, resultPreview) => ({
+    role: "tool",
+    text: "⚙ run",
+    ts,
+    step: { stepId: "s1", kind: "tool", name: "run", status, resultPreview },
+  });
+  const baseStep = store([agent("a1", "c1")], {
+    c1: chatWith("c1", 100, [stepOf(100, "running", undefined)]),
+  });
+  const localStep = store([agent("a1", "c1")], {
+    c1: chatWith("c1", 150, [stepOf(150, "done", "ok")]),
+  });
+  const remoteStep = store([agent("a1", "c1")], {
+    c1: chatWith("c1", 200, [stepOf(200, "error", "boom")]),
+  });
+  for (const [left, right] of [
+    [localStep, remoteStep],
+    [remoteStep, localStep],
+  ]) {
+    const merged = mergeSessionStores(baseStep, left, right);
+    assert.equal(merged.chats.c1.uiMessages.length, 1);
+    assert.equal(merged.chats.c1.uiMessages[0].ts, 200, "побеждает более свежая версия");
+    assert.equal(merged.chats.c1.uiMessages[0].step.status, "error");
+  }
+
+  // Обычное сообщение, отредактированное с двух сторон: правка меняет текст,
+  // а значит и ключ — версии опознаются по слоту role|ts и сливаются в более
+  // свежую (по ts/updatedAt записи).
+  const orig = { role: "user", text: "оригинал", ts: 100 };
+  const editA = { role: "user", text: "правка A", ts: 100, updatedAt: 150 };
+  const editB = { role: "user", text: "правка B", ts: 100, updatedAt: 200 };
+  const baseEdit = store([agent("a1", "c1")], { c1: chatWith("c1", 100, [orig]) });
+  const localEdit = store([agent("a1", "c1")], { c1: chatWith("c1", 150, [editA]) });
+  const remoteEdit = store([agent("a1", "c1")], { c1: chatWith("c1", 200, [editB]) });
+  for (const [left, right] of [
+    [localEdit, remoteEdit],
+    [remoteEdit, localEdit],
+  ]) {
+    const merged = mergeSessionStores(baseEdit, left, right);
+    assert.deepEqual(
+      merged.chats.c1.uiMessages.map((m) => m.text),
+      ["правка B"],
+      "из двух правок одного сообщения остаётся более свежая, детерминированно"
+    );
+  }
+});
+
+test("mergeSessionStores: слияние сообщений идемпотентно и не мерцает между окнами", () => {
+  const question = msg("user", "вопрос", 100);
+  const draft = { role: "user", text: "черновик", ts: 110 };
+  const base = store([agent("a1", "c1")], {
+    c1: chatWith("c1", 100, [question, draft], [histMsg("user", "вопрос")]),
+  });
+  // Окно A: правка черновика + новый ответ. Окно B: своя правка черновика +
+  // новый вопрос.
+  const editA = { role: "user", text: "правка A", ts: 110, updatedAt: 150 };
+  const editB = { role: "user", text: "правка B", ts: 110, updatedAt: 250 };
+  const local = store([agent("a1", "c1")], {
+    c1: chatWith(
+      "c1",
+      150,
+      [question, editA, msg("assistant", "ответ A", 200)],
+      [histMsg("user", "вопрос"), histMsg("assistant", "ответ A")]
+    ),
+  });
+  const remote = store([agent("a1", "c1")], {
+    c1: chatWith(
+      "c1",
+      250,
+      [question, editB, msg("user", "вопрос B", 300)],
+      [histMsg("user", "вопрос"), histMsg("user", "вопрос B")]
+    ),
+  });
+
+  const once = mergeSessionStores(base, local, remote);
+  assert.deepEqual(
+    once.chats.c1.uiMessages.map((m) => m.text),
+    ["вопрос", "правка B", "ответ A", "вопрос B"]
+  );
+
+  // Повторное слияние с той же стороной ничего не меняет (нет ping-pong).
+  const withRemote = mergeSessionStores(base, once, remote);
+  assert.equal(syncableSessionJson(withRemote), syncableSessionJson(once));
+  const withLocal = mergeSessionStores(base, once, local);
+  assert.equal(syncableSessionJson(withLocal), syncableSessionJson(once));
+
+  // И оба порядка сторон сходятся к одному состоянию.
+  assert.equal(
+    syncableSessionJson(mergeSessionStores(base, local, remote)),
+    syncableSessionJson(mergeSessionStores(base, remote, local))
+  );
 });
 
 test("syncableSessionJson игнорирует локальную навигацию окна", () => {

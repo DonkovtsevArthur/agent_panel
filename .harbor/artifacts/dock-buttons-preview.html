@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Кнопки док-бара — до / после</title>
+<style>
+  :root {
+    color-scheme: light;
+    --vscode-editor-background: #ffffff;
+    --vscode-foreground: #1c2333;
+    --vscode-sideBar-background: #f5f5f5;
+    --vscode-descriptionForeground: rgba(28, 35, 51, 0.72);
+    --vscode-panel-border: rgba(28, 35, 51, 0.14);
+    --vscode-toolbar-hoverBackground: rgba(28, 35, 51, 0.05);
+    --desktop-accent-1: #7a92bd;
+    --desktop-accent-2: #9285b8;
+    --vscode-focusBorder: var(--desktop-accent-1);
+    --desktop-selected-background: linear-gradient(115deg, rgba(122,146,189,0.16), rgba(146,133,184,0.2));
+    --desktop-selected-border: color-mix(in srgb, var(--desktop-accent-2) 45%, transparent);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 32px 40px;
+    background: #eef0f3; color: var(--vscode-foreground);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro", "Segoe UI", system-ui, sans-serif;
+    font-size: 13px;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
+  .sub { color: #5b6270; margin: 0 0 24px; font-size: 12.5px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #5b6270; margin: 26px 0 10px; font-weight: 600; }
+  .card {
+    background: var(--vscode-editor-background);
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 12px; padding: 0; overflow: hidden;
+    box-shadow: 0 1px 2px rgba(28,35,51,.05), 0 10px 24px -18px rgba(28,35,51,.35);
+  }
+  .card + .card { margin-top: 14px; }
+  .card-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 9px 14px; border-bottom: 1px solid var(--vscode-panel-border);
+    color: #5b6270; font-size: 12px;
+  }
+  .tag { font-size: 11px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--vscode-panel-border); }
+  .tag.old { background: #fdf1ef; color: #b3402e; border-color: #f0cfc8; }
+  .tag.new { background: #eef4ec; color: #2f6b45; border-color: #cfe3d4; }
+
+  /* —— строка док-бара (как .desktop-dock-bar) —— */
+  .dock-bar {
+    display: flex; align-items: center; gap: 6px;
+    padding: 8px 10px; border-bottom: 1px solid var(--vscode-panel-border);
+    background: var(--vscode-editor-background);
+  }
+  .dock-tabs { display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0; }
+  .dock-tab-item {
+    display: inline-flex; align-items: center; gap: 0; height: 34px;
+    border: 1px solid var(--vscode-panel-border); border-radius: 9px;
+    background: color-mix(in srgb, var(--vscode-foreground) 3%, var(--vscode-editor-background));
+  }
+  .dock-tab-item.is-active {
+    border-color: var(--desktop-selected-border);
+    background: var(--desktop-selected-background);
+  }
+  .dock-tab {
+    display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 9px;
+    border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .dock-tab .ic { width: 17px; height: 17px; flex: 0 0 auto; opacity: .72; }
+  .dock-tab-item.is-active .dock-tab .ic { opacity: 1; }
+
+  .ic { display: block; fill: currentColor; }
+
+  /* ===== ДО (HEAD) ===== */
+  .old .close {
+    display: grid; place-items: center; flex: 0 0 auto;
+    width: 22px; height: 22px; margin-right: 4px;
+    border: 0; border-radius: 5px; background: transparent;
+    color: var(--vscode-descriptionForeground); cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+  }
+  .old .close .ic { width: 15px; height: 15px; }
+  .old .close:hover { background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent); color: inherit; }
+
+  .old .add-btn {
+    display: grid; place-items: center;
+    width: 30px; height: 30px; border: 0; border-radius: 7px;
+    background: transparent; color: var(--vscode-descriptionForeground); cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+  }
+  .old .add-btn .ic { width: 19px; height: 19px; }
+  .old .add-btn:hover { background: var(--vscode-toolbar-hoverBackground); color: inherit; }
+
+  /* brand-пилюли (старый brand-рецепт оболочки) */
+  .old .brand-pill { border: 1px solid var(--vscode-panel-border); background: rgba(28,35,51,.05); border-radius: 10px; }
+  .old .brand-pill:hover { transform: translateY(-1px); }
+
+  /* ===== ПОСЛЕ (рабочее дерево) ===== */
+  .new .close {
+    display: grid; place-items: center; flex: 0 0 auto;
+    width: 24px; height: 24px; margin-right: 4px;
+    border: 0; border-radius: 7px; background: transparent;
+    color: var(--vscode-descriptionForeground); cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+  }
+  .new .close .ic { width: 16px; height: 16px; }
+  .new .close:hover { background: var(--vscode-toolbar-hoverBackground); color: var(--vscode-foreground); }
+
+  .new .add-btn {
+    display: grid; place-items: center;
+    width: 28px; height: 28px; border: 0; border-radius: 7px;
+    background: transparent; color: var(--vscode-descriptionForeground); cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+  }
+  .new .add-btn .ic { width: 18px; height: 18px; }
+  .new .add-btn:hover { background: var(--vscode-toolbar-hoverBackground); color: var(--vscode-foreground); }
+
+  /* —— состояния (статичные, чтобы видеть без наведения) —— */
+  .states { display: flex; flex-wrap: wrap; gap: 22px; padding: 16px 14px; }
+  .state { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 96px; }
+  .state .cap { font-size: 11.5px; color: #5b6270; }
+  .stage { display: flex; align-items: center; gap: 6px; height: 34px; }
+  .force-hover { background: var(--vscode-toolbar-hoverBackground) !important; color: var(--vscode-foreground) !important; }
+  .old .force-hover-close { background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent) !important; color: var(--vscode-foreground) !important; }
+  .force-focus { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }
+  .old .force-focus { outline-offset: -1px; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+
+  .spec { padding: 12px 14px 14px; }
+  .spec table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .spec td { padding: 3px 0; vertical-align: top; }
+  .spec td:first-child { color: #5b6270; width: 42%; }
+  code { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 11.5px; background: rgba(28,35,51,.05); padding: 1px 5px; border-radius: 5px; }
+</style>
+</head>
+<body>
+  <h1>Кнопки док-бара правой панели — до / после</h1>
+  <p class="sub">Светлая тема оболочки Desktop, реальные токены из desktop/ui/desktop.css. Наведи мышь на кнопки в строке док-бара — hover живой; рядом статичные снимки состояний.</p>
+
+  <h2>Строка док-бара — было (HEAD)</h2>
+  <div class="card old">
+    <div class="card-head"><span class="tag old">до</span> «+» 30×30 · иконка 19px · «×» 22×22 radius 5 · иконка 15px</div>
+    <div class="dock-bar">
+      <div class="dock-tabs">
+        <div class="dock-tab-item is-active">
+          <button class="dock-tab"><svg class="ic" viewBox="0 -960 960 960"><path d="M240-200h120v-240h240v240h120v-360L480-740 240-560v360Zm-80 80v-480l320-240 320 240v480H560v-240H400v240H160Z"/></svg><span>Чат</span></button>
+          <button class="close" aria-label="Закрыть"><svg class="ic" viewBox="0 -960 960 960"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg></button>
+        </div>
+        <div class="dock-tab-item">
+          <button class="dock-tab"><svg class="ic" viewBox="0 -960 960 960"><path d="M240-200h120v-240h240v240h120v-360L480-740 240-560v360Zm-80 80v-480l320-240 320 240v480H560v-240H400v240H160Z"/></svg><span>Терминал</span></button>
+          <button class="close" aria-label="Закрыть"><svg class="ic" viewBox="0 -960 960 960"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg></button>
+        </div>
+      </div>
+      <button class="add-btn" aria-label="Новая вкладка"><svg class="ic" viewBox="0 -960 960 960"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></svg></button>
+    </div>
+    <div class="states">
+      <div class="state"><div class="stage"><div class="dock-tab-item"><button class="close old-force"><svg class="ic" viewBox="0 -960 960 960"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg></button></div></div><span class="cap">× обычное</span></div>
+      <div class="state"><div class="stage"><div class="dock-tab-item"><button class="close force-hover-close"><svg class="ic" viewBox="0 -960 960 960"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg></button></div></div><span class="cap">× hover (10% tint)</span></div>
+      <div class="state"><div class="stage"><button class="add-btn"><svg class="ic" viewBox="0 -960 960 960"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></svg></button></div><span class="cap">+ обычное</span></div>
+      <div class="state"><div class="stage"><button class="add-btn force-hover"><svg class="ic" viewBox="0 -960 960 960"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></svg></button></div><span class="cap">+ hover</span></div>
+    </div>
+  </div>
+
+  <h2>Строка док-бара — стало (ghost-пара оболочки)</h2>
+  <div class="card new">
+    <div class="card-head"><span class="tag new">после</span> «+» 28×28 · иконка 18px · «×» 24×24 radius 7 · иконка 16px · одна подсветка <code>--vscode-toolbar-hoverBackground</code></div>
+    <div class="dock-bar">
+      <div class="dock-tabs">
+        <div class="dock-tab-item is-active">
+          <button class="dock-tab"><svg class="ic" viewBox="0 -960 960 960"><path d="M240-200h120v-240h240v240h120v-360L480-740 240-560v360Zm-80 80v-480l320-240 320 240v480H560v-240H400v240H160Z"/></svg><span>Чат</span></button>
+          <button class="close" aria-label="Закрыть"><svg class="ic" viewBox="0 -960 960 960"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg></button>
+        </div>
+        <div class="dock-tab-item">
+          <button class="dock-tab"><svg class="ic" viewBox="0 -960 960 960"><path d="M240-200h120v-240h240v240h120v-360L480-740 240-560v360Zm-80 80v-480l320-240 320 240v480H560v-240H400v240H160Z"/></svg><span>Терминал</span></button>
+          <button class="close" aria-label="Закрыть"><svg class="ic" viewBox="0 -960 960 960"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg></button>
+        </div>
+      </div>
+      <button class="add-btn" aria-label="Новая вкладка"><svg class="ic" viewBox="0 -960 960 960"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></svg></button>
+    </div>
+    <div class="states">
+      <div class="state"><div class="stage"><div class="dock-tab-item"><button class="close"><svg class="ic" viewBox="0 -960 960 960"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg></button></div></div><span class="cap">× обычное</span></div>
+      <div class="state"><div class="stage"><div class="dock-tab-item"><button class="close force-hover"><svg class="ic" viewBox="0 -960 960 960"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg></button></div></div><span class="cap">× hover</span></div>
+      <div class="state"><div class="stage"><div class="dock-tab-item"><button class="close force-focus"><svg class="ic" viewBox="0 -960 960 960"><path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/></svg></button></div></div><span class="cap">× focus (2px brand)</span></div>
+      <div class="state"><div class="stage"><button class="add-btn"><svg class="ic" viewBox="0 -960 960 960"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></svg></button></div><span class="cap">+ обычное</span></div>
+      <div class="state"><div class="stage"><button class="add-btn force-hover"><svg class="ic" viewBox="0 -960 960 960"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></svg></button></div><span class="cap">+ hover</span></div>
+      <div class="state"><div class="stage"><button class="add-btn force-hover force-focus"><svg class="ic" viewBox="0 -960 960 960"><path d="M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z"/></svg></button></div><span class="cap">+ open / focus</span></div>
+    </div>
+  </div>
+
+  <h2>Что поменялось</h2>
+  <div class="grid">
+    <div class="card spec">
+      <table>
+        <tr><td>«+» размер</td><td><code>30×30 → 28×28</code></td></tr>
+        <tr><td>«+» иконка</td><td><code>19px → 18px</code></td></tr>
+        <tr><td>«×» размер</td><td><code>22×22 → 24×24</code></td></tr>
+        <tr><td>«×» иконка</td><td><code>15px → 16px</code></td></tr>
+        <tr><td>«×» радиус</td><td><code>5px → 7px</code></td></tr>
+      </table>
+    </div>
+    <div class="card spec">
+      <table>
+        <tr><td>hover «×»</td><td>10% tint → <code>--vscode-toolbar-hoverBackground</code></td></tr>
+        <tr><td>цвет на hover</td><td><code>inherit</code> → <code>--vscode-foreground</code></td></tr>
+        <tr><td>border</td><td>0 у обеих (пилюль-заливки нет)</td></tr>
+        <tr><td>focus</td><td>2px <code>--vscode-focusBorder</code> (brand #7a92bd)</td></tr>
+        <tr><td>масса пары</td><td>«+» и «×» теперь визуально одинаковые</td></tr>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

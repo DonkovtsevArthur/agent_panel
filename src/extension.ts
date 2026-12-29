@@ -19,9 +19,9 @@ import { registerSelectionCodeLens } from "./selectionCodeLens";
 import { seedDefaultHarborSkills } from "./harborSkills";
 import { seedDefaultHarborPlugins } from "./plugins/seed";
 import {
-  registerGennadiyRefreshHooks,
-  startGennadiyTokenKeepAlive,
-} from "./gennadiyAuthLogin";
+  registerProviderAuthHooks,
+  openProviderAuthLogin,
+} from "./providerAuthLogin";
 import { warmUpAgentRuntime } from "./runtimeWarmup";
 import { registerHarborLanguageModelProvider } from "./lmProvider";
 import { setPluginAuthLoginUrlOpener } from "./plugins/authRuntime";
@@ -40,10 +40,9 @@ export function activate(context: vscode.ExtensionContext): void {
   applyFigmaTlsCaFromSettings();
   applyHarborTlsPolicy();
   setHarborTlsTrustPrompt(handleTlsTrustPrompt);
-  // Gennadiy Keycloak token (~30 min): settings sync + per-request refresh,
-  // plus a background keep-alive of the offline session.
-  registerGennadiyRefreshHooks();
-  context.subscriptions.push(startGennadiyTokenKeepAlive());
+  // Per-request provider keys (titles, commit messages, …): rows with plugin
+  // auth resolve their live token through the shared key resolver.
+  registerProviderAuthHooks();
   // Idempotent: copies packaged defaults into ~/.harbor/skills (never overwrites).
   try {
     seedDefaultHarborSkills(context.extensionPath);
@@ -72,31 +71,16 @@ export function activate(context: vscode.ExtensionContext): void {
   // Fire-and-forget — activation never awaits it.
   warmUpAgentRuntime();
 
-  // Create the HarborCore facade — session persistence, settings, workspace,
-  // and turn execution all go through this port abstraction. JetBrains
-  // sidecar creates the same surface via startSidecar() + HeadlessPanelHost.
-  const harborCore = new VsCodeHarborCore(context, {
-    getHistory: () => [],   // wired by provider after construction
-    setHistory: () => {},   // wired by provider after construction
-  });
+  // Create the HarborCore facade — session persistence, settings and
+  // workspace access go through this port abstraction. JetBrains sidecar
+  // creates the same surface via startSidecar().
+  const harborCore = new VsCodeHarborCore(context);
 
   const provider = new AgentPanelProvider(
     context.extensionUri,
     context,
     harborCore
   );
-
-  // Wire the turn runner's history accessors to the provider's live state.
-  harborCore.setTurnCallbacks({
-    getHistory: () => provider.getHistory(),
-    setHistory: (_chatId, history) => provider.setHistory(history),
-    getPriorUiMessages: (chatId) => provider.getPriorUiMessages(chatId),
-    getLastAgentEditedPaths: (chatId) =>
-      provider.getLastAgentEditedPaths(chatId),
-  });
-  harborCore.setEventHandler((event, params) => {
-    provider.handleCoreEvent(event, params);
-  });
   // Persistent indicator: Pi is the only agent core (warns when its chunk is missing).
   const runtimeItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   runtimeItem.command = "agentPanel.showRuntime";
@@ -167,8 +151,9 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
     vscode.commands.registerCommand("agentPanel.gennadiyLogin", async () => {
-      const { openGennadiyAuthLogin } = await import("./gennadiyAuthLogin");
-      await openGennadiyAuthLogin();
+      // Legacy command id (package.json contribution): the sign-in itself is
+      // the row's `auth.command.loginCommand` (provider plugin script).
+      await openProviderAuthLogin();
     }),
     vscode.commands.registerCommand("agentPanel.openDesktop", async () => {
       await openHarborDesktop(context);

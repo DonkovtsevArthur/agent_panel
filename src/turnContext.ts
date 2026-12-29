@@ -23,6 +23,7 @@ import {
   buildRecurringFailuresMessage,
 } from "./learnedErrors";
 import { buildProjectMemoryMessage } from "./projectMemory";
+import { buildScratchpadMessage } from "./scratchpadTool";
 import {
   hasTurnWorkspaceOverride,
   resolveHarborProjectRoot,
@@ -417,6 +418,25 @@ export async function buildTurnContextBlock(options: {
     const learnedErrors = buildLearnedErrorsMessage(options.chatId);
     if (learnedErrors.trim()) {
       blocks.push({ text: learnedErrors.trim(), priority: 2 });
+    }
+  }
+
+  // --- Priority 2: scratchpad (working notes — survive compaction) ---
+  // Injected on slim turns too, like learned errors: the notes change during
+  // the chat and are exactly what a compacted history must not lose.
+  if (options.chatId) {
+    try {
+      const scratchRoot = hasTurnWorkspaceOverride()
+        ? resolveHarborProjectRoot()
+        : vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || "";
+      const scratchpad = scratchRoot
+        ? buildScratchpadMessage(scratchRoot, options.chatId)
+        : "";
+      if (scratchpad.trim()) {
+        blocks.push({ text: scratchpad.trim(), priority: 2 });
+      }
+    } catch {
+      /* headless / unreadable scratchpad */
     }
   }
 

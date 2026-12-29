@@ -608,6 +608,76 @@ async function readFileOrEmpty(filePath: string): Promise<string> {
   }
 }
 
+/** One file's snapshot → worktree diff for {@link diffPiCheckpointFiles}. */
+export interface PiCheckpointFileDiff extends PiCheckpointDiff {
+  /** False when the file was not captured (new file / dropped by caps). */
+  inSnapshot: boolean;
+}
+
+/**
+ * Diff specific workspace-relative files against one saved run — the
+ * `turn_diff` tool's backend. Unlike {@link comparePiChatCheckpoint} (which
+ * walks the whole run for the panel) it only reads the requested files, so a
+ * turn with three edits costs three reads.
+ */
+export async function diffPiCheckpointFiles(
+  chatId: string,
+  options: {
+    cwd: string;
+    files: string[];
+    checkpointRunCount?: number;
+    root?: string;
+  }
+): Promise<PiCheckpointResult & { diffs?: PiCheckpointFileDiff[] }> {
+  const cwd = path.resolve(options.cwd || "");
+  const manifest = await loadRunManifest(
+    chatId,
+    cwd,
+    options.checkpointRunCount,
+    options.root
+  );
+  if (!manifest) {
+    return { ok: false, error: "No checkpoint yet in this chat" };
+  }
+  const dir = runDir(
+    options.root || defaultRoot(),
+    manifest.cwd,
+    manifest.chatId,
+    manifest.runCount
+  );
+  const captured = new Set(manifest.files);
+  const skipped = new Set(manifest.skipped.map((entry) => entry.path));
+  const diffs: PiCheckpointFileDiff[] = [];
+  for (const raw of options.files.slice(0, PI_CHECKPOINT_MAX_DIFFS)) {
+    const relative = toWorkspaceRelative(raw, cwd);
+    if (!relative) continue;
+    const left = captured.has(relative)
+      ? await readFileOrEmpty(path.join(dir, relative))
+      : undefined;
+    const right = await readFileOrEmpty(path.join(cwd, relative));
+    if (left !== undefined && left === right) continue;
+    diffs.push({
+      filePath: relative,
+      leftContent: left ?? "",
+      rightContent: right,
+      inSnapshot: left !== undefined && !skipped.has(relative),
+    });
+  }
+  return { ok: true, diffs };
+}
+
+/** Workspace-relative POSIX path ("" when the path escapes the workspace). */
+function toWorkspaceRelative(raw: string, cwd: string): string {
+  const input = String(raw || "").trim().replace(/\\/g, "/");
+  if (!input) return "";
+  const absolute = path.isAbsolute(input)
+    ? path.resolve(input)
+    : path.resolve(cwd, input);
+  const relative = path.relative(cwd, absolute).replace(/\\/g, "/");
+  if (!relative || relative.startsWith("..")) return "";
+  return relative;
+}
+
 // --- Store-wide housekeeping --------------------------------------------
 // `~/.harbor/checkpoints` is shared by every workspace and chat, so per-chat
 // pruning alone leaks: a deleted chat kept its runs forever, and a big repo

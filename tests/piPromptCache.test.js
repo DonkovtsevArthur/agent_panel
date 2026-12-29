@@ -145,3 +145,23 @@ test("fingerprint changes when the cache lifetime changes", () => {
   // An unset lifetime equals the shipped defaults — no rebuild churn on old configs.
   assert.equal(piContextFingerprint(cfg), wide);
 });
+
+test("fingerprint tracks agentPanel.maxTokens (the output cap baked into models.json)", () => {
+  const base = {
+    providers: [{ id: "p1", baseUrl: "https://gw/v1", protocol: "openai" }],
+    models: [{ id: "m1", providerId: "p1", contextWindow: 200000, maxOutputTokens: 8192 }],
+    defaultContextWindow: 128000,
+    promptCache: { enabled: true },
+  };
+  const capped = piContextFingerprint({ ...base, maxTokens: 4096 });
+  const uncapped = piContextFingerprint({ ...base, maxTokens: 0 });
+  const widerCap = piContextFingerprint({ ...base, maxTokens: 20000 });
+  // A changed output cap must rotate the Pi context — otherwise the model keeps
+  // running with the old maxTokens until a window reload (bug 2026-12-29).
+  assert.notEqual(capped, uncapped, "смена output-капа должна ротировать контекст");
+  assert.notEqual(capped, widerCap, "разный кап — разный fingerprint");
+  // Same cap → same fingerprint (no churn when nothing changed).
+  assert.equal(piContextFingerprint({ ...base, maxTokens: 4096 }), capped);
+  // An unset cap equals 0 — an old config without maxTokens doesn't rebuild.
+  assert.equal(piContextFingerprint(base), uncapped);
+});

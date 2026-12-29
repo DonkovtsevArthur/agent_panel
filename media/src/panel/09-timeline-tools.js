@@ -1,9 +1,10 @@
   import { panelState } from "./lib/panel-state.js";
   import { host, t, UI_LANG } from "./01-bootstrap-i18n.js";
-  import { composerEl, messagesEl } from "./02-dom-refs.js";
+  import { composerDockAnchor, composerEl, messagesEl } from "./02-dom-refs.js";
   import { currentChatTurnEl, ensureChatTurn, keepStatusAtEnd, scrollToBottom, setAgentStatus } from "./08-scroll-and-turns.js";
   import { escapeHtml } from "./lib/markdown-prep.js";
   import { renderInlineMarkdown } from "./16-render-utils.js";
+  import { renderDiagramHtml } from "./16b-diagrams.js";
   import { appendMessage, restoringChatScroll } from "./17-message-render.js";
   import { runStartedAt, sendNextStepPrompt, setIdleAndDrain } from "./18-pickers-and-send.js";
   import { narrationTodoStepNumber, stripNarrationStepPrefix } from "./lib/narration-steps.js";
@@ -2940,7 +2941,22 @@
       el = document.createElement("div");
       el.className = "msg tool agent-step";
       el.dataset.stepId = step.stepId;
-      body.appendChild(el);
+      // Сгенерированный контент (render_diagram, generate_images,
+      // render_artifact) — содержимое сообщения, а не процесс: рисуем карточку
+      // в теле сообщения рядом с группой шагов, чтобы блок-схема была видна
+      // без раскрытия «выполнено · N шагов» (docs/sdd/diagrams-maps).
+      if (group && GENERATED_ARTIFACT_TOOLS.includes(String(step.name || ""))) {
+        el.classList.add("agent-step-content");
+        const holder = group.parentElement;
+        const lastContent = holder
+          ? Array.from(holder.children)
+              .filter((node) => node.classList && node.classList.contains("agent-step-content"))
+              .pop()
+          : null;
+        (lastContent || group).insertAdjacentElement("afterend", el);
+      } else {
+        body.appendChild(el);
+      }
     }
     el.dataset.stepKind = step.kind || "tool";
     if (step.status) {
@@ -3401,8 +3417,8 @@
    * The raw runtime twin of the call is hidden — only our payload step
    * renders. (src/generateImagesTool.ts / src/renderArtifactTool.ts)
    * ------------------------------------------------------------------ */
-  const GENERATED_ARTIFACT_TOOLS = ["generate_images", "render_artifact"];
-  const GENERATED_STEP_IDS = ["generate-images", "render-artifact"];
+  const GENERATED_ARTIFACT_TOOLS = ["generate_images", "render_artifact", "render_diagram"];
+  const GENERATED_STEP_IDS = ["generate-images", "render-artifact", "render-diagram"];
 
   /** Thumbnail + «open file» button inside the tool card. */
   function renderGeneratedExtras(el, step) {
@@ -3418,17 +3434,37 @@
       img.src = dataUrl;
       el.appendChild(img);
     }
+    if (step.name === "render_diagram" && dataUrl) {
+      // The tool payload (mermaid / graph JSON) rides in `text` — render it
+      // inline on the card; the «open file» button below opens the saved copy.
+      const holder = document.createElement("div");
+      holder.className = "generated-diagram";
+      holder.innerHTML = renderDiagramHtml(dataUrl);
+      if (holder.firstChild) {
+        el.appendChild(holder);
+      }
+    }
     if (filePath) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "generated-open-btn";
-      btn.textContent = t("openGeneratedFile");
+      const icon = document.createElement("span");
+      icon.className = "material-symbols-outlined";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = isHtmlArtifact(filePath) ? "open_in_browser" : "open_in_new";
+      btn.appendChild(icon);
+      btn.appendChild(document.createTextNode(t("openGeneratedFile")));
       btn.dataset.path = filePath;
       el.appendChild(btn);
     }
   }
 
-  /** Open the generated file / artifact in the editor (host `openFile`). */
+  /** HTML-артефакт (`render_artifact`) — самодостаточная страница для браузера. */
+  function isHtmlArtifact(filePath) {
+    return /\.html?$/i.test(String(filePath || "").trim());
+  }
+
+  /** Open the generated file / artifact: HTML in the system browser, the rest in the editor. */
   function onGeneratedOpenClick(event) {
     const target = event && event.target;
     const btn =
@@ -3440,6 +3476,10 @@
     }
     const filePath = String(btn.dataset.path || "").trim();
     if (!filePath) {
+      return;
+    }
+    if (isHtmlArtifact(filePath)) {
+      host.postMessage({ type: "openArtifact", path: filePath });
       return;
     }
     host.postMessage({ type: "openFile", path: filePath });
@@ -3749,8 +3789,8 @@
   // ── Plan dock above the composer ─────────────────────────────────────────
   // The running plan card of the active chat is mirrored into a one-line bar
   // right above the composer («План 3/7 · current step»), click → full list.
-  // While the dock shows it, the inline card is hidden (no duplicate); when
-  // the turn ends the dock goes away and the card stays in the history.
+  // While the dock shows it, the inline card STAYS visible in the turn (the
+  // dock is an extra summary); the card stays in the history after the turn.
   // Driven by a MutationObserver on the timeline, so every path (update_todo,
   // Stop, turn end, chat switch, history restore) keeps it in sync.
   let todoDockEl = null;
@@ -3769,7 +3809,7 @@
     todoDockEl.id = "todoDock";
     todoDockEl.className = "todo-dock";
     todoDockEl.hidden = true;
-    composerEl.parentNode.insertBefore(todoDockEl, composerEl);
+    composerEl.parentNode.insertBefore(todoDockEl, composerDockAnchor());
     todoDockEl.addEventListener("click", (event) => {
       if (!event.target.closest(".todo-dock-head")) {
         return;

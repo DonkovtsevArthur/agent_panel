@@ -23,6 +23,21 @@
   export const composerPlanActionsEl = document.getElementById("composerPlanActions");
   export const composerDropHintEl = document.getElementById("composerDropHint");
   export const messageQueueEl = document.getElementById("messageQueue");
+  /**
+   * Anchor for cards docked above the composer (todo/spec plan docks,
+   * ask-question card, risk notice): the git branch row is pinned directly
+   * above the composer, so docked cards go before it and stay above it.
+   * @returns {Element | null}
+   */
+  export function composerDockAnchor() {
+    if (!composerEl || !composerEl.parentNode) {
+      return null;
+    }
+    const branchRow = document.getElementById("chatGitBranch");
+    return branchRow && branchRow.parentNode === composerEl.parentNode
+      ? branchRow
+      : composerEl;
+  }
   export const modelPicker = document.getElementById("modelPicker");
   export const modelTrigger = document.getElementById("modelTrigger");
   export const modelLabel = document.getElementById("modelLabel");
@@ -176,12 +191,154 @@
     return px;
   }
 
+  /** @type {HTMLSelectElement | null} */
+  export const settingsAppearanceTheme = /** @type {HTMLSelectElement | null} */ (
+    document.getElementById("settingsAppearanceTheme")
+  );
+  /** @type {HTMLSelectElement | null} */
+  export const settingsAppearanceBrightness = /** @type {HTMLSelectElement | null} */ (
+    document.getElementById("settingsAppearanceBrightness")
+  );
+  /** @type {HTMLSelectElement | null} */
+  export const settingsAppearanceBackdrop = /** @type {HTMLSelectElement | null} */ (
+    document.getElementById("settingsAppearanceBackdrop")
+  );
+
+  export const APPEARANCE_THEME_DEFAULT = "auto";
+  export const APPEARANCE_BRIGHTNESS_DEFAULT = "soft";
+  export const APPEARANCE_BACKDROP_DEFAULT = "aurora";
+
+  /** @param {unknown} value */
+  export function clampUiAppearanceTheme(value) {
+    return value === "dark" || value === "light" ? value : APPEARANCE_THEME_DEFAULT;
+  }
+
+  /** @param {unknown} value */
+  export function clampUiAppearanceBrightness(value) {
+    return value === "mid" ? "mid" : APPEARANCE_BRIGHTNESS_DEFAULT;
+  }
+
+  /** @param {unknown} value */
+  export function clampUiAppearanceBackdrop(value) {
+    return value === "none" ? "none" : APPEARANCE_BACKDROP_DEFAULT;
+  }
+
+  /**
+   * Apply the panel look: `data-harbor-theme` (auto | dark | light) drives the
+   * palette override in panel.css, `data-harbor-brightness` (soft | mid) the
+   * accent strength, `data-harbor-backdrop` (aurora | none) the glow + grid
+   * wash behind the chat. Nullish args keep the current value (hosts may omit
+   * the fields when they predate the setting).
+   */
+  export function applyUiAppearance(theme, brightness, backdrop) {
+    const root = document.documentElement;
+    const nextTheme = clampUiAppearanceTheme(
+      theme == null ? root.getAttribute("data-harbor-theme") || APPEARANCE_THEME_DEFAULT : theme
+    );
+    const nextBrightness = clampUiAppearanceBrightness(
+      brightness == null
+        ? root.getAttribute("data-harbor-brightness") || APPEARANCE_BRIGHTNESS_DEFAULT
+        : brightness
+    );
+    const nextBackdrop = clampUiAppearanceBackdrop(
+      backdrop == null
+        ? root.getAttribute("data-harbor-backdrop") || APPEARANCE_BACKDROP_DEFAULT
+        : backdrop
+    );
+    root.setAttribute("data-harbor-theme", nextTheme);
+    root.setAttribute("data-harbor-brightness", nextBrightness);
+    root.setAttribute("data-harbor-backdrop", nextBackdrop);
+    if (settingsAppearanceTheme && settingsAppearanceTheme.value !== nextTheme) {
+      settingsAppearanceTheme.value = nextTheme;
+    }
+    if (
+      settingsAppearanceBrightness &&
+      settingsAppearanceBrightness.value !== nextBrightness
+    ) {
+      settingsAppearanceBrightness.value = nextBrightness;
+    }
+    if (
+      settingsAppearanceBackdrop &&
+      settingsAppearanceBackdrop.value !== nextBackdrop
+    ) {
+      settingsAppearanceBackdrop.value = nextBackdrop;
+    }
+    return { theme: nextTheme, brightness: nextBrightness, backdrop: nextBackdrop };
+  }
+
   export const settingsRejectUnauthorized = document.getElementById(
     "settingsRejectUnauthorized"
   );
   export const settingsSoundNotificationsEnabled = document.getElementById(
     "settingsSoundNotificationsEnabled"
   );
+  /** @type {HTMLSelectElement | null} */
+  export const settingsSoundSuccess = /** @type {HTMLSelectElement | null} */ (
+    document.getElementById("settingsSoundSuccess")
+  );
+  /** @type {HTMLSelectElement | null} */
+  export const settingsSoundError = /** @type {HTMLSelectElement | null} */ (
+    document.getElementById("settingsSoundError")
+  );
+  /** @type {HTMLInputElement | null} */
+  export const settingsSoundSuccessPath = /** @type {HTMLInputElement | null} */ (
+    document.getElementById("settingsSoundSuccessPath")
+  );
+  /** @type {HTMLInputElement | null} */
+  export const settingsSoundErrorPath = /** @type {HTMLInputElement | null} */ (
+    document.getElementById("settingsSoundErrorPath")
+  );
+  /** @type {HTMLInputElement | null} */
+  export const settingsSoundVolume = /** @type {HTMLInputElement | null} */ (
+    document.getElementById("settingsSoundVolume")
+  );
+  export const settingsSoundVolumeValue = document.getElementById(
+    "settingsSoundVolumeValue"
+  );
+  export const settingsSoundQuietEnabled = /** @type {HTMLInputElement | null} */ (
+    document.getElementById("settingsSoundQuietEnabled")
+  );
+  /** @type {HTMLInputElement | null} */
+  export const settingsSoundQuietStart = /** @type {HTMLInputElement | null} */ (
+    document.getElementById("settingsSoundQuietStart")
+  );
+  /** @type {HTMLInputElement | null} */
+  export const settingsSoundQuietEnd = /** @type {HTMLInputElement | null} */ (
+    document.getElementById("settingsSoundQuietEnd")
+  );
+  export const settingsSoundTestSuccess = document.getElementById(
+    "settingsSoundTestSuccess"
+  );
+  export const settingsSoundTestError = document.getElementById(
+    "settingsSoundTestError"
+  );
+  export const settingsSoundQuietRow = document.getElementById(
+    "settingsSoundQuietRow"
+  );
+  export const SOUND_VOLUME_DEFAULT = 80;
+  export function clampSoundVolume(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) {
+      return SOUND_VOLUME_DEFAULT;
+    }
+    return Math.min(100, Math.max(0, Math.round(n)));
+  }
+  export function applySoundVolumeUi(value) {
+    const volume = clampSoundVolume(value);
+    if (settingsSoundVolume) {
+      if (settingsSoundVolume.value !== String(volume)) {
+        settingsSoundVolume.value = String(volume);
+      }
+      settingsSoundVolume.style.setProperty(
+        "--harbor-range-fill",
+        volume + "%"
+      );
+    }
+    if (settingsSoundVolumeValue) {
+      settingsSoundVolumeValue.textContent = t("soundVolumeValue", volume);
+    }
+    return volume;
+  }
   export const settingsSubagentsEnabled = document.getElementById(
     "settingsSubagentsEnabled"
   );

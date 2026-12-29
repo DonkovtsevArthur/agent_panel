@@ -2,7 +2,7 @@
   "name": "vscode-agent-panel",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "2.9.225",
+  "version": "2.9.232",
   "publisher": "DonkovtsevArthur",
   "license": "MIT",
   "repository": {
@@ -303,6 +303,47 @@
           "minimum": 0,
           "maximum": 4000,
           "description": "%config.chatMaxWidth.description%"
+        },
+        "agentPanel.appearance.theme": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "dark",
+            "light"
+          ],
+          "enumDescriptions": [
+            "%config.appearance.theme.enum.auto%",
+            "%config.appearance.theme.enum.dark%",
+            "%config.appearance.theme.enum.light%"
+          ],
+          "default": "auto",
+          "description": "%config.appearance.theme.description%"
+        },
+        "agentPanel.appearance.brightness": {
+          "type": "string",
+          "enum": [
+            "soft",
+            "mid"
+          ],
+          "enumDescriptions": [
+            "%config.appearance.brightness.enum.soft%",
+            "%config.appearance.brightness.enum.mid%"
+          ],
+          "default": "soft",
+          "description": "%config.appearance.brightness.description%"
+        },
+        "agentPanel.appearance.backdrop": {
+          "type": "string",
+          "enum": [
+            "aurora",
+            "none"
+          ],
+          "enumDescriptions": [
+            "%config.appearance.backdrop.enum.aurora%",
+            "%config.appearance.backdrop.enum.none%"
+          ],
+          "default": "aurora",
+          "description": "%config.appearance.backdrop.description%"
         },
         "agentPanel.baseUrl": {
           "type": "string",
@@ -634,6 +675,17 @@
           "default": false,
           "description": "%config.codemode.enabled.description%"
         },
+        "agentPanel.codemode.mode": {
+          "type": "string",
+          "enum": ["on", "only"],
+          "default": "on",
+          "description": "%config.codemode.mode.description%"
+        },
+        "agentPanel.codemode.subagents": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.codemode.subagents.description%"
+        },
         "agentPanel.tools.autoApprove": {
           "type": "boolean",
           "default": true,
@@ -960,6 +1012,7 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "esbuild": "^0.25.0",
+    "highlight.js": "^11.13.0",
     "jsdom": "^29.1.1",
     "typescript": "^5.3.3"
   },

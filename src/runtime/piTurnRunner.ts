@@ -45,6 +45,8 @@ import {
   harborModelIdentityRulesForLanguage,
   harborOutputTokenRulesForLanguage,
   harborReasoningLanguageRulesForLanguage,
+  harborReplyFormattingRulesForLanguage,
+  harborScratchpadRulesForLanguage,
   harborSubagentsRulesForLanguage,
   harborSpecProgressRulesForLanguage,
   harborTodoRulesForLanguage,
@@ -76,11 +78,8 @@ import {
 // `<root>/packages/harbor-core/dist/` — same self-contained trick as the
 // sidecar bundle, so VS Code and JetBrains run one implementation.
 import {
-  buildReflectionPrompt,
-  looksLikeReflectionVerdict,
-  parseReflectionVerdict,
-  reflectionNudge,
   shouldReflect,
+  type ReflectionInput,
 } from "../../packages/harbor-core/dist/reflection";
 import { addProjectMemoryFact } from "../projectMemory";
 import { resolveHarborProjectRoot } from "../workspaceRoot";
@@ -92,6 +91,18 @@ import { startProviderProxy, type ProviderProxy } from "./piGatewayProxy";
 import { piNodeVersionProblem } from "./piNodeCompat";
 import { toPiThinkingLevel } from "../reasoningEffort";
 import { PiSessionRetention } from "./piSessionRetention";
+import {
+  RotatingContext,
+  contextIdentityKey,
+  piProxyFingerprint,
+  type PiContextIdentity,
+} from "./piContextRotation";
+import {
+  describeError,
+  finalizeAssistantAnswer,
+  runGuardedReflection,
+  safeServiceRound,
+} from "./piServiceRounds";
 import {
   PI_COMPACTION_KEEP_RECENT_TOKENS,
   harborCompactionTriggerTokens,
@@ -110,7 +121,10 @@ import { SPEC_PROGRESS_TOOL } from "../specProgressTool";
 import { SUGGEST_NEXT_STEPS_TOOL } from "../suggestNextStepsTool";
 import { GEN_IMAGES_TOOL } from "../generateImagesTool";
 import { RENDER_ARTIFACT_TOOL } from "../renderArtifactTool";
+import { RENDER_DIAGRAM_TOOL } from "../renderDiagramTool";
 import { VERIFY_EDITS_TOOL, withTurnEditedPaths } from "../verifyEditsTool";
+import { TURN_DIFF_TOOL, noteTurnCheckpointRunCount } from "../turnDiffTool";
+import { SCRATCHPAD_TOOL } from "../scratchpadTool";
 import { withInspectableImages } from "../inspectImagesContext";
 import { withTodoStepEmitter } from "../todoStepContext";
 import { buildPiTurnPrompt } from "../piTurnPrompt";
@@ -184,9 +198,11 @@ import { logTimingLine, logTurnRequestParams, logTurnTiming } from "../turnTimin
 import { createTurnScopedValue } from "../turnScopedValue";
 
 /** Read-only Pi tools available in this slice. */
-// `find` is omitted: Pi's find tool shells out to `fd`, which is not present on
-// stock macOS/Windows — the card would always end red. `grep` covers content
-// search and `ls` covers directory listing.
+// `find` is registered on demand (`PI_OPTIONAL_TOOLS`), not core: Pi's find
+// shells out to `fd`, which `ensureTool` auto-downloads from GitHub releases —
+// fine on a normal network, but the card stays red behind an offline/corporate
+// proxy (PI_OFFLINE / arm32 / Android never get a binary). `grep` covers
+// content search (its `rg` resolves the same way) and `ls` covers listing.
 const READ_ONLY_TOOLS = ["read", "grep", "ls"];
 const AGENT_TOOLS = ["read", "grep", "ls", "edit", "write", "bash"];
 /** Sub-agent tool name (same name the previous host tool used). */
@@ -216,6 +232,14 @@ interface PiContext {
 interface LiveSession {
   session: any;
   fingerprint: string;
+  /**
+   * `contextIdentityKey` of the Pi context (models.json + proxies) this
+   * session's `ModelRuntime` was built from. A session snapshots the runtime
+   * at creation, so a turn only reuses it while that snapshot matches the
+   * current config — a changed model limit / cache setting rebuilds the
+   * session lazily at its next turn instead of being silently ignored.
+   */
+  contextIdentity: string;
   /**
    * Release every workspace file lock this session still holds. A tool killed
    * mid-execution never emits `tool_execution_end`, so without this the lock
@@ -317,9 +341,15 @@ async function loadPi(): Promise<any> {
  * Fresh key for one request. Non-static auth (`keycloak-cli` / plugin
  * `command`) is resolved per request in `providerAuth`, so a long chat never
  * keeps the key it started with; `force` (after a 401) asks for a rotation.
+ * The provider row is re-read from the live config per request: the proxy
+ * outlives config edits (a soft rotation keeps it), so the object captured at
+ * proxy creation would keep resolving a stale apiKey / auth declaration.
  */
 function keyResolver(provider: AgentProvider): (force: boolean) => Promise<string> {
-  return (force: boolean) => resolveProviderApiKey(provider, force);
+  return (force: boolean) => {
+    const fresh = getConfig().providers.find((row) => row.id === provider.id);
+    return resolveProviderApiKey(fresh || provider, force);
+  };
 }
 
 /**
@@ -452,8 +482,10 @@ export function piContextFingerprint(cfg: {
     maxOutputTokens?: number;
   }>;
   defaultContextWindow?: number;
+  /** `agentPanel.maxTokens` — global cap clamping every model's output limit. */
+  maxTokens?: number;
   promptCache?: { enabled?: boolean; lifetime?: { short?: number; long?: number } };
-  codemode?: { enabled?: boolean };
+  codemode?: { enabled?: boolean; mode?: string };
 }): string {
   const globalCache = cfg.promptCache?.enabled === true;
   return JSON.stringify({
@@ -470,13 +502,19 @@ export function piContextFingerprint(cfg: {
       model.maxOutputTokens || 0,
     ]),
     defaultContextWindow: cfg.defaultContextWindow || 0,
+    // The global output cap (`agentPanel.maxTokens`) clamps the `maxTokens`
+    // `modelsForProvider` bakes into every models.json row, so changing it must
+    // rotate the context exactly like the per-model limits do — otherwise the
+    // runtime keeps serving the model with the old output cap.
+    maxTokens: cfg.maxTokens || 0,
     // The cache lifetime is baked into every `models.json` entry, so it has to
     // invalidate the cached runtime exactly like the per-provider flag does.
     promptCacheLifetime: resolvePromptCacheLifetime(cfg),
-    // `codemode` changes the Pi settings file (`defaultTools`), which
-    // `createContext` writes — so a toggle has to rebuild the runtime exactly
-    // like the cache flags do, instead of waiting for a window reload.
-    codemode: cfg.codemode?.enabled === true,
+    // `codemode` changes the Pi settings file (`defaultTools` + `codemode.mode`),
+    // which `createContext` writes — so a toggle (including the `mode` switch)
+    // has to rebuild the runtime exactly like the cache flags do, instead of
+    // waiting for a window reload.
+    codemode: cfg.codemode?.enabled === true ? (cfg.codemode?.mode === "only" ? "only" : "on") : "off",
   });
 }
 
@@ -623,42 +661,60 @@ export function buildPiContextBreakdown(
   });
 }
 
-let contextPromise: Promise<PiContext> | undefined;
-let contextFingerprint = "";
-/** Turns currently streaming on the live context — never rebuild under them. */
-let activePrompts = 0;
+/**
+ * Default idle-evict delay for live Pi sessions when
+ * `agentPanel.sessions.idleEvictMinutes` is unset. The single source for the
+ * host facade too — `src/runtime/chatSessions.ts` reuses this constant instead
+ * of keeping its own literal.
+ */
+export const PI_DEFAULT_SESSION_IDLE_EVICT_MS = 10 * 60 * 1000;
+
+/**
+ * Identity of the context currently built (or being built): the models.json
+ * content fingerprint plus the loopback-proxy layer. A live session stores the
+ * key it was created with, so a turn never reuses a session bound to a stale
+ * runtime snapshot.
+ */
+function currentContextIdentity(): PiContextIdentity {
+  const cfg = getConfig();
+  return {
+    content: piContextFingerprint(cfg),
+    proxies: piProxyFingerprint(cfg),
+  };
+}
+
+/**
+ * The process-wide Pi context with rotation-on-demand (policy in
+ * src/runtime/piContextRotation.ts): a changed fingerprint is rotated before
+ * the next turn — waiting for turns still streaming on the context instead of
+ * silently handing out the stale `models.json` (bug 2026-12-29) — and a soft
+ * rotation keeps every live session alive; only a proxy-layer change (hard)
+ * disposes them together with the loopback listeners they talk through.
+ */
+const contextRotator = new RotatingContext<PiContext>({
+  create: createContext,
+  closeProxies: async () => {
+    for (const proxy of proxies.values()) {
+      try {
+        await proxy.close();
+      } catch {
+        /* ignore */
+      }
+    }
+    proxies.clear();
+  },
+  disposeLiveSessions: () => {
+    disposeAllPiChatSessions();
+  },
+});
 
 /** Drop live sessions and loopback proxies, keeping the module reusable. */
 async function releaseContext(): Promise<void> {
-  for (const chatId of [...sessions.keys()]) disposePiChatSession(chatId);
-  for (const proxy of proxies.values()) {
-    try {
-      await proxy.close();
-    } catch {
-      /* ignore */
-    }
-  }
-  proxies.clear();
-  contextPromise = undefined;
-  contextFingerprint = "";
+  await contextRotator.releaseAll();
 }
 
 async function ensureContext(): Promise<PiContext> {
-  const fingerprint = piContextFingerprint(getConfig());
-  if (contextPromise && contextFingerprint !== fingerprint && activePrompts === 0) {
-    await releaseContext();
-  }
-  if (!contextPromise) {
-    contextFingerprint = fingerprint;
-    contextPromise = createContext();
-  }
-  try {
-    return await contextPromise;
-  } catch (error) {
-    contextPromise = undefined;
-    contextFingerprint = "";
-    throw error;
-  }
+  return contextRotator.acquire(currentContextIdentity());
 }
 
 /**
@@ -685,7 +741,10 @@ export function piDefaultToolsWithCodemode(
  * (`agentPanel.codemode.enabled`). Same non-destructive merge as
  * `writePiCompactionSettings` — every other key in settings.json survives.
  */
-function writePiCodemodeSettings(agentDir: string, codemodeEnabled: boolean): void {
+function writePiCodemodeSettings(
+  agentDir: string,
+  codemode: { enabled: boolean; mode: "on" | "only" }
+): void {
   const settingsPath = path.join(agentDir, "settings.json");
   let settings: Record<string, any> = {};
   try {
@@ -693,7 +752,14 @@ function writePiCodemodeSettings(agentDir: string, codemodeEnabled: boolean): vo
   } catch {
     settings = {};
   }
-  settings.defaultTools = piDefaultToolsWithCodemode(settings.defaultTools, codemodeEnabled);
+  settings.defaultTools = piDefaultToolsWithCodemode(settings.defaultTools, codemode.enabled);
+  if (codemode.enabled) {
+    // `codemode.mode` ("on" | "only") — how codemode presents the other tools.
+    settings.codemode = {
+      ...(settings.codemode && typeof settings.codemode === "object" ? settings.codemode : {}),
+      mode: codemode.mode === "only" ? "only" : "on",
+    };
+  }
   try {
     fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
   } catch {
@@ -804,7 +870,10 @@ async function createContext(): Promise<PiContext> {
   const modelsPath = path.join(agentDir, "models.json");
   fs.writeFileSync(modelsPath, JSON.stringify({ providers }, null, 2));
   writePiCompactionSettings(agentDir, providers, cfg.autoCompact);
-  writePiCodemodeSettings(agentDir, cfg.codemode?.enabled === true);
+  writePiCodemodeSettings(agentDir, {
+    enabled: cfg.codemode?.enabled === true,
+    mode: cfg.codemode?.mode === "only" ? "only" : "on",
+  });
   const runtime = await pi.ModelRuntime.create({ modelsPath, refreshOnCreate: false });
   return { pi, runtime, agentDir, modelsPath };
 }
@@ -1214,8 +1283,12 @@ function buildPiAppendPrompt(
     harborBatchReadsRulesForLanguage(lang),
     // Output token safety: route long artefacts through tool calls, not inline text.
     harborOutputTokenRulesForLanguage(lang),
+    // Reply formatting: quiet inline code, long flows split into sub-bullets.
+    harborReplyFormattingRulesForLanguage(lang),
     // After writes: collect IDE diagnostics before claiming done (Agent only).
     verifyRulesEnabled ? harborVerifyRulesForLanguage(lang) : "",
+    // Scratchpad working memory — core tool, every mode (scratchpadTool.ts).
+    harborScratchpadRulesForLanguage(lang),
     // Finale needs path:line + real verify evidence — no fake «готово».
     verifyRulesEnabled ? harborEvidenceRulesForLanguage(lang) : "",
     // Composer TDD toggle: red-green-refactor before any behavior change.
@@ -1914,6 +1987,9 @@ async function createLiveSession(
   const enableArtifacts = childProfile
     ? childProfile.enableArtifacts
     : enableSuggestSteps;
+  const enableDiagrams = childProfile
+    ? childProfile.enableDiagrams
+    : enableArtifacts;
   const enableAskQuestion = childProfile
     ? childProfile.enableAskQuestion
     : true;
@@ -1957,6 +2033,7 @@ async function createLiveSession(
     : undefined;
   const extraTools = harborPiExtraTools({
     cwd,
+    chatId: String(options.chatId || ""),
     memoryRoot: () => resolveHarborProjectRoot(),
     allowedHosts: config.http?.allowedHosts,
     allowRenameSymbol: !readonlyMode,
@@ -1965,6 +2042,7 @@ async function createLiveSession(
     ...(specProgressContext ? { specProgress: specProgressContext } : {}),
     enableSuggestSteps,
     enableArtifacts,
+    enableDiagrams,
     enableRemember,
     todoBoard,
     images: config.images,
@@ -1990,12 +2068,14 @@ async function createLiveSession(
   const pluginToolNames = pluginToolRows.map((t) => t.name);
   const toolNames = [
     ...coreToolNames,
+    SCRATCHPAD_TOOL,
     ...(enableAskQuestion ? [ASK_QUESTION_TOOL] : []),
     ...(enableTodoTool ? [TODO_TOOL] : []),
     ...(enableSpecProgress ? [SPEC_PROGRESS_TOOL] : []),
-    ...(enableVerifyEdits ? [VERIFY_EDITS_TOOL] : []),
+    ...(enableVerifyEdits ? [VERIFY_EDITS_TOOL, TURN_DIFF_TOOL] : []),
     ...(enableSuggestSteps ? [SUGGEST_NEXT_STEPS_TOOL] : []),
     ...(enableArtifacts ? [RENDER_ARTIFACT_TOOL] : []),
+    ...(enableDiagrams ? [RENDER_DIAGRAM_TOOL] : []),
     ...(enableImages ? [GEN_IMAGES_TOOL] : []),
     ...(loadoutEnabled
       ? [...loadoutOptionalNames, metaToolName]
@@ -2009,13 +2089,15 @@ async function createLiveSession(
   if (loadoutState) {
     notePresentTools(loadoutState, [
       ...coreToolNames,
+      SCRATCHPAD_TOOL,
       ...loadoutOptionalNames,
       ...extraToolNames,
       ...(enableTodoTool ? [TODO_TOOL] : []),
       ...(enableSpecProgress ? [SPEC_PROGRESS_TOOL] : []),
-      ...(enableVerifyEdits ? [VERIFY_EDITS_TOOL] : []),
+      ...(enableVerifyEdits ? [VERIFY_EDITS_TOOL, TURN_DIFF_TOOL] : []),
       ...(enableSuggestSteps ? [SUGGEST_NEXT_STEPS_TOOL] : []),
       ...(enableArtifacts ? [RENDER_ARTIFACT_TOOL] : []),
+      ...(enableDiagrams ? [RENDER_DIAGRAM_TOOL] : []),
       ...(enableImages ? [GEN_IMAGES_TOOL] : []),
       ...(enableAskQuestion ? [ASK_QUESTION_TOOL] : []),
       FETCH_WEB_CONTENT_TOOL,
@@ -2297,6 +2379,19 @@ async function createLiveSession(
     ...(customTools.length ? { customTools } : {}),
   });
   loadoutSessionRef.session = created.session;
+  // codemode for sub-agents (`agentPanel.codemode.subagents`, default on):
+  // off strips the tool from children only — the root keeps it. Same additive
+  // narrowing as the loadout block below.
+  if (spawnDepth > 0 && config.codemode?.subagents === false) {
+    try {
+      const active: string[] = created.session.getActiveToolNames() || [];
+      created.session.setActiveToolsByName(
+        active.filter((name: string) => name !== "codemode")
+      );
+    } catch {
+      // Optimization only — the child runs with the full set.
+    }
+  }
   if (loadoutState && loadoutOptionalNames.length) {
     // Registered by the allowlist above, but declared only after activation.
     // Narrowing is additive-safe: it removes just the optional names.
@@ -2326,6 +2421,7 @@ async function createLiveSession(
       pluginToolsFingerprint(cwd),
       cwd
     ),
+    contextIdentity: contextIdentityKey(currentContextIdentity()),
     releaseFileLocks: () => {
       for (const [callId, release] of [...fileLocksByCallId]) {
         fileLocksByCallId.delete(callId);
@@ -2560,7 +2656,12 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
     piTurnReadonlyMode(options)
   );
   timing.start("context");
-  const ctx = await ensureContext();
+  // The turn waits here for the rotation if the config fingerprint changed
+  // while other turns were streaming — a stale models.json is never handed to
+  // a new turn (bug 2026-12-29).
+  const contextIdentity = currentContextIdentity();
+  const ctx = await contextRotator.acquire(contextIdentity);
+  const contextKey = contextIdentityKey(contextIdentity);
   timing.end("context");
   timing.start("send");
   timing.start("ttft");
@@ -2614,7 +2715,10 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
   );
   let live = sessions.get(chatId);
   const reusedSession = Boolean(
-    live && live.fingerprint === fingerprint && !options.resetSession
+    live &&
+      live.fingerprint === fingerprint &&
+      live.contextIdentity === contextKey &&
+      !options.resetSession
   );
   const callbacks = options.callbacks;
   // Trivial-turn fast path («тут?», «привет»): the answer comes from chat
@@ -2658,7 +2762,12 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
   // it is re-awaited (and surfaced) right before the send.
   void promptPromise.catch(() => undefined);
 
-  if (!live || live.fingerprint !== fingerprint || options.resetSession) {
+  if (
+    !live ||
+    live.fingerprint !== fingerprint ||
+    live.contextIdentity !== contextKey ||
+    options.resetSession
+  ) {
     timing.start("session");
     // Recreating the root session (regenerate / mode change / reset) also
     // stops any spawned children still bound to the old turn.
@@ -2736,6 +2845,8 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
               chatId,
             });
             if (manifest) {
+              // `turn_diff` diffs the turn's edits against exactly this run.
+              noteTurnCheckpointRunCount(chatId, manifest.runCount);
               callbacks.onStep?.({
                 stepId: `checkpoint-${manifest.runCount}`,
                 kind: "checkpoint",
@@ -2978,12 +3089,15 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
   const abortHandler = (): void => {
     void live?.session?.abort?.();
     // Killed tools never emit `tool_execution_end` — free their file locks now
-    // instead of blocking every later write on those paths (bug 2026-12-22).
+    // instead of blocking every later write on those paths (bug 2026-12-22)…
     live?.releaseFileLocks?.();
+    // …and drop their bookkeeping entries too (bounded memory).
+    toolStartedAt.clear();
+    toolArgsById.clear();
   };
   options.signal?.addEventListener("abort", abortHandler);
   callbacks.onPhase?.("running", `Pi · ${apiId}`);
-  activePrompts += 1;
+  contextRotator.beginPrompt();
   // Trivial turn: declare no tools to the model for this turn only — the
   // previous loadout comes back in `finally`, so the next turn is unaffected.
   let restoreActiveTools: string[] | undefined;
@@ -3048,71 +3162,122 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
     // ends. Nudge the same live session so the task actually runs instead of
     // closing on a dangling preamble (the previous runtime core did the
     // same; the detection lives on in src/toolContinue.ts).
+    //
+    // Everything from here through the reflection block runs AFTER the answer
+    // has already streamed to the user: these are SERVICE rounds (nudge /
+    // self-check / fix) and a failure inside one must never turn a finished
+    // answer into a failed turn (P0, bug 2026-12-29). Each round is guarded by
+    // `safeServiceRound`; the try/catch below is the last-resort guarantee for
+    // the bookkeeping around them. Genuine turn errors are untouched: the
+    // model's `errorText` still fails the turn below.
     const uiLang = resolveUiLanguage(getConfig().language);
-    for (
-      let attempt = 1;
-      attempt <= MAX_TOOL_CONTINUE_ATTEMPTS;
-      attempt += 1
-    ) {
-      if (options.signal?.aborted || errorText || trivial.noTools) {
-        break;
+    try {
+      for (
+        let attempt = 1;
+        attempt <= MAX_TOOL_CONTINUE_ATTEMPTS;
+        attempt += 1
+      ) {
+        if (options.signal?.aborted || errorText || trivial.noTools) {
+          break;
+        }
+        const candidate = String(finalText || lastAssistantText || "").trim();
+        // A truncated reply always resumes from the cut; a text-only round
+        // continues only when its text is empty or promises tools — a round
+        // that already called tools stops on its own text.
+        const unfinished: UnfinishedTurnKind | null = truncatedRound
+          ? "truncated"
+          : roundToolCalls === 0
+            ? detectUnfinishedAssistantTurn(candidate)
+            : null;
+        if (!unfinished) {
+          break;
+        }
+        // The dangling preamble is intermediate, not the finale — keep it as a
+        // text block so the continued stream can own the bubble.
+        if (candidate) {
+          roundTexts.push(candidate);
+        }
+        callbacks.onStep?.({
+          stepId: `tool-continue-${attempt}`,
+          kind: "retry",
+          text:
+            uiLang === "ru"
+              ? `Продолжаю ход: ${
+                  unfinished === "truncated"
+                    ? "ответ обрезан по лимиту вывода"
+                    : unfinished === "empty"
+                      ? "ответ получился пустым"
+                      : "обещал инструменты, но не вызвал ни одного"
+                }, попытка ${attempt}/${MAX_TOOL_CONTINUE_ATTEMPTS}`
+              : `Continuing turn: ${
+                  unfinished === "truncated"
+                    ? "reply cut off by the output limit"
+                    : unfinished === "empty"
+                      ? "empty reply"
+                      : "announced tools but made no tool calls"
+                }, attempt ${attempt}/${MAX_TOOL_CONTINUE_ATTEMPTS}`,
+          attempt,
+          maxAttempts: MAX_TOOL_CONTINUE_ATTEMPTS,
+        } as AgentStepEvent);
+        // Reset the trackers so the nudge round streams and detects cleanly.
+        finalText = "";
+        lastAssistantText = "";
+        truncatedRound = false;
+        roundToolCalls = 0;
+        const nudge = await safeServiceRound(
+          () =>
+            withTurnEditedPaths(turnEditedPaths, () =>
+              withTodoStepEmitter(
+                (step) => callbacks.onStep?.(step),
+                () =>
+                  withContextBreakdownSink(
+                    (request) => {
+                      pendingBreakdownRequest = request;
+                    },
+                    () => live.session.prompt(toolContinueNudgePrompt(unfinished, uiLang))
+                  )
+              )
+            ),
+          {
+            // The pre-round text is already a block of `roundTexts`; the
+            // failed round's partial stream must not replace it.
+            fallbackText: candidate,
+            onCatch: (error) =>
+              callbacks.onStep?.({
+                stepId: `tool-continue-${attempt}`,
+                kind: "retry",
+                status: "error",
+                text:
+                  uiLang === "ru"
+                    ? `Продолжение хода не удалось — ${describeError(error)}. Отдаю накопленный ответ`
+                    : `Continuing the turn failed — ${describeError(error)}. Keeping the accumulated answer`,
+                attempt,
+                maxAttempts: MAX_TOOL_CONTINUE_ATTEMPTS,
+              } as AgentStepEvent),
+          }
+        );
+        if (!nudge.ok) {
+          // The service round failed (network / abort / Pi internals): stop
+          // nudging and finalize below with the text accumulated so far.
+          finalText = "";
+          lastAssistantText = "";
+          break;
+        }
       }
-      const candidate = String(finalText || lastAssistantText || "").trim();
-      // A truncated reply always resumes from the cut; a text-only round
-      // continues only when its text is empty or promises tools — a round
-      // that already called tools stops on its own text.
-      const unfinished: UnfinishedTurnKind | null = truncatedRound
-        ? "truncated"
-        : roundToolCalls === 0
-          ? detectUnfinishedAssistantTurn(candidate)
-          : null;
-      if (!unfinished) {
-        break;
-      }
-      // The dangling preamble is intermediate, not the finale — keep it as a
-      // text block so the continued stream can own the bubble.
-      if (candidate) {
-        roundTexts.push(candidate);
-      }
+    } catch (error) {
+      // Last-resort guard: nothing in the service-round bookkeeping may lose
+      // the finished answer either.
       callbacks.onStep?.({
-        stepId: `tool-continue-${attempt}`,
+        stepId: `tool-continue-fallback-${Date.now()}`,
         kind: "retry",
+        status: "error",
         text:
           uiLang === "ru"
-            ? `Продолжаю ход: ${
-                unfinished === "truncated"
-                  ? "ответ обрезан по лимиту вывода"
-                  : unfinished === "empty"
-                    ? "ответ получился пустым"
-                    : "обещал инструменты, но не вызвал ни одного"
-              }, попытка ${attempt}/${MAX_TOOL_CONTINUE_ATTEMPTS}`
-            : `Continuing turn: ${
-                unfinished === "truncated"
-                  ? "reply cut off by the output limit"
-                  : unfinished === "empty"
-                    ? "empty reply"
-                    : "announced tools but made no tool calls"
-              }, attempt ${attempt}/${MAX_TOOL_CONTINUE_ATTEMPTS}`,
-        attempt,
-        maxAttempts: MAX_TOOL_CONTINUE_ATTEMPTS,
+            ? `Служебный раунд не удался — ${describeError(error)}. Отдаю накопленный ответ`
+            : `A service round failed — ${describeError(error)}. Keeping the accumulated answer`,
       } as AgentStepEvent);
-      // Reset the trackers so the nudge round streams and detects cleanly.
       finalText = "";
       lastAssistantText = "";
-      truncatedRound = false;
-      roundToolCalls = 0;
-      await withTurnEditedPaths(turnEditedPaths, () =>
-        withTodoStepEmitter(
-          (step) => callbacks.onStep?.(step),
-          () =>
-            withContextBreakdownSink(
-              (request) => {
-                pendingBreakdownRequest = request;
-              },
-              () => live.session.prompt(toolContinueNudgePrompt(unfinished, uiLang))
-            )
-        )
-      );
     }
     roundTexts.push(String(finalText || lastAssistantText || "").trim());
     // Explicit reflection (packages/harbor-core/src/reflection.ts): one
@@ -3121,7 +3286,13 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
     // modes, never a turn that changed nothing (see `shouldReflect`). The
     // critique reply is parsed into a verdict and never shown to the user; only
     // a corrective round's text becomes part of the answer.
-    const reflectionInput = {
+    //
+    // Both rounds are SERVICE rounds (guarded, like the tool-continue nudge
+    // above): an exception inside them fails open to the already finished
+    // answer — verdict «ok», no corrective round — exactly like
+    // `parseReflectionVerdict` fails open on a broken critique
+    // (src/runtime/piServiceRounds.ts, tests/piTurnServiceRounds.test.js).
+    const reflectionInput: ReflectionInput = {
       userText: options.userText,
       assistantText: String(finalText || lastAssistantText || "").trim(),
       editedPaths: [...turnEditedPaths],
@@ -3131,90 +3302,72 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
       aborted: Boolean(options.signal?.aborted || errorText),
     };
     const errorBeforeReflection = errorText;
-    if (
-      !options.subagentId &&
-      getConfig().reflection?.enabled !== false &&
-      shouldReflect(reflectionInput)
-    ) {
-      const reflectStepId = `reflection-${Date.now()}`;
-      const answerReasoning = finalReasoning;
-      // One extra model round on the live session — the same plumbing the
-      // tool-continue nudge uses, so steps and usage stay consistent. Its
-      // stream is private: deltas and reasoning are muted, so the strict-JSON
-      // verdict (and the corrective nudge round) can never leak into the
-      // user-visible chat. The answer bubble is NOT cleared: it keeps the
-      // already streamed text (and its typewriter) while the check runs; the
-      // authoritative `onAssistant` finale replaces it only if it changed.
-      const reflectionRound = async (prompt: string): Promise<void> => {
-        finalText = "";
-        lastAssistantText = "";
-        truncatedRound = false;
-        roundToolCalls = 0;
-        privateStream = true;
-        try {
-          await withTurnEditedPaths(turnEditedPaths, () =>
-            withTodoStepEmitter(
-              (step) => callbacks.onStep?.(step),
-              () =>
-                withContextBreakdownSink(
-                  (request) => {
-                    pendingBreakdownRequest = request;
-                  },
-                  () => live.session.prompt(prompt)
-                )
-            )
-          );
-        } finally {
-          privateStream = false;
-        }
-      };
+    const answerReasoning = finalReasoning;
+    try {
+      if (
+        !options.subagentId &&
+        getConfig().reflection?.enabled !== false &&
+        shouldReflect(reflectionInput)
+      ) {
+        const reflectStepId = `reflection-${Date.now()}`;
+        // One extra model round on the live session — the same plumbing the
+        // tool-continue nudge uses, so steps and usage stay consistent. Its
+        // stream is private: deltas and reasoning are muted, so the strict-JSON
+        // verdict (and the corrective nudge round) can never leak into the
+        // user-visible chat. The answer bubble is NOT cleared: it keeps the
+        // already streamed text (and its typewriter) while the check runs; the
+        // authoritative `onAssistant` finale replaces it only if it changed.
+        const reflectionRound = async (prompt: string): Promise<void> => {
+          finalText = "";
+          lastAssistantText = "";
+          truncatedRound = false;
+          roundToolCalls = 0;
+          privateStream = true;
+          try {
+            await withTurnEditedPaths(turnEditedPaths, () =>
+              withTodoStepEmitter(
+                (step) => callbacks.onStep?.(step),
+                () =>
+                  withContextBreakdownSink(
+                    (request) => {
+                      pendingBreakdownRequest = request;
+                    },
+                    () => live.session.prompt(prompt)
+                  )
+              )
+            );
+          } finally {
+            privateStream = false;
+          }
+        };
+        await runGuardedReflection({
+          stepId: reflectStepId,
+          lang: uiLang,
+          input: reflectionInput,
+          runRound: reflectionRound,
+          currentRoundText: () => String(finalText || lastAssistantText || ""),
+          roundTexts,
+          onStep: (event) => callbacks.onStep?.(event),
+          // Durable project facts the check surfaced (pitfalls / commands /
+          // conventions) → the same project memory `remember` writes, so later
+          // chats start with them.
+          onLearning: (learning) =>
+            addProjectMemoryFact(resolveHarborProjectRoot(), learning, "fact"),
+        });
+      }
+    } catch (error) {
+      // Last-resort guard: nothing in the self-check bookkeeping may turn the
+      // finished answer into a failed turn either.
       callbacks.onStep?.({
-        stepId: reflectStepId,
+        stepId: `reflection-fallback-${Date.now()}`,
         kind: "reflection",
-        status: "running",
+        status: "error",
         text:
           uiLang === "ru"
-            ? "Самопроверка результата…"
-            : "Self-checking the result…",
+            ? `Самопроверка не удалась — ${describeError(error)}. Отдаю накопленный ответ`
+            : `Self-check failed — ${describeError(error)}. Keeping the accumulated answer`,
       });
-      await reflectionRound(buildReflectionPrompt(reflectionInput, uiLang));
-      const verdict = parseReflectionVerdict(finalText || lastAssistantText);
-      // Durable project facts the check surfaced (pitfalls / commands /
-      // conventions) → the same project memory `remember` writes, so later
-      // chats start with them. Best-effort: memory must never fail a turn.
-      for (const learning of verdict.learnings) {
-        try {
-          addProjectMemoryFact(resolveHarborProjectRoot(), learning, "fact");
-        } catch {
-          /* ignore — memory is a side effect, not part of the answer */
-        }
-      }
-      callbacks.onStep?.({
-        stepId: reflectStepId,
-        kind: "reflection",
-        status: verdict.ok ? "done" : "error",
-        text: verdict.ok
-          ? uiLang === "ru"
-            ? "Самопроверка: ответ закрывает запрос"
-            : "Self-check: the answer covers the request"
-          : uiLang === "ru"
-            ? `Самопроверка: нашла проблем — ${verdict.issues.length || 1}, исправляю`
-            : `Self-check: ${verdict.issues.length || 1} problem(s) found, fixing`,
-        resultPreview: verdict.issues.join(" · "),
-      });
-      if (!verdict.ok) {
-        await reflectionRound(reflectionNudge(verdict, uiLang));
-        const fixedRaw = String(finalText || lastAssistantText || "").trim();
-        // Leak guard: a weak model sometimes answers the nudge by repeating
-        // the verdict JSON instead of the fixed answer — that reply must never
-        // replace the real answer in the chat/history.
-        const fixed = looksLikeReflectionVerdict(fixedRaw) ? "" : fixedRaw;
-        // The nudge asks for the full corrected answer, so it replaces the
-        // pre-reflection text instead of being appended next to the defect.
-        if (fixed && roundTexts.length) {
-          roundTexts[roundTexts.length - 1] = fixed;
-        }
-      }
+    } finally {
       // Reasoning of the private rounds is not the answer's reasoning: keep
       // the pre-reflection one so the critique doesn't show up as «Thinking».
       finalReasoning = answerReasoning;
@@ -3228,7 +3381,7 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
     // The snapshot finished during the turn in the normal case; this catch-up
     // await only matters for fast read-only turns (and never rejects).
     await checkpointPromise;
-    activePrompts -= 1;
+    contextRotator.endPrompt();
     if (restoreActiveTools) {
       try {
         live.session.setActiveToolsByName(restoreActiveTools);
@@ -3244,6 +3397,11 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
     schedulePiChatIdleEvict(chatId);
     options.signal?.removeEventListener("abort", abortHandler);
     unsubscribe();
+    // Tools killed together with the turn never emit `tool_execution_end` —
+    // their bookkeeping entries are gone with the maps, but clear them anyway
+    // so a long turn stays bounded (bug 2026-12-29).
+    toolStartedAt.clear();
+    toolArgsById.clear();
     timing.end("send");
     logTurnTiming(options.chatId || "", timing);
     // Plugin hooks `turnEnd` — fire-and-forget: a slow hook must not hold
@@ -3257,19 +3415,15 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
 
   // Every continued round becomes a text block of the final answer, so the
   // bubble and the history keep the preamble plus what the nudge produced.
-  const assistantText = roundTexts.filter(Boolean).join("\n\n");
-  callbacks.onAssistant(assistantText, finalReasoning ? { reasoning: finalReasoning } : undefined);
-
-  const nextHistory: ChatMessage[] = [
-    ...options.history,
-    { role: "user", content: options.userText },
-    {
-      role: "assistant",
-      content: assistantText,
-      ...(finalReasoning ? { reasoning_content: finalReasoning } : {}),
-    },
-  ];
-  return nextHistory;
+  // This runs even when a service round failed — with the pre-round text then
+  // (P0: a nudge/self-check failure must never lose the finished answer).
+  return finalizeAssistantAnswer({
+    roundTexts,
+    reasoning: finalReasoning,
+    history: options.history,
+    userText: options.userText,
+    onAssistant: (text, meta) => callbacks.onAssistant(text, meta),
+  });
 }
 
 /**
@@ -3287,7 +3441,7 @@ const retention = new PiSessionRetention<LiveSession>({
     const minutes = getConfig().sessions?.idleEvictMinutes;
     return Number.isFinite(minutes) && Number(minutes) > 0
       ? Number(minutes) * 60_000
-      : 10 * 60 * 1000;
+      : PI_DEFAULT_SESSION_IDLE_EVICT_MS;
   },
 });
 

@@ -21,6 +21,12 @@ export type HarborSettingsPayloadCore = {
   fontSize: number;
   /** Chat column width override in px; 0 = CSS default. */
   chatMaxWidth: number;
+  /** Panel theme override: `auto` follows the IDE, `dark` / `light` force it. */
+  appearanceTheme: AgentPanelConfig["appearance"]["theme"];
+  /** Panel accent brightness: `soft` (calm) or `mid` (moderate). */
+  appearanceBrightness: AgentPanelConfig["appearance"]["brightness"];
+  /** Panel backdrop: `aurora` (soft glow + grid) or `none`. */
+  appearanceBackdrop: AgentPanelConfig["appearance"]["backdrop"];
   resolvedLanguage: UiLanguage;
   defaultContextWindow: number;
   baseUrl: string;
@@ -122,6 +128,9 @@ export function buildHarborSettingsPayloadCore(
     language: config.language,
     fontSize: config.fontSize,
     chatMaxWidth: config.chatMaxWidth,
+    appearanceTheme: config.appearance.theme,
+    appearanceBrightness: config.appearance.brightness,
+    appearanceBackdrop: config.appearance.backdrop,
     resolvedLanguage: resolveUiLanguage(config.language),
     defaultContextWindow: config.defaultContextWindow,
     baseUrl: config.baseUrl,

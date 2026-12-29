@@ -22,6 +22,9 @@ import {
   normalizeModelRequestOptions,
   clampUiFontSize,
   clampChatMaxWidth,
+  normalizeAppearanceTheme,
+  normalizeAppearanceBrightness,
+  normalizeAppearanceBackdrop,
   resolveModelEndpoint,
   resolveProviderEndpoint,
   resolveModelReasoningEffort,
@@ -72,6 +75,12 @@ import {
   waitForAskQuestionAnswer,
 } from "./askQuestionTool";
 import { buildHarborSettingsPayloadCore } from "./settingsPayload";
+import {
+  readSoundFileDataUrl,
+  sanitizeSoundPrefs,
+  SOUND_PREFS_WORKSPACE_KEY,
+  type SoundPrefs,
+} from "./soundPrefs";
 import {
   cancelChatSubagent,
   cancelChatSubagents,
@@ -128,7 +137,6 @@ import {
   commitStepToUiMessage,
   type CommitPushOutcome,
 } from "./commitAndPush";
-import { discardPaths } from "./discardPaths";
 import type { VsCodeHarborCore } from "./vscodeHarborCore";
 import { hasUncommittedChanges } from "./gitStatus";
 import { openWorkingTreeDiff } from "./gitDiff";
@@ -152,8 +160,6 @@ import {
 import {
   buildSkillsListPayload,
   ensureHarborSkillRoots,
-  globalHarborSkillsDir,
-  workspaceHarborSkillsDir,
 } from "./harborSkills";
 import {
   modePhaseStatusLabel,
@@ -161,7 +167,7 @@ import {
   parseCustomModes,
   type AgentModeDef,
 } from "./modes";
-import { AUTO_MODE_ID, resolveAutoMode } from "./autoMode";
+import { AUTO_MODE_ID, previousUserTurn, resolveAutoMode } from "./autoMode";
 import {
   getOpenAICompatibleClient,
   type ChatMessage,
@@ -283,6 +289,12 @@ type SettingsPayload = {
   fontSize?: number;
   /** Chat column width override in px; 0 = CSS default. */
   chatMaxWidth?: number;
+  /** Panel theme: `auto` follows the IDE, `dark` / `light` force it. */
+  appearanceTheme?: string;
+  /** Panel accent brightness: `soft` | `mid`. */
+  appearanceBrightness?: string;
+  /** Panel backdrop: `aurora` | `none`. */
+  appearanceBackdrop?: string;
   defaultModel: string;
   defaultContextWindow: number;
   baseUrl: string;
@@ -291,6 +303,8 @@ type SettingsPayload = {
   caBundlePath: string;
   systemPrompt: string;
   soundNotificationsEnabled?: boolean;
+  /** Panel-side sound preferences (presets, volume, quiet hours). */
+  soundNotificationsPrefs?: unknown;
   subagentsEnabled?: boolean;
   subagentsMaxConcurrent?: number;
   subagentsTimeoutMs?: number;
@@ -604,6 +618,9 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           }
           if (e.affectsConfiguration("agentPanel.chatMaxWidth")) {
             this.postUiChatMaxWidth();
+          }
+          if (e.affectsConfiguration("agentPanel.appearance")) {
+            this.postUiAppearance();
           }
           // Не перезатираем форму настроек: webview сам автосохраняет.
         }
@@ -936,77 +953,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
 
   clearChat(): void {
     this.newChat();
-  }
-
-  // ─── Accessors for VsCodeHarborCore turn runner ──────────────────────────
-
-  /** Current chat history for the active chat. */
-  getHistory(): ChatMessage[] {
-    return this.history;
-  }
-
-  /** Replace the active chat history (after a successful turn). */
-  setHistory(history: ChatMessage[]): void {
-    this.history = history;
-  }
-
-  /** Prior UI messages for session seeding (tool cards, compaction, etc.). */
-  getPriorUiMessages(chatId: string): UiMessage[] {
-    return this.store.chats[chatId]?.uiMessages || [];
-  }
-
-  /** Last agent-edited paths for a chat (for git guard). */
-  getLastAgentEditedPaths(chatId: string): string[] {
-    return this.store.chats[chatId]?.lastAgentEditedPaths || [];
-  }
-
-  // ─── HarborCore event handler ────────────────────────────────────────────
-
-  /**
-   * Handle events from VsCodeHarborCore (turn.step, turn.delta, turn.idle, etc.).
-   * Wired by extension.ts after construction.
-   */
-  handleCoreEvent(event: string, params: unknown): void {
-    // Forward turn events to the webview as appropriate.
-    // This is the VS Code equivalent of the JetBrains sidecar's
-    // core.setEventHandler() → writeNotification() pipeline.
-    switch (event) {
-      case "turn.step":
-        this.postChat({ type: "turnStep", ...(params as object) });
-        break;
-      case "turn.delta":
-        this.postChat({
-          type: "turnDelta",
-          text: String((params as { text?: string })?.text || ""),
-        });
-        break;
-      case "turn.reasoning":
-        this.postChat({
-          type: "turnReasoning",
-          text: String((params as { text?: string })?.text || ""),
-        });
-        break;
-      case "turn.idle":
-        this.postChat({ type: "idle", ...(params as object) });
-        break;
-      case "turn.failed": {
-        const p = params as { error?: string } | undefined;
-        const errorText = p?.error || "Turn failed";
-        this.postChat({
-          type: "runFailed",
-          text: errorText,
-        });
-        if (isAuthLikeProviderError(errorText)) {
-          void this.handleAuthRequired();
-        }
-        break;
-      }
-      case "turn.review":
-        this.postChat({ type: "review", ...(params as object) });
-        break;
-      default:
-        break;
-    }
   }
 
   dispose(): void {
@@ -2866,6 +2812,9 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       providerConnStatus,
       fontSize: getConfig().fontSize,
       chatMaxWidth: getConfig().chatMaxWidth,
+      appearanceTheme: getConfig().appearance.theme,
+      appearanceBrightness: getConfig().appearance.brightness,
+      appearanceBackdrop: getConfig().appearance.backdrop,
     };
     if (
       typeof highlightMessageIndex === "number" &&
@@ -3154,9 +3103,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         // (webview postMessage does not drop); the JetBrains host uses it to
         // stop its cold-start ready retries.
         return;
-      case "slashCommandsRefresh":
-        await this.postSlashCommandsList();
-        break;
       case "modelChanged": {
         // Guard against stale modelChanged arriving after a chat switch:
         // if the webview sent this for a different chat, ignore it — the
@@ -3270,11 +3216,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           }
         );
         break;
-      case "worktreeStatusRequest": {
-        const id = String(message.chatId || this.store.activeChatId || "");
-        this.postWorktreeState(id);
-        break;
-      }
       case "showAgents":
         this.persistActiveChat();
         this.ensureChatReady();
@@ -3355,20 +3296,8 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       case "mcpSetEnabled":
         await this.handleMcpSetEnabled(message.id, message.enabled);
         break;
-      case "mcpConnectServer":
-        await this.handleMcpConnect(message.id);
-        break;
       case "skillsRefreshList":
         this.postSkillsList();
-        break;
-      case "skillsSetMasterEnabled":
-        await this.handleSkillsSetMasterEnabled(Boolean(message.enabled));
-        break;
-      case "skillsSetEnabled":
-        await this.handleSkillsSetEnabled(
-          String(message.name || ""),
-          Boolean(message.enabled)
-        );
         break;
       case "skillsSetSourceEnabled":
         await this.handleSkillsSetSourceEnabled(
@@ -3377,14 +3306,8 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
           String(message.path || "")
         );
         break;
-      case "skillsAddDirectory":
-        await this.handleSkillsAddDirectory(String(message.path || ""));
-        break;
       case "skillsRemoveDirectory":
         await this.handleSkillsRemoveDirectory(String(message.path || ""));
-        break;
-      case "skillsPickDirectory":
-        await this.handleSkillsPickDirectory();
         break;
       case "skillsOpenPath":
         await this.handleSkillsOpenPath(String(message.path || ""));
@@ -3418,6 +3341,9 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         }
         break;
       }
+      case "soundFileRead":
+        await this.handleSoundFileRead(message);
+        break;
       case "listProviderModels":
         await this.handleListProviderModels(message);
         break;
@@ -3488,9 +3414,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         });
         break;
       }
-      case "toggleFullscreen":
-        this.toggleFullscreenChat();
-        break;
       case "regenerate":
         await this.handleRegenerate(
           getModeById(message.agentMode).id,
@@ -3614,6 +3537,9 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       case "openFileDiff":
         await this.openWorkspaceFileDiff(message.path);
         break;
+      case "openArtifact":
+        await this.openWorkspaceArtifactInBrowser(message.path);
+        break;
       case "openPlanMarkdown":
         await this.openPlanMarkdown(String(message.text || ""), {
           reveal: message.reveal === "preview" ? "preview" : "editor",
@@ -3642,11 +3568,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       }
       case "commitAndPush":
         await this.handleCommitAndPush(
-          Array.isArray(message.paths) ? message.paths : []
-        );
-        break;
-      case "discardChanges":
-        await this.handleDiscardChanges(
           Array.isArray(message.paths) ? message.paths : []
         );
         break;
@@ -3802,9 +3723,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         }
         break;
       }
-      case "pickModel":
-        await this.pickModel();
-        break;
       case "send":
         // Ack before any await: everything the webview receives after this is
         // for the new run; idle/finale catch-up of the previous run that was
@@ -4322,41 +4240,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.postAgentsList();
   }
 
-  private async pickModel(): Promise<void> {
-    const models = getEnabledModels();
-    if (!models.length) {
-      void vscode.window.showWarningMessage(
-        "No models are enabled. Enable models in Harbor Agents settings."
-      );
-      return;
-    }
-
-    const items = models.map((m) => ({
-      label: `${m.favorite === true ? "$(heart-filled) " : ""}${m.label || m.id}`,
-      description: m.id === this.selectedModel ? "current" : m.id,
-      id: m.id,
-    }));
-
-    const picked = await vscode.window.showQuickPick(items, {
-      title: "Agent Model",
-      placeHolder: "Choose a model",
-      matchOnDescription: true,
-    });
-
-    if (!picked) {
-      return;
-    }
-
-    this.selectedModel = picked.id;
-    this.saveSession();
-    this.postChat({
-      type: "modelsUpdated",
-      models,
-      selectedModel: this.selectedModel,
-    });
-    this.ensureProviderProbe(this.selectedModel);
-  }
-
   private async openWorkspaceFile(
     relativePath: string,
     line?: number
@@ -4640,6 +4523,31 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     }
   }
 
+  /**
+   * HTML-артефакт (`render_artifact`, `render_diagram` html): в системном браузере —
+   * страница самодостаточная, а встроенный файловый просмотр отдаёт исходник текстом.
+   */
+  private async openWorkspaceArtifactInBrowser(relativePath: string): Promise<void> {
+    const raw = String(relativePath || "").trim();
+    if (!raw) {
+      return;
+    }
+    const target = await this.resolveExistingFileUri(raw);
+    if (!target) {
+      this.warnFileNotFound(raw);
+      return;
+    }
+    try {
+      const opened = await vscode.env.openExternal(target);
+      if (!opened) {
+        void vscode.window.showErrorMessage(`Не удалось открыть ${raw} в браузере.`);
+      }
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      void vscode.window.showErrorMessage(`Не удалось открыть ${raw} в браузере: ${text}`);
+    }
+  }
+
   /** Diff working tree vs HEAD — свой provider, без git.openChange. */
   private async openWorkspaceFileDiff(relativePath: string): Promise<void> {
     const opened = await openWorkingTreeDiff(relativePath);
@@ -4802,9 +4710,15 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     // Режим из UI — как выбрал пользователь. Не подменяем Agent→Ask.
     // Исключение — Auto: пользователь сам выбрал, что движок (agent/plan/ask)
     // подбирается под каждый запрос; пикер остаётся на «auto», а в ход идёт
-    // конкретный id (не молча — пузырь получает чип «Авто → …»).
+    // конкретный id (не молча — пузырь получает чип «Авто → …»). Контекст —
+    // предыдущий user-ход (runUiMessages снят выше: текущий пузырь ещё не
+    // добавлен, а в edit/regenerate он уже висит — previousUserTurn его
+    // пропускает), чтобы короткие продолжения («и тесты», «а по второму
+    // модулю?») наследовали движок своего хода, а не падали в «ask».
     const autoResolvedMode =
-      selectedMode.id === AUTO_MODE_ID ? resolveAutoMode(trimmed) : undefined;
+      selectedMode.id === AUTO_MODE_ID
+        ? resolveAutoMode(trimmed, previousUserTurn(runUiMessages, trimmed))
+        : undefined;
     const modeForRun = autoResolvedMode
       ? getModeById(autoResolvedMode)
       : selectedMode;
@@ -6125,185 +6039,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  private async handleDiscardChanges(paths: string[]): Promise<void> {
-    const runChatId = this.store.activeChatId;
-    const lang = resolveUiLanguage(getConfig().language);
-    const postDiscardCancelled = (): void => {
-      this.postChat({
-        type: "discardCancelled",
-        chatId: runChatId,
-      });
-    };
-    if (!runChatId || !this.store.chats[runChatId]) {
-      postDiscardCancelled();
-      return;
-    }
-    if (this.isChatRunning(runChatId)) {
-      void vscode.window.showWarningMessage(
-        lang === "ru"
-          ? "Дождитесь завершения текущего ответа."
-          : "Wait for the current response to finish."
-      );
-      postDiscardCancelled();
-      return;
-    }
-
-    // One affirmative action; VS Code adds Cancel automatically for modal dialogs.
-    // A second custom "Keep" button made the dialog easy to dismiss by mistake.
-    const confirmLabel = lang === "ru" ? "Отменить изменения" : "Discard changes";
-    const confirm = await vscode.window.showWarningMessage(
-      lang === "ru"
-        ? "Отменить незакоммиченные изменения по файлам из этой правки? Действие необратимо."
-        : "Discard uncommitted changes for the files from this edit? This cannot be undone.",
-      { modal: true },
-      confirmLabel
-    );
-    if (confirm !== confirmLabel) {
-      postDiscardCancelled();
-      return;
-    }
-
-    // Busy only after confirm — otherwise Cancel left the SCM strip stuck disabled
-    // when idle was dropped or raced with postInit(busy:false).
-    this.postChat({
-      type: "discardStarted",
-      chatId: runChatId,
-    });
-
-    const runRef = this.beginChatRun(runChatId);
-    let runUiMessages = this.isViewingChat(runChatId)
-      ? this.uiMessages
-      : [...(this.store.chats[runChatId]?.uiMessages || [])];
-    const syncRunChat = (): void => {
-      if (!this.isChatRunCurrent(runChatId, runRef)) {
-        return;
-      }
-      touchChat(this.store, runChatId, {
-        uiMessages: runUiMessages.slice(-200),
-      });
-      if (this.isViewingChat(runChatId)) {
-        this.uiMessages = runUiMessages;
-      }
-      void this.writeStoreOnly();
-    };
-    const postToRunChat = (message: HostToWebview): void => {
-      if (
-        this.isChatRunCurrent(runChatId, runRef) &&
-        this.isViewingChat(runChatId)
-      ) {
-        this.postChat(message);
-      }
-    };
-
-    this.setRunStateForChat(runChatId, "running");
-    this.setStatusForChat(
-      runChatId,
-      lang === "ru" ? "Отменяю изменения…" : "Discarding changes…",
-      false,
-      "running"
-    );
-
-    try {
-      const remaining = await resolveRemainingReviewFiles(paths);
-      const chat = this.store.chats[runChatId];
-      const fallbackPaths = Array.isArray(chat?.lastAgentEditedPaths)
-        ? chat.lastAgentEditedPaths
-        : [];
-      // Prefer live dirty review paths; always keep the UI paths + last edits as seeds.
-      const targets = [
-        ...new Set([
-          ...(remaining.length ? remaining.map((f) => f.path) : []),
-          ...paths.map(String).filter(Boolean),
-        ]),
-      ];
-      const result = await discardPaths(targets, {
-        fallbackPaths,
-        signal: runRef.controller.signal,
-        onPhase: (detail) => {
-          if (!this.isChatRunCurrent(runChatId, runRef)) {
-            return;
-          }
-          this.setStatusForChat(runChatId, detail, false, "running");
-        },
-        onStep: (step) => {
-          if (!this.isChatRunCurrent(runChatId, runRef)) {
-            return;
-          }
-          const toolText = `⚙ run_command(${JSON.stringify({
-            command: step.command,
-          })})`;
-          runUiMessages.push({ role: "tool", text: toolText });
-          syncRunChat();
-          postToRunChat({ type: "append", role: "tool", text: toolText });
-          const output = [step.stdout, step.stderr]
-            .filter(Boolean)
-            .join("\n")
-            .trim();
-          if (output) {
-            const resultText = step.ok ? output : `Error: ${output}`;
-            runUiMessages.push({ role: "tool", text: resultText });
-            syncRunChat();
-            postToRunChat({ type: "append", role: "tool", text: resultText });
-          }
-        },
-      });
-
-      if (!this.isChatRunCurrent(runChatId, runRef)) {
-        return;
-      }
-
-      if (result.ok) {
-        touchChat(this.store, runChatId, {
-          lastAgentEditedPaths: [],
-        });
-        void this.writeStoreOnly();
-      }
-
-      this.setStatusForChat(runChatId, "", true);
-      runUiMessages.push({ role: "assistant", text: result.answer });
-      syncRunChat();
-      this.setRunStateForChat(runChatId, result.ok ? "success" : "error");
-      postToRunChat({
-        type: "assistantDone",
-        text: result.answer,
-      });
-      if (this.isViewingChat(runChatId)) {
-        this.postRegenerateState();
-      }
-      // Refresh immediately so the Отменить strip hides without waiting for git debounce.
-      await this.refreshReviewScmButtons();
-      this.scheduleScmRefresh();
-      if (this.isChatRunCurrent(runChatId, runRef)) {
-        this.postRunFinished(runChatId, result.ok ? "success" : "error");
-      }
-    } catch (error) {
-      if (!this.isChatRunCurrent(runChatId, runRef)) {
-        return;
-      }
-      this.setStatusForChat(runChatId, "", true);
-      if (runRef.controller.signal.aborted) {
-        this.setRunStateForChat(runChatId);
-        postToRunChat({ type: "idle", chatId: runChatId });
-        return;
-      }
-      const text = error instanceof Error ? error.message : String(error);
-      const answer =
-        lang === "ru"
-          ? `Не удалось отменить изменения: ${text}`
-          : `Failed to discard changes: ${text}`;
-      runUiMessages.push({ role: "error", text: answer });
-      syncRunChat();
-      this.setRunStateForChat(runChatId, "error");
-      postToRunChat({ type: "append", role: "error", text: answer });
-      this.postRunFinished(runChatId, "error");
-    } finally {
-      if (this.isChatRunCurrent(runChatId, runRef)) {
-        this.postChat({ type: "idle", chatId: runChatId });
-        this.finishChatRun(runChatId, runRef);
-      }
-    }
-  }
-
   private async publishReview(
     edits: FileEditStat[],
     chatId = this.store.activeChatId,
@@ -6628,6 +6363,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       settings: {
         ...buildHarborSettingsPayloadCore(config, { resolveVision: true }),
         modes: this.serializeModesForUi(),
+        soundNotificationsPrefs: { ...this.getSoundPrefs() },
         workspaceName: this.workspaceDisplayName(),
         figma: this.getFigmaStatusPayload(),
         providerConnStatuses: this.getProviderConnStatusesPayload(),
@@ -6648,6 +6384,18 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   private postUiChatMaxWidth(): void {
     const chatMaxWidth = getConfig().chatMaxWidth;
     const payload = { type: "uiChatMaxWidth" as const, chatMaxWidth };
+    this.postChat(payload);
+    this.settingsPanel?.webview.postMessage(payload);
+  }
+
+  private postUiAppearance(): void {
+    const { theme, brightness, backdrop } = getConfig().appearance;
+    const payload = {
+      type: "uiAppearance" as const,
+      appearanceTheme: theme,
+      appearanceBrightness: brightness,
+      appearanceBackdrop: backdrop,
+    };
     this.postChat(payload);
     this.settingsPanel?.webview.postMessage(payload);
   }
@@ -6840,28 +6588,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.postSettings();
   }
 
-  private async handleSkillsSetMasterEnabled(enabled: boolean): Promise<void> {
-    await this.updateSkillsConfig({ enabled });
-  }
-
-  private async handleSkillsSetEnabled(
-    name: string,
-    enabled: boolean
-  ): Promise<void> {
-    const skillName = String(name || "").trim();
-    if (!skillName) {
-      return;
-    }
-    const disabled = [...getConfig().skills.disabled];
-    const lower = skillName.toLowerCase();
-    const next = enabled
-      ? disabled.filter((n) => n.toLowerCase() !== lower)
-      : disabled.some((n) => n.toLowerCase() === lower)
-        ? disabled
-        : [...disabled, skillName];
-    await this.updateSkillsConfig({ disabled: next });
-  }
-
   private async handleSkillsSetSourceEnabled(
     source: string,
     enabled: boolean,
@@ -6891,28 +6617,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  private async handleSkillsAddDirectory(rawPath: string): Promise<void> {
-    const dir = String(rawPath || "").trim();
-    if (!dir) {
-      return;
-    }
-    const cwd = this.workspaceCwdForSkills();
-    const normalized = path.resolve(dir);
-    const builtins = new Set([
-      path.resolve(workspaceHarborSkillsDir(cwd)),
-      path.resolve(globalHarborSkillsDir()),
-    ]);
-    if (builtins.has(normalized)) {
-      this.postSkillsList();
-      return;
-    }
-    const extra = [...getConfig().skills.extraDirectories];
-    if (!extra.some((p) => path.resolve(String(p || "")) === normalized)) {
-      extra.push(normalized);
-    }
-    await this.updateSkillsConfig({ extraDirectories: extra });
-  }
-
   private async handleSkillsRemoveDirectory(rawPath: string): Promise<void> {
     const dir = String(rawPath || "").trim();
     if (!dir) {
@@ -6929,19 +6633,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       extraDirectories: extra,
       disabledExtraDirectories: disabledExtra,
     });
-  }
-
-  private async handleSkillsPickDirectory(): Promise<void> {
-    const picked = await vscode.window.showOpenDialog({
-      canSelectFiles: false,
-      canSelectFolders: true,
-      canSelectMany: false,
-      openLabel: "Add skills folder",
-    });
-    const fsPath = picked?.[0]?.fsPath;
-    if (fsPath) {
-      await this.handleSkillsAddDirectory(fsPath);
-    }
   }
 
   private async handleSkillsOpenPath(rawPath: string): Promise<void> {
@@ -7059,24 +6750,6 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.postFigmaStatus();
   }
 
-  private async handleMcpConnect(id: string): Promise<void> {
-    const mcp = getMcpManager();
-    if (!mcp) {
-      return;
-    }
-    if (id === "figma") {
-      await this.handleFigmaConnect();
-      return;
-    }
-    const status = await mcp.connectCustom(id);
-    this.postMcpServersList();
-    if (status.state === "error") {
-      void vscode.window.showWarningMessage(
-        status.message || `Could not connect «${status.name}».`
-      );
-    }
-  }
-
   private async refreshFigmaStatus(): Promise<void> {
     const mcp = getMcpManager();
     if (mcp) {
@@ -7135,6 +6808,36 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
         status.message || "Could not connect with this token."
       );
     }
+  }
+
+  private getSoundPrefs(): SoundPrefs {
+    return sanitizeSoundPrefs(
+      this.context.workspaceState.get(SOUND_PREFS_WORKSPACE_KEY)
+    );
+  }
+
+  private postSoundPrefs(): void {
+    const payload = {
+      type: "soundPrefsUpdated" as const,
+      prefs: { ...this.getSoundPrefs() } as Record<string, unknown>,
+    };
+    this.postChat(payload);
+    this.settingsPanel?.webview.postMessage(payload);
+  }
+
+  private async handleSoundFileRead(message: {
+    requestId?: unknown;
+    path?: unknown;
+  }): Promise<void> {
+    const requestId = String(message.requestId || "");
+    const result = await readSoundFileDataUrl(String(message.path || ""));
+    const payload = {
+      type: "soundFileData" as const,
+      requestId,
+      ...(result.ok ? { ok: true, dataUrl: result.dataUrl } : { ok: false, error: result.error }),
+    };
+    this.postChat(payload);
+    this.settingsPanel?.webview.postMessage(payload);
   }
 
   private async saveSettings(raw: SettingsPayload): Promise<void> {
@@ -7357,6 +7060,21 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       target
     );
     await cfg.update(
+      "appearance.theme",
+      normalizeAppearanceTheme(raw.appearanceTheme),
+      target
+    );
+    await cfg.update(
+      "appearance.brightness",
+      normalizeAppearanceBrightness(raw.appearanceBrightness),
+      target
+    );
+    await cfg.update(
+      "appearance.backdrop",
+      normalizeAppearanceBackdrop(raw.appearanceBackdrop),
+      target
+    );
+    await cfg.update(
       "defaultContextWindow",
       clamp(raw.defaultContextWindow, 1024, 2_000_000, 128_000),
       target
@@ -7380,6 +7098,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       raw.soundNotificationsEnabled !== false,
       target
     );
+    if (raw.soundNotificationsPrefs !== undefined) {
+      await this.context.workspaceState.update(
+        SOUND_PREFS_WORKSPACE_KEY,
+        sanitizeSoundPrefs(raw.soundNotificationsPrefs)
+      );
+    }
     await cfg.update(
       "subagents.enabled",
       raw.subagentsEnabled !== false,
@@ -7584,6 +7308,7 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       }
     }
 
+    this.postSoundPrefs();
     this.postSettingsSaveResult(true);
 
     if (languageChanged) {
@@ -7764,8 +7489,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       gitAvailable: await this.workspaceGitAvailable(),
       worktree: chatWorktreeView(getActiveChat(this.store)),
       modes: this.serializeModesForUi(),
+      soundNotificationsPrefs: { ...this.getSoundPrefs() },
       fontSize: config.fontSize,
       chatMaxWidth: config.chatMaxWidth,
+      appearanceTheme: config.appearance.theme,
+      appearanceBrightness: config.appearance.brightness,
+      appearanceBackdrop: config.appearance.backdrop,
       fullscreen: Boolean(this.fullscreenPanel),
     });
 
@@ -8196,7 +7925,32 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
 
         <section class="settings-panel" data-settings-panel="appearance" hidden>
           <h3 class="settings-section-title" id="settingsAppearanceTitle">Appearance</h3>
-          <p class="settings-section-note" id="settingsAppearanceNote">Chat text and composer size in the panel.</p>
+          <p class="settings-section-note" id="settingsAppearanceNote">Panel look: theme, accent brightness, and chat text size.</p>
+          <label class="settings-field">
+            <span class="settings-label" id="settingsAppearanceThemeLabel">Theme</span>
+            <select id="settingsAppearanceTheme" class="settings-input">
+              <option value="auto">Follow the IDE theme</option>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+            </select>
+            <span class="settings-field-hint" id="settingsAppearanceThemeHint">Auto follows the editor theme.</span>
+          </label>
+          <label class="settings-field">
+            <span class="settings-label" id="settingsAppearanceBrightnessLabel">Brightness</span>
+            <select id="settingsAppearanceBrightness" class="settings-input">
+              <option value="soft">Soft — calm accents</option>
+              <option value="mid">Mid — moderate gradient accents</option>
+            </select>
+            <span class="settings-field-hint" id="settingsAppearanceBrightnessHint">Soft keeps the panel near-monochrome; Mid adds the gradient accents.</span>
+          </label>
+          <label class="settings-field">
+            <span class="settings-label" id="settingsAppearanceBackdropLabel">Backdrop</span>
+            <select id="settingsAppearanceBackdrop" class="settings-input">
+              <option value="aurora">Aurora — soft glow behind the chat</option>
+              <option value="none">Plain — editor background</option>
+            </select>
+            <span class="settings-field-hint" id="settingsAppearanceBackdropHint">Aurora paints the landing-page style glow and grid behind the conversation.</span>
+          </label>
           <label class="settings-field">
             <span class="settings-label" id="settingsFontSizeLabel">Font size</span>
             <div class="settings-font-size-row">

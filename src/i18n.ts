@@ -140,6 +140,29 @@ export function harborFullPathRulesForLanguage(lang: UiLanguage): string {
 }
 
 /**
+ * Always-on: how replies read in the chat panel. Inline code renders as a
+ * quiet chip, so wrapping every identifier is visual noise; and long
+ * `A → B → C` chains stuffed into one paragraph are hard to follow — split
+ * them into sub-bullets or a short table.
+ */
+export function harborReplyFormattingRulesForLanguage(lang: UiLanguage): string {
+  if (lang === "ru") {
+    return [
+      "# Оформление ответа",
+      "Инлайн-код (`…`) — только для литералов: команды, env-переменные, значения, имена API/функций/типов. Обычные слова — без обратных кавычек; пути к файлам можно писать как есть, они становятся ссылками сами.",
+      "Длинные цепочки «A → B → C → D» не вставляй абзацем: разбей на подпункты или короткую таблицу «шаг → что происходит».",
+      "Тяжёлые пункты (поток авторизации, HTTP-слой и т.п.) — отдельными блоками с подзаголовками, а не одним длинным абзацем.",
+    ].join("\n");
+  }
+  return [
+    "# Reply formatting",
+    "Inline code (`…`) only for literals: commands, env variables, values, API/function/type names. Plain words stay without backticks; file paths can be written as-is — they become links on their own.",
+    "Never stuff long chains \"A → B → C → D\" into a paragraph: split them into sub-bullets or a short \"step → what happens\" table.",
+    "Heavy bullets (auth flow, HTTP layer, etc.) become separate blocks with sub-headings, not one long paragraph.",
+  ].join("\n");
+}
+
+/**
  * Fewer model round trips on multi-file work: each tool call costs a full
  * gateway round trip, so batching independent reads is the single biggest
  * latency lever. Scoped to reads/searches — edits must wait for read results.
@@ -331,6 +354,27 @@ export function harborVerifyRulesForLanguage(lang: UiLanguage): string {
 }
 
 /**
+ * Scratchpad — the chat's working memory, re-injected every turn (survives
+ * compaction). Paired with the `scratchpad` extraTool (scratchpadTool.ts).
+ */
+export function harborScratchpadRulesForLanguage(lang: UiLanguage): string {
+  if (lang === "ru") {
+    return [
+      "# scratchpad — рабочая память чата",
+      "В длинных задачах держи состояние в scratchpad: гипотезы, что уже проверено и с каким результатом, что известно сломано, следующий шаг.",
+      "Обновляй заметки при смене направления и после неудачных проверок — они переживают компактификацию и видны на каждом ходу.",
+      "Не пиши в scratchpad секреты, большие куски кода и прогресс ради прогресса (для плана есть update_todo).",
+    ].join("\n");
+  }
+  return [
+    "# scratchpad — the chat's working memory",
+    "In long tasks keep the state in the scratchpad: hypotheses, what was already checked (with the result), what is known to be broken, the next step.",
+    "Update the notes when the direction changes and after failed checks — they survive compaction and are injected on every turn.",
+    "Never store secrets, big code blocks, or progress for its own sake (the plan card is update_todo's job).",
+  ].join("\n");
+}
+
+/**
  * Finale must be checkable: full paths of edited files + real evidence —
  * anti-hallucination for «готово / fixed» claims after edits. The
  * "never mention verify_edits" rule lives in `harborVerifyRulesForLanguage`:
@@ -340,13 +384,15 @@ export function harborEvidenceRulesForLanguage(lang: UiLanguage): string {
   if (lang === "ru") {
     return [
       "# Финал с правками",
-      "В последнем сообщении — полные пути изменённых файлов.",
+      "В последнем сообщении — полные пути изменённых файлов, компактным блоком: строка «Изменённые файлы (N):» и группировка по типу файла с общим счётчиком — «TS (2): src/config.ts, src/i18n.ts», «Rust (1): desktop/src-tauri/src/main.rs» (в примерах и в ответе — пути от корня воркспейса, без сокращений).",
+      "Не выводи изменённые файлы маркированным списком по строке на файл; одна строка через запятую тоже допустима, если файлов мало.",
       "«Готово / исправлено» — только с реальными tool-свидетельствами; иначе «правки применены, проверки нет».",
     ].join("\n");
   }
   return [
     "# Finale after edits",
-    "Last message: full paths of edited files.",
+    "Last message: full paths of edited files in a compact block: a «Changed files (N):» line and grouping by file type with a count — «TS (2): src/config.ts, src/i18n.ts», «Rust (1): desktop/src-tauri/src/main.rs» (workspace-root paths, never abbreviated).",
+    "Do not render changed files as a bulleted list with one line per file; a single comma-separated line is fine when there are few files.",
     "«Done / fixed» only with real tool evidence; otherwise say «edits applied, no automated check».",
   ].join("\n");
 }

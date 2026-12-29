@@ -1,7 +1,7 @@
   import { panelState } from "./lib/panel-state.js";
   import { host, t, UI_SURFACE } from "./01-bootstrap-i18n.js";
-  import { applyUiFontSize, chatAgentNameEl, chatSearchInput, chatTitleEl, messagesEl, promptEl, renderChatWorkspaceLabel, settingsScreen, updateCommitScopeWorkspaceOption } from "./02-dom-refs.js";
-  import { playRunFinishedSound } from "./03-notifications.js";
+  import { applyUiAppearance, applyUiFontSize, chatAgentNameEl, chatSearchInput, chatTitleEl, messagesEl, promptEl, renderChatWorkspaceLabel, settingsScreen, updateCommitScopeWorkspaceOption } from "./02-dom-refs.js";
+  import { applySoundNotificationPrefs, handleSoundFileData, playRunFinishedSound } from "./03-notifications.js";
   import { addPendingSelection, awaitingQueuedSendAck, clearMessageQueue, clearPendingAttachments, clearPendingMentions, mergePendingAttachments, promptSuggestionVisible, refreshPromptSuggestion, renderMessageQueue, requestPromptSuggestionIfMissing, setPromptSuggestion } from "./05-composer-core.js";
   import { forceHarborUiRepaint, harborHostAvailable } from "./06-jetbrains-polyfills.js";
   import { handleMentionResults } from "./07-composer-dom.js";
@@ -81,8 +81,14 @@
         if (msg.chatMaxWidth != null) {
           applyChatMaxWidth(msg.chatMaxWidth);
         }
+        if (msg.appearanceTheme != null || msg.appearanceBrightness != null || msg.appearanceBackdrop != null) {
+          applyUiAppearance(msg.appearanceTheme, msg.appearanceBrightness, msg.appearanceBackdrop);
+        }
         if (msg.modes) {
           applyModes(msg.modes);
+        }
+        if (msg.soundNotificationsPrefs !== undefined) {
+          applySoundNotificationPrefs(msg.soundNotificationsPrefs);
         }
         applySelectedMode(msg.selectedMode, { notify: false });
         applySelectedTddMode(msg.selectedTddMode, { notify: false });
@@ -268,6 +274,9 @@
       case "uiChatMaxWidth":
         applyChatMaxWidth(msg.chatMaxWidth);
         break;
+      case "uiAppearance":
+        applyUiAppearance(msg.appearanceTheme, msg.appearanceBrightness, msg.appearanceBackdrop);
+        break;
       case "providerModelsListed":
         onProviderModelsListed(msg);
         break;
@@ -363,6 +372,9 @@
         }
         if (msg.chatMaxWidth != null) {
           applyChatMaxWidth(msg.chatMaxWidth);
+        }
+        if (msg.appearanceTheme != null || msg.appearanceBrightness != null || msg.appearanceBackdrop != null) {
+          applyUiAppearance(msg.appearanceTheme, msg.appearanceBrightness, msg.appearanceBackdrop);
         }
         applySelectedMode(msg.selectedMode, { notify: false });
         applySelectedTddMode(msg.selectedTddMode, { notify: false });
@@ -556,6 +568,12 @@
       case "runFinished":
         clearAskQuestionCard(msg.chatId);
         playRunFinishedSound(msg.outcome === "error" ? "error" : "success");
+        break;
+      case "soundFileData":
+        handleSoundFileData(msg);
+        break;
+      case "soundPrefsUpdated":
+        applySoundNotificationPrefs(msg.prefs);
         break;
       case "runFailed":
         if (msg.chatId && !panelState.activeChatId) {
@@ -1055,31 +1073,6 @@
         setBusy(true);
         break;
       case "discardCancelled":
-        setBusy(false);
-        break;
-      case "cleared":
-        messagesEl.innerHTML = "";
-        panelState.uiMessagesCache = [];
-        renderChatWelcome();
-        panelState.editingUserIndex = null;
-        panelState.editingUserText = "";
-        panelState.editingModelId = "";
-        panelState.editingModeId = "";
-        panelState.streamingEl = null;
-        setComposerPlanBuild("", false);
-        panelState.lastOpenedPlanKey = "";
-        setAgentStatus("", true);
-        setContextUsage(0, contextMax, {
-          totalInputTokens: 0,
-          totalOutputTokens: 0,
-          totalCacheReadTokens: 0,
-          totalCacheWriteTokens: 0,
-          lastPromptTokens: 0,
-          lastCacheReadTokens: 0,
-        });
-        setContextBreakdown(null);
-        clearMessageQueue(panelState.activeChatId || msg.chatId);
-        clearAskQuestionCard(msg.chatId || panelState.activeChatId);
         setBusy(false);
         break;
       case "askQuestion":

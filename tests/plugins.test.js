@@ -879,6 +879,81 @@ test("a user row on a plugin-declared Keycloak gateway inherits its auth", () =>
   assert.equal(rows[11].auth, undefined);
 });
 
+test("legacy keycloak-cli rows are routed to plugin command scripts (old-distro bridge)", () => {
+  // Old corporate installs declare `auth.kind: "keycloak-cli"` (+ `auth.keycloak`)
+  // in user settings. The host runs no Keycloak store/refresh itself any more:
+  // `inheritPluginAuth` hands those rows the plugin's `command` scripts, which
+  // read the same CLI token store — so an already signed-in session keeps
+  // working without a re-login (docs/plugins.md → «Мост старой дистрибуции»).
+  const { manifest } = parsePluginManifest({
+    name: "gennadiy-provider",
+    version: "0.1.0",
+    contributes: {
+      providers: [
+        {
+          id: "gennadiy",
+          baseUrl: "https://llm.corp.local/gennadiy/v1",
+          auth: {
+            kind: "command",
+            command: { exec: "auth.mjs", loginCommand: "login.mjs" },
+          },
+        },
+      ],
+    },
+  });
+  const pluginRows = manifest.contributes.providers;
+  const rows = inheritPluginAuth(
+    [
+      // The literal old-distro row: own id, own SSO block, stale pasted key.
+      {
+        id: "corp",
+        baseUrl: "https://llm.corp.local/gennadiy/v1",
+        apiKey: "stale-pasted",
+        auth: {
+          kind: "keycloak-cli",
+          keycloak: {
+            url: "https://sso.corp.local",
+            realm: "common",
+            clientId: "gennadiy-df",
+          },
+        },
+      },
+      // Shadowing the plugin provider id — identity match.
+      {
+        id: "gennadiy",
+        baseUrl: "https://alias.corp.local/openai/v1",
+        auth: { kind: "keycloak-cli", keycloak: { url: "https://sso.corp.local" } },
+      },
+      // A row with its own non-legacy auth is never overwritten.
+      {
+        id: "own",
+        baseUrl: "https://llm.corp.local/gennadiy/v1",
+        auth: { kind: "command", command: { exec: "own.mjs" } },
+      },
+      // Legacy row on a foreign gateway — no plugin match, left untouched
+      // (its 401 recovery points at the provider plugin).
+      {
+        id: "custom",
+        baseUrl: "https://other.example/v1",
+        auth: {
+          kind: "keycloak-cli",
+          keycloak: { url: "https://sso.other", realm: "r", clientId: "c" },
+        },
+      },
+    ],
+    pluginRows
+  );
+  assert.equal(rows[0].auth?.kind, "command");
+  assert.equal(rows[0].auth?.command?.exec, "auth.mjs");
+  assert.equal(rows[0].auth?.command?.loginCommand, "login.mjs");
+  assert.equal(rows[0].apiKey, "stale-pasted", "user fields stay user-owned");
+  assert.equal(rows[1].auth?.kind, "command");
+  assert.equal(rows[2].auth?.kind, "command");
+  assert.equal(rows[2].auth?.command?.exec, "own.mjs");
+  assert.equal(rows[3].auth?.kind, "keycloak-cli");
+  assert.equal(rows[3].auth?.keycloak?.url, "https://sso.other");
+});
+
 test("providers[].auth (command) is validated and its script resolved inside the plugin", () => {
   const cwd = setup();
   const dir = writePlugin(

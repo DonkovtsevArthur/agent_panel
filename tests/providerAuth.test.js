@@ -6,6 +6,9 @@ const path = require("node:path");
 
 const {
   createProviderApiKeyResolver,
+  endpointHasUsableKey,
+  matchesGatewayHint,
+  parseProviderAuthDeclaration,
   providerAuthRecovery,
   providerAuthRecoveryForId,
   providerHasInteractiveAuth,
@@ -14,6 +17,7 @@ const {
   resolveProviderApiKey,
 } = require("../out/providerAuth.js");
 
+/** A CLI token store fixture — the host must never read it (the plugin does). */
 function tempStore(keycloak) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harbor-provider-auth-"));
   process.env.XDG_DATA_HOME = dir;
@@ -41,7 +45,10 @@ test("static providers keep their configured key", async () => {
   assert.equal(await resolveProviderApiKey(provider), "sk-1");
 });
 
-test("providerHasInteractiveAuth requires keycloak-cli or a command login script", () => {
+test("providerHasInteractiveAuth is driven by auth.command.loginCommand", () => {
+  // The host runs sign-in scripts (plugin `loginCommand`) — a legacy
+  // `keycloak-cli` declaration alone has no sign-in left in the host; the
+  // provider plugin supplies it via `inheritPluginAuth` stitching.
   assert.equal(
     providerHasInteractiveAuth({
       auth: {
@@ -49,11 +56,23 @@ test("providerHasInteractiveAuth requires keycloak-cli or a command login script
         keycloak: { url: "https://sso", realm: "r", clientId: "c" },
       },
     }),
-    true
+    false
   );
   assert.equal(
     providerHasInteractiveAuth({
       auth: { kind: "command", command: { exec: "auth.mjs", loginCommand: "login.mjs" } },
+    }),
+    true
+  );
+  // A legacy row stitched to plugin scripts by `inheritPluginAuth` runs the
+  // same `loginCommand` — the «Войти» button keeps working.
+  assert.equal(
+    providerHasInteractiveAuth({
+      auth: {
+        kind: "keycloak-cli",
+        keycloak: { url: "https://sso", realm: "r", clientId: "c" },
+        command: { exec: "auth.mjs", loginCommand: "login.mjs" },
+      },
     }),
     true
   );
@@ -65,7 +84,11 @@ test("providerHasInteractiveAuth requires keycloak-cli or a command login script
   );
 });
 
-test("keycloak-cli providers resolve the live CLI-store token", async () => {
+test("the host never reads a token store for keycloak-cli rows", async () => {
+  // Old behavior read/refreshed the CLI store in the host. Now the store is
+  // the plugin's business (docs/plugins.md → «Мост старой дистрибуции»): a
+  // legacy row without plugin scripts keeps its configured static key — and
+  // the 401 recovery points at the provider plugin.
   const store = tempStore({
     access: "store-token",
     refresh: "r1",
@@ -81,8 +104,30 @@ test("keycloak-cli providers resolve the live CLI-store token", async () => {
     },
   };
   assert.equal(providerHasPluginAuth(provider), true);
-  assert.equal(await resolveProviderApiKey(provider), "store-token");
+  assert.equal(await resolveProviderApiKey(provider), "stale-pasted");
+  // The store is untouched — nothing in the host writes it either.
   assert.equal(store.read().access, "store-token");
+});
+
+test("a legacy keycloak-cli row stitched to plugin scripts runs them (FR-AUT-04)", async () => {
+  // `inheritPluginAuth` hands such rows the plugin's `command` block (same
+  // store the old host path read — no re-login). The live script token wins
+  // over a pasted static key; `force` (after a 401) asks for a rotation.
+  const auth = commandAuth(`
+const forced = process.argv.includes("--force");
+process.stdout.write(JSON.stringify({
+  access: forced ? "rotated" : "store-token",
+  expiresAt: Date.now() + 3600000,
+}));
+`);
+  const provider = {
+    id: "gennadiy",
+    baseUrl: "https://gw/v1",
+    apiKey: "stale-pasted",
+    auth: { ...auth, kind: "keycloak-cli", keycloak: { url: "https://sso", realm: "r", clientId: "c" } },
+  };
+  assert.equal(await resolveProviderApiKey(provider), "store-token");
+  assert.equal(await resolveProviderApiKey(provider, true), "rotated");
 });
 
 test("command providers use the plugin script (and honour force)", async () => {
@@ -126,6 +171,95 @@ process.stdout.write(JSON.stringify({ access: "from-script", expiresAt: 0 }));
   assert.equal(await resolve("https://unknown/v1", "sk-2"), "sk-2");
 });
 
+test("endpointHasUsableKey accepts declared auth without a static key", () => {
+  // Rows with plugin auth often keep no static key — the live token comes
+  // from the shared resolver per request. Utility LLM calls (titles, commit
+  // messages) must not treat such rows as unconfigured.
+  assert.equal(endpointHasUsableKey({ apiKey: "sk-1" }), true);
+  assert.equal(endpointHasUsableKey({ apiKey: "" }), false);
+  assert.equal(
+    endpointHasUsableKey({
+      auth: { kind: "command", command: { exec: "auth.mjs" } },
+    }),
+    true
+  );
+  assert.equal(
+    endpointHasUsableKey({
+      auth: { kind: "keycloak-cli", keycloak: { url: "https://sso" } },
+    }),
+    true
+  );
+});
+
+test("parseProviderAuthDeclaration keeps the legacy settings shape", () => {
+  // Old corporate installs store `auth.kind: "keycloak-cli"` + `auth.keycloak`
+  // in user settings — the declaration must survive the read.
+  assert.deepEqual(
+    parseProviderAuthDeclaration({
+      kind: "keycloak-cli",
+      keycloak: {
+        url: "https://sso.example.com/",
+        realm: "common",
+        clientId: "df",
+        clientSecretEnv: "MY_SECRET",
+      },
+    }),
+    {
+      kind: "keycloak-cli",
+      keycloak: {
+        url: "https://sso.example.com/",
+        realm: "common",
+        clientId: "df",
+        clientSecretEnv: "MY_SECRET",
+      },
+    }
+  );
+  assert.deepEqual(
+    parseProviderAuthDeclaration({
+      kind: "command",
+      command: {
+        exec: "auth.mjs",
+        loginCommand: "login.mjs",
+        loginLabel: { ru: "Войти", en: "Sign in", de: "x" },
+        timeoutMs: 12.5,
+        env: ["A", "", "B"],
+      },
+    }),
+    {
+      kind: "command",
+      command: {
+        exec: "auth.mjs",
+        loginCommand: "login.mjs",
+        loginLabel: { ru: "Войти", en: "Sign in" },
+        timeoutMs: 12,
+        env: ["A", "B"],
+      },
+    }
+  );
+  assert.equal(parseProviderAuthDeclaration(undefined), undefined);
+  assert.equal(parseProviderAuthDeclaration("junk"), undefined);
+  assert.equal(parseProviderAuthDeclaration({}), undefined);
+});
+
+test("matchesGatewayHint is a UX word probe, never an auth router", () => {
+  assert.equal(
+    matchesGatewayHint({ id: "гена", baseUrl: "https://llm.corp.local/gennadiy/v1" }),
+    true
+  );
+  assert.equal(matchesGatewayHint({ name: "Gennadiy Gateway" }), true);
+  assert.equal(matchesGatewayHint({ baseUrl: "https://llm.corp.local/gennadiy/v1" }), true);
+  assert.equal(matchesGatewayHint({ id: "plain", baseUrl: "https://api.other/v1" }), false);
+  // Rows with declared auth are routed by the declaration (and
+  // `inheritPluginAuth`), never by a word in their id/name/baseUrl.
+  assert.equal(
+    matchesGatewayHint({
+      id: "plain",
+      auth: { kind: "command", command: { exec: "a.mjs" } },
+    }),
+    false
+  );
+});
+
 // FR-AUT-01 / T-2.3: a 401 on a legacy corporate row (no `auth` block) must
 // offer the plugin + sign-in recovery, never a bare dead 401.
 test("providerAuthRecovery offers the plugin for legacy corporate rows", () => {
@@ -147,7 +281,8 @@ test("providerAuthRecovery offers the plugin for legacy corporate rows", () => {
 });
 
 // FR-AUT-06: `command` without `loginCommand` gets the honest API-key hint,
-// not a prompt for a script that does not exist.
+// not a prompt for a script that does not exist. A legacy `keycloak-cli` row
+// points at the provider plugin — the host ships no corporate sign-in itself.
 test("providerAuthRecovery maps auth kinds to their recovery", () => {
   assert.equal(
     providerAuthRecovery({
@@ -163,7 +298,18 @@ test("providerAuthRecovery maps auth kinds to their recovery", () => {
   );
   assert.equal(
     providerAuthRecovery({ auth: { kind: "keycloak-cli" } }),
-    "keycloak-login"
+    "install-plugin"
+  );
+  // Stitched legacy row: the plugin's login script is the sign-in.
+  assert.equal(
+    providerAuthRecovery({
+      auth: {
+        kind: "keycloak-cli",
+        keycloak: { url: "https://sso", realm: "r", clientId: "c" },
+        command: { exec: "auth.mjs", loginCommand: "login.mjs" },
+      },
+    }),
+    "command-login"
   );
 });
 
@@ -183,58 +329,14 @@ test("providerAuthRecoveryForId resolves by id only", () => {
   assert.equal(providerAuthRecoveryForId(providers, "other"), "command-login");
 });
 
-// FR-AUT-04: with an empty/expired CLI store the cached static key must not
-// shadow the refresh — the row would die with a 401 on the stale key.
-test("an empty CLI store refreshes instead of serving the pasted key", async () => {
-  tempStore(undefined);
-  const provider = {
-    id: "gennadiy",
-    baseUrl: "https://llm.corp.local/gennadiy/v1",
-    apiKey: "pasted-key",
-    auth: { kind: "keycloak-cli", keycloak: { url: "https://sso", realm: "r", clientId: "c" } },
-  };
-  const refreshModule = require("../out/gennadiyTokenRefresh.js");
-  const original = refreshModule.refreshGennadiyAccessToken;
-  let refreshCalls = 0;
-  refreshModule.refreshGennadiyAccessToken = async () => {
-    refreshCalls += 1;
-    return "fresh-token";
-  };
-  try {
-    assert.equal(await resolveProviderApiKey(provider), "fresh-token");
-    assert.equal(refreshCalls, 1, "the refresh must actually run");
-  } finally {
-    refreshModule.refreshGennadiyAccessToken = original;
-  }
-});
-
-// FR-AUT-05: the refresh runs against the SSO endpoint the ROW declares —
-// not whichever provider happened to be first in the config.
-test("a keycloak-cli row refreshes against its own SSO endpoint", async () => {
-  tempStore({ access: "", refresh: "r1" });
-  const provider = {
-    id: "second",
-    baseUrl: "https://other.example/v1",
-    auth: {
-      kind: "keycloak-cli",
-      keycloak: { url: "https://sso-b", realm: "r", clientId: "c2" },
-    },
-  };
-  const refreshModule = require("../out/gennadiyTokenRefresh.js");
-  const original = refreshModule.refreshGennadiyAccessToken;
-  let seen;
-  refreshModule.refreshGennadiyAccessToken = async (options) => {
-    seen = options;
-    return "fresh-b";
-  };
-  try {
-    assert.equal(await resolveProviderApiKey(provider), "fresh-b");
-    assert.equal(
-      seen && seen.keycloak && seen.keycloak.url,
-      "https://sso-b",
-      "the row's own auth.keycloak must reach the refresh"
-    );
-  } finally {
-    refreshModule.refreshGennadiyAccessToken = original;
-  }
+test("piTurnRunner: the provider key is resolved per context with a force fallback", () => {
+  const root = path.join(__dirname, "..");
+  const src = fs.readFileSync(path.join(root, "src/runtime/piTurnRunner.ts"), "utf8");
+  // The Pi context resolves the key per request through the shared
+  // `providerAuth` seam (plugin `command` script) instead of baking a
+  // start-time token into a long-lived session. The provider is re-read from
+  // the live config per request (`fresh || provider`) so a key rotation
+  // reaches the long-lived proxy after a soft context rotation.
+  assert.match(src, /resolveProviderApiKey\(fresh \|\| provider, force\)/);
+  assert.match(src, /keyResolver\(provider\)/);
 });

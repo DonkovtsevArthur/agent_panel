@@ -12,34 +12,38 @@
 
 :root {
   color-scheme: light;
-  --vscode-editor-background: #fff;
-  --vscode-editor-foreground: #303238;
-  --vscode-foreground: #303238;
-  --vscode-sideBar-background: #f8f8f8;
-  --vscode-descriptionForeground: #62656d;
-  --vscode-input-background: #fff;
-  --vscode-input-foreground: #303238;
-  --vscode-input-border: #dedfe3;
-  --vscode-input-placeholderForeground: #62656d;
+  /* Main area is white, the left rail takes the neutral grey. */
+  --vscode-editor-background: #ffffff;
+  --vscode-editor-foreground: #1c2333;
+  --vscode-foreground: #1c2333;
+  --vscode-sideBar-background: #f5f5f5;
+  --vscode-descriptionForeground: rgba(28, 35, 51, 0.72);
+  --vscode-input-background: #f7f7f8;
+  --vscode-input-foreground: #1c2333;
+  --vscode-input-border: rgba(28, 35, 51, 0.16);
+  --vscode-input-placeholderForeground: rgba(28, 35, 51, 0.5);
   --vscode-editorWidget-background: #fff;
-  --vscode-editorWidget-border: #dedfe3;
-  --vscode-panel-border: #e1e2e5;
-  /* Graphite from the Harbor palette: the shell never uses the blue VS Code default. */
-  --vscode-focusBorder: #303238;
-  --vscode-button-background: #005fb8;
+  --vscode-editorWidget-border: rgba(28, 35, 51, 0.12);
+  --vscode-panel-border: rgba(28, 35, 51, 0.14);
+  /* Brand accent (Harbor, soft level): the shell never uses the blue VS Code
+     default — buttons, links and focus follow the landing-page palette. */
+  --desktop-accent-1: #7a92bd;
+  --desktop-accent-2: #9285b8;
+  --vscode-focusBorder: var(--desktop-accent-1);
+  --vscode-button-background: var(--desktop-accent-1);
   --vscode-button-foreground: #fff;
-  --vscode-button-hoverBackground: #004e99;
-  --vscode-textLink-foreground: #005fb8;
-  --vscode-errorForeground: #a1260d;
-  --vscode-toolbar-hoverBackground: #e9e9eb;
-  --vscode-list-inactiveSelectionBackground: #dadada99;
-  --vscode-list-hoverBackground: #00000014;
-  --vscode-list-activeSelectionBackground: color-mix(in srgb, var(--vscode-foreground) 16%, transparent);
+  --vscode-button-hoverBackground: var(--desktop-accent-2);
+  --vscode-textLink-foreground: var(--desktop-accent-1);
+  --vscode-errorForeground: #b3402e;
+  --vscode-toolbar-hoverBackground: rgba(28, 35, 51, 0.05);
+  --vscode-list-inactiveSelectionBackground: rgba(28, 35, 51, 0.06);
+  --vscode-list-hoverBackground: rgba(28, 35, 51, 0.05);
+  --vscode-list-activeSelectionBackground: color-mix(in srgb, var(--desktop-accent-1) 20%, transparent);
   --vscode-list-activeSelectionForeground: var(--vscode-foreground);
-  /* Selected/active chrome — neutral foreground tint, the same recipe the
-     webview panel uses for hover/selection. No blue accent here. */
-  --desktop-selected-background: color-mix(in srgb, var(--vscode-foreground) 14%, var(--vscode-editor-background));
-  --desktop-selected-border: color-mix(in srgb, var(--vscode-foreground) 22%, var(--vscode-panel-border));
+  /* Selected/active chrome — the brand wash from the site (active pills,
+     cards). Menu rows, dock tabs, diff selections all reuse these two. */
+  --desktop-selected-background: linear-gradient(115deg, rgba(122, 146, 189, 0.16), rgba(146, 133, 184, 0.2));
+  --desktop-selected-border: color-mix(in srgb, var(--desktop-accent-2) 45%, transparent);
 }
 
 /* —— Хром оболочки: «Настройки» внизу левой панели —— */
@@ -996,15 +1000,24 @@ html.desktop-dock-open #workspaceShell {
   white-space: nowrap;
 }
 
+/* Крестик вкладки и «+» новой вкладки — одна пара ghost-кнопок
+   оболочки (как кнопки шапки дерева): без заливки-пилюли, подсветка
+   только на hover, одинаковая масса иконок. */
 .desktop-dock-tab-close {
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
+  /* UA-паддинг / native-appearance кнопки сдвигали крестик внутри
+     hover-подложки — бокс кнопки должен совпадать с 24×24. */
+  padding: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  line-height: 0;
   margin-right: 4px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 7px;
   background: transparent;
   color: var(--vscode-descriptionForeground);
   cursor: pointer;
@@ -1012,12 +1025,14 @@ html.desktop-dock-open #workspaceShell {
 }
 
 .desktop-dock-tab-close:hover {
-  background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
-  color: inherit;
+  background: var(--vscode-toolbar-hoverBackground);
+  color: var(--vscode-foreground);
 }
 
 .desktop-dock-tab-close .material-symbols-outlined {
-  font-size: 15px;
+  display: block;
+  font-size: 16px;
+  line-height: 1;
 }
 
 .desktop-dock-add {
@@ -1028,8 +1043,8 @@ html.desktop-dock-open #workspaceShell {
 .desktop-dock-add-btn {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -1042,7 +1057,7 @@ html.desktop-dock-open #workspaceShell {
 .desktop-dock-add-btn:focus-visible,
 .desktop-dock-add-btn[aria-expanded="true"] {
   background: var(--vscode-toolbar-hoverBackground);
-  color: inherit;
+  color: var(--vscode-foreground);
 }
 
 .desktop-dock-add-btn:focus-visible {
@@ -1051,7 +1066,7 @@ html.desktop-dock-open #workspaceShell {
 }
 
 .desktop-dock-add-btn .material-symbols-outlined {
-  font-size: 19px;
+  font-size: 18px;
 }
 
 .desktop-dock-menu {
@@ -2381,6 +2396,68 @@ html.desktop-dock-open #workspaceShell {
   tab-size: 4;
 }
 
+/* Подсветка синтаксиса в просмотре файла (highlight.js, классы hljs-*).
+   Оттенки — та же палитра, что у имён файлов в дереве (FILE_TONES). */
+.desktop-file-code .hljs-comment,
+.desktop-file-code .hljs-quote {
+  color: #8a8f98;
+  font-style: italic;
+}
+
+.desktop-file-code .hljs-keyword,
+.desktop-file-code .hljs-selector-tag,
+.desktop-file-code .hljs-literal,
+.desktop-file-code .hljs-doctag {
+  color: #7c4dbe;
+}
+
+.desktop-file-code .hljs-string,
+.desktop-file-code .hljs-attr-value,
+.desktop-file-code .hljs-regexp,
+.desktop-file-code .hljs-addition {
+  color: #157f5c;
+}
+
+.desktop-file-code .hljs-number,
+.desktop-file-code .hljs-symbol,
+.desktop-file-code .hljs-bullet,
+.desktop-file-code .hljs-constant,
+.desktop-file-code .hljs-template-variable {
+  color: #b4690e;
+}
+
+.desktop-file-code .hljs-title,
+.desktop-file-code .hljs-name,
+.desktop-file-code .hljs-section,
+.desktop-file-code .hljs-type,
+.desktop-file-code .hljs-built_in {
+  color: #2266b3;
+}
+
+.desktop-file-code .hljs-attr,
+.desktop-file-code .hljs-attribute,
+.desktop-file-code .hljs-variable,
+.desktop-file-code .hljs-property,
+.desktop-file-code .hljs-tag {
+  color: #b03060;
+}
+
+.desktop-file-code .hljs-meta {
+  color: #6b7280;
+}
+
+.desktop-file-code .hljs-deletion {
+  color: #c2410c;
+}
+
+.desktop-file-code .hljs-emphasis {
+  font-style: italic;
+}
+
+.desktop-file-code .hljs-strong {
+  font-weight: 600;
+}
+
 /* —— Мини-карта ходов в ленте чата ——
    В Desktop полоски-маркеры чуть длиннее (12px вместо 8px); колонка карты
    шире на столько же, чтобы маркеры по-прежнему стояли вплотную к
@@ -3052,4 +3129,381 @@ html[data-shell="desktop"] .feed-turn-tip {
     border-right: 0;
     border-bottom: 1px solid var(--vscode-panel-border);
   }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   Buttons — the landing-page recipes (site/index.html → .btn-primary /
+   .btn-ghost): primary CTAs get the brand gradient with a soft glow and
+   a hover lift; secondary buttons become translucent ghost pills.
+   ═══════════════════════════════════════════════════════════════════ */
+:root {
+  --desktop-accent-grad: linear-gradient(115deg, #7a92bd 0%, #7c86bd 55%, #9285b8 100%);
+  --desktop-grad-stop: linear-gradient(115deg, #b28c94 0%, #a986ab 100%);
+  --desktop-glow: 0 6px 18px rgba(110, 125, 180, 0.16);
+  --desktop-glow-strong: 0 12px 32px rgba(110, 125, 180, 0.24);
+}
+
+/* Primary: gradient CTA. */
+.desktop-scheduler-btn-primary,
+.desktop-changes-empty-action {
+  background: var(--desktop-accent-grad);
+  color: #fff;
+  border-color: transparent;
+  border-radius: 11px;
+  box-shadow: var(--desktop-glow);
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    filter 0.18s ease;
+}
+
+.desktop-scheduler-btn-primary:hover,
+.desktop-changes-empty-action:hover {
+  background: var(--desktop-accent-grad);
+  border-color: transparent;
+  color: #fff;
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow: var(--desktop-glow-strong);
+}
+
+.desktop-scheduler-btn-primary:disabled,
+.desktop-changes-empty-action:disabled {
+  background: var(--desktop-accent-grad);
+  border-color: transparent;
+  color: #fff;
+  opacity: 0.55;
+  transform: none;
+  filter: none;
+}
+
+/* Danger action: the warm stop recipe from the site. */
+.desktop-scheduler-btn-danger {
+  background: var(--desktop-grad-stop);
+  color: #fff;
+  border-color: transparent;
+}
+
+.desktop-scheduler-btn-danger:hover {
+  background: var(--desktop-grad-stop);
+  color: #fff;
+  filter: brightness(1.05);
+}
+
+/* Secondary: ghost pill. */
+.desktop-scheduler-btn:not(.desktop-scheduler-btn-primary):not(.desktop-scheduler-btn-danger),
+.desktop-diff-hunk-btn,
+.desktop-diff-note-pop-add,
+.desktop-back-btn {
+  border: 1px solid rgba(28, 35, 51, 0.18);
+  border-radius: 10px;
+  background: rgba(28, 35, 51, 0.05);
+  transition:
+    transform 0.18s ease,
+    background 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.desktop-scheduler-btn:not(.desktop-scheduler-btn-primary):not(.desktop-scheduler-btn-danger):hover,
+.desktop-diff-hunk-btn:hover,
+.desktop-diff-note-pop-add:hover,
+.desktop-back-btn:hover {
+  background: rgba(28, 35, 51, 0.1);
+  border-color: rgba(28, 35, 51, 0.28);
+  transform: translateY(-1px);
+}
+
+.desktop-scheduler-btn:disabled,
+.desktop-diff-hunk-btn:disabled,
+.desktop-diff-note-pop-add:disabled,
+.desktop-back-btn:disabled {
+  opacity: 0.55;
+  transform: none;
+}
+
+/* Launcher rows in the right panel: hover takes the brand wash. */
+.desktop-dock-launcher-item:hover,
+.desktop-dock-launcher-item:focus-within {
+  background: var(--desktop-selected-background);
+  border-color: var(--desktop-selected-border);
+}
+
+/* Segmented toggles («Чат/Проект», «Рядом/Единый») are not buttons: they
+   live in one shared track — no per-segment borders, radius or hover lift.
+   The active segment takes the brand wash. */
+.desktop-changes-scope,
+.desktop-changes-mode {
+  border-radius: 10px;
+}
+
+.desktop-changes-scope-btn,
+.desktop-changes-mode-btn {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  transform: none;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.desktop-changes-scope-btn:hover,
+.desktop-changes-mode-btn:hover {
+  background: var(--vscode-toolbar-hoverBackground);
+  border: 0;
+  transform: none;
+}
+
+.desktop-changes-scope-btn.is-active,
+.desktop-changes-mode-btn[aria-pressed="true"] {
+  background: var(--desktop-selected-background);
+  color: var(--vscode-foreground);
+  transform: none;
+}
+
+/* ── Tool tag in the approval dialog («Разрешить вызов инструмента?»):
+   the landing-page tool-chip — mono pill with a colored dot. */
+#desktopApprovalTool {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 2px 0 12px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--desktop-accent-2);
+  background: color-mix(in srgb, var(--desktop-accent-2) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--desktop-accent-2) 30%, transparent);
+}
+
+#desktopApprovalTool::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 7px currentColor;
+  flex: none;
+}
+
+/* Approval dialog buttons: ghost «Отклонить», gradient «Разрешить». */
+.desktop-approval-actions button {
+  padding: 7px 16px;
+  border: 1px solid rgba(28, 35, 51, 0.18);
+  border-radius: 10px;
+  background: rgba(28, 35, 51, 0.05);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition:
+    transform 0.18s ease,
+    background 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.desktop-approval-actions button:hover {
+  background: rgba(28, 35, 51, 0.1);
+  border-color: rgba(28, 35, 51, 0.28);
+  transform: translateY(-1px);
+}
+
+.desktop-approval-actions button[value="approve"] {
+  background: var(--desktop-accent-grad);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: var(--desktop-glow);
+}
+
+.desktop-approval-actions button[value="approve"]:hover {
+  background: var(--desktop-accent-grad);
+  color: #fff;
+  border-color: transparent;
+  filter: brightness(1.06);
+  box-shadow: var(--desktop-glow-strong);
+}
+
+/* Блок-схемы в просмотрщике файлов правой панели (docs/sdd/diagrams-maps). */
+.desktop-diagram {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0 12px;
+}
+
+.desktop-diagram-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.desktop-diagram-canvas {
+  overflow: auto;
+  border: 1px solid var(--desktop-border, rgba(0, 0, 0, 0.12));
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--desktop-card, rgba(0, 0, 0, 0.02));
+}
+
+.desktop-diagram-canvas svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.desktop-diagram-canvas .dg-node[data-href] {
+  cursor: pointer;
+}
+
+.desktop-diagram-canvas .dg-node[data-href]:hover rect,
+.desktop-diagram-canvas .dg-node[data-href]:hover polygon {
+  filter: brightness(1.15);
+}
+
+.desktop-diagram-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.desktop-diagram-details pre {
+  margin: 8px 0 0;
+  max-height: 260px;
+  overflow: auto;
+}
+
+/* Контролы зума блок-схемы (вписать / 100% / ±). */
+.desktop-diagram-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.desktop-diagram-zoom-btn {
+  min-width: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--desktop-border, rgba(0, 0, 0, 0.14));
+  border-radius: 6px;
+  background: var(--desktop-card, rgba(0, 0, 0, 0.03));
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.desktop-diagram-zoom-btn:hover {
+  filter: brightness(1.05);
+  border-color: var(--desktop-accent, rgba(0, 0, 0, 0.3));
+}
+
+.desktop-diagram-zoom-label {
+  min-width: 44px;
+  text-align: center;
+  font-size: 11px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Модалка блок-схемы (клик по схеме / «Развернуть»): крупный вид, зум, панорама. */
+.desktop-diagram-canvas {
+  cursor: zoom-in;
+}
+
+.dg-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(24, 28, 36, 0.5);
+}
+
+.dg-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(1200px, 96vw);
+  height: min(860px, 92vh);
+  background: var(--desktop-bg, #fff);
+  border: 1px solid var(--desktop-border, rgba(0, 0, 0, 0.14));
+  border-radius: 16px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+}
+
+.dg-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--desktop-border, rgba(0, 0, 0, 0.1));
+}
+
+.dg-modal-title {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dg-modal-close,
+.dg-modal-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.dg-modal-close:hover,
+.dg-modal-tool-btn:hover {
+  border-color: var(--desktop-border, rgba(0, 0, 0, 0.16));
+  background: var(--desktop-card, rgba(0, 0, 0, 0.04));
+}
+
+.dg-modal-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--desktop-border, rgba(0, 0, 0, 0.1));
+}
+
+.dg-modal-zoom-label {
+  min-width: 48px;
+  text-align: center;
+  font-size: 11.5px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+
+.dg-modal-canvas {
+  flex: 1;
+  overflow: auto;
+  padding: 18px;
+  cursor: grab;
+  background: var(--desktop-card, rgba(0, 0, 0, 0.025));
+}
+
+.dg-modal-canvas:active {
+  cursor: grabbing;
+}
+
+.dg-modal-canvas svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.dg-modal-canvas .dg-node[data-href] {
+  cursor: pointer;
 }

@@ -1,8 +1,5 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
-const path = require("node:path");
 const Module = require("node:module");
 
 // Configurable `vscode` stub: `out/config.js` imports the module at the top, so
@@ -28,43 +25,33 @@ Module._load = function (request, parent, isMain) {
 };
 
 const { resolveProviderEndpoint } = require("../out/config.js");
+const { endpointHasUsableKey } = require("../out/providerAuth.js");
 
-function tempStore(keycloak) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harbor-provider-probe-"));
-  process.env.XDG_DATA_HOME = dir;
-  const file = path.join(dir, "gennadiy", "auth.json");
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ keycloak }));
-  return file;
-}
-
-test("probe endpoint resolves the live Keycloak token, not the raw row key", () => {
-  // A Keycloak row keeps no static apiKey — the token lives in the CLI store.
-  // The availability probe used to read `provider.apiKey` straight (empty) and
-  // died on 401, so it never showed «Подключено» while chat worked. The probe
-  // must resolve the same live key `resolveModelEndpoint` gives the chat.
-  tempStore({
-    access: "live-token",
-    refresh: "r",
-    expires: Date.now() + 3_600_000,
-  });
+test("probe endpoint keeps the row's declared auth and its static key", () => {
+  // Live keys (plugin `command` scripts) resolve per request through the
+  // shared resolver (`getOpenAICompatibleClient` → `requestApiKey`) — the
+  // probe and the chat use the same seam, so no token store is read here and
+  // the row's `auth` rides along on the endpoint for every consumer.
   const provider = {
     id: "corp",
     baseUrl: "https://gw.example/v1",
-    apiKey: "",
+    apiKey: "stale-pasted",
     auth: {
       kind: "keycloak-cli",
       keycloak: { url: "https://sso", realm: "r", clientId: "c" },
     },
   };
   const endpoint = resolveProviderEndpoint(provider);
-  assert.equal(endpoint.apiKey, "live-token");
+  assert.equal(endpoint.apiKey, "stale-pasted");
   assert.equal(endpoint.baseUrl, "https://gw.example/v1");
   assert.equal(endpoint.providerId, "corp");
+  assert.equal(endpoint.auth?.kind, "keycloak-cli");
+  // The row counts as configured even with no static key — utility calls and
+  // the LM provider must not skip it (the resolver supplies the live token).
+  assert.equal(endpointHasUsableKey({ auth: endpoint.auth }), true);
 });
 
 test("probe endpoint keeps a static key and normalizes baseUrl / statusUrl", () => {
-  tempStore(undefined);
   const provider = {
     id: "plain",
     baseUrl: "https://api.other/v1/",

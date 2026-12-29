@@ -170,7 +170,7 @@ const DEFAULT_RETRY_OPTIONS: Required<TransportRetryOptions> = {
 /**
  * Stable client identity for gateway logs / rate-limit affinity.
  * Honest product name (not a CLI impersonation). `X-Session-Id` groups one
- * Harbor process the way gennadiy CLI sends a session id.
+ * Harbor process the way the corporate CLI sends a session id.
  */
 export const HARBOR_USER_AGENT = "Harbor-Agents/2.9.116";
 const HARBOR_SESSION_ID = `harbor-${Math.random().toString(36).slice(2, 12)}`;
@@ -776,8 +776,9 @@ export type OpenAIApiKeyResolver = (
 let apiKeyResolver: OpenAIApiKeyResolver | undefined;
 
 /**
- * Hosts plug in per-request key lookup for short-lived tokens (Gennadiy /
- * Keycloak, ~30 min) so pooled clients never send an expired key.
+ * Hosts plug in per-request key lookup for short-lived tokens (provider
+ * plugin `command` scripts, ~30 min) so pooled clients never send an expired
+ * key.
  */
 export function setOpenAIApiKeyResolver(
   resolver: OpenAIApiKeyResolver | undefined
@@ -814,7 +815,7 @@ export class OpenAICompatibleClient {
     };
   }
 
-  /** Configured key, or the host resolver's fresh one (Gennadiy refresh). */
+  /** Configured key, or the host resolver's fresh one (plugin auth). */
   private async requestApiKey(): Promise<string> {
     if (!apiKeyResolver) {
       return this.apiKey;

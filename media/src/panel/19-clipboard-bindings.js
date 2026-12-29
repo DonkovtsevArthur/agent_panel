@@ -1,6 +1,7 @@
   import { panelState } from "./lib/panel-state.js";
   import { applyUiLanguage, effectiveUiLangFromSetting, host, t, UI_LANG } from "./01-bootstrap-i18n.js";
-  import { addModeBtn, addModelBtn, addProviderBtn, agentsListEl, agentsRailBackdrop, agentsScreen, applyUiFontSize, archiveListEl, archiveScreen, backFromArchiveBtn, backFromMcpBtn, chatAgentNameEl, chatBranchesEl, chatNewAgentBtn, chatScreen, chatSearchInput, chatSearchPanel, chatSearchResults, closeChatSearchBtn, composerWrapEl, deleteAllArchiveBtn, exportModelsJsonBtn, fetchModelsAddBtn, fetchModelsCancelBtn, fetchModelsCloseBtn, fetchModelsModal, fetchModelsSearch, fetchModelsSelectNewBtn, importModelsJsonBtn, mcpAddBtn, mcpCustomArgs, mcpCustomCommand, mcpCustomEditCancelBtn, mcpCustomEditCloseBtn, mcpCustomEditModal, mcpCustomEditSaveBtn, mcpCustomEnv, mcpCustomJiraAdvancedBtn, mcpCustomTransport, mcpEditCloseBtn, mcpEditModal, mcpPresetChromeDevtools, mcpPresetConfluence, mcpPresetGithub, mcpPresetJira, mcpPresetPlaywright, mcpSearchInput, mcpServersList, mentionMenuEl, messagesEl, modeEditCancelBtn, modeEditCloseBtn, modeEditColor, modeEditColorRow, modeEditDoneBtn, modeEditModal, modelEditApiFetchBtn, modelEditApiSearch, modelEditApiSelectNewBtn, modelEditApiStatus, modelEditCancelBtn, modelEditCloseBtn, modelEditDoneBtn, modelEditId, modelEditModal, modelEditNewProviderId, modelEditProvider, modelEditTabs, NEW_PROVIDER_VALUE, newAgentBtn, openArchiveBtn, openChatSearchBtn, openMcpServersBtn, openSettingsBtn, promptEl, providerEditCancelBtn, providerEditCloseBtn, providerEditDoneBtn, providerEditModal, settingsCommitPrompt, settingsCommitPromptBody, settingsCommitPromptCard, settingsCommitPromptToggle, settingsFigmaConnectBtn, settingsFigmaDisconnectBtn, settingsFigmaPat, settingsFigmaPatConnectBtn, settingsFigmaPatHelpBtn, settingsFontSize, settingsLanguage, settingsModelsJson, settingsModelsList, settingsModesList, settingsProvidersList, settingsScreen, settingsSystemPrompt, settingsSystemPromptBody, settingsSystemPromptCard, settingsSystemPromptToggle, skillsFoldersList, skillsRefreshBtn, toggleAgentsRailBtn, updateCommitPromptPreview, updateSystemPromptPreview, workspaceShell } from "./02-dom-refs.js";
+  import { addModeBtn, addModelBtn, addProviderBtn, agentsListEl, applySoundVolumeUi, settingsSoundTestError, settingsSoundTestSuccess, settingsSoundVolume, agentsRailBackdrop, agentsScreen, applyUiAppearance, applyUiFontSize, archiveListEl, archiveScreen, backFromArchiveBtn, backFromMcpBtn, chatAgentNameEl, chatBranchesEl, chatNewAgentBtn, chatScreen, chatSearchInput, chatSearchPanel, chatSearchResults, closeChatSearchBtn, composerWrapEl, deleteAllArchiveBtn, exportModelsJsonBtn, fetchModelsAddBtn, fetchModelsCancelBtn, fetchModelsCloseBtn, fetchModelsModal, fetchModelsSearch, fetchModelsSelectNewBtn, importModelsJsonBtn, mcpAddBtn, mcpCustomArgs, mcpCustomCommand, mcpCustomEditCancelBtn, mcpCustomEditCloseBtn, mcpCustomEditModal, mcpCustomEditSaveBtn, mcpCustomEnv, mcpCustomJiraAdvancedBtn, mcpCustomTransport, mcpEditCloseBtn, mcpEditModal, mcpPresetChromeDevtools, mcpPresetConfluence, mcpPresetGithub, mcpPresetJira, mcpPresetPlaywright, mcpSearchInput, mcpServersList, mentionMenuEl, messagesEl, modeEditCancelBtn, modeEditCloseBtn, modeEditColor, modeEditColorRow, modeEditDoneBtn, modeEditModal, modelEditApiFetchBtn, modelEditApiSearch, modelEditApiSelectNewBtn, modelEditApiStatus, modelEditCancelBtn, modelEditCloseBtn, modelEditDoneBtn, modelEditId, modelEditModal, modelEditNewProviderId, modelEditProvider, modelEditTabs, NEW_PROVIDER_VALUE, newAgentBtn, openArchiveBtn, openChatSearchBtn, openMcpServersBtn, openSettingsBtn, promptEl, providerEditCancelBtn, providerEditCloseBtn, providerEditDoneBtn, providerEditModal, settingsAppearanceBrightness, settingsAppearanceBackdrop, settingsAppearanceTheme, settingsCommitPrompt, settingsCommitPromptBody, settingsCommitPromptCard, settingsCommitPromptToggle, settingsFigmaConnectBtn, settingsFigmaDisconnectBtn, settingsFigmaPat, settingsFigmaPatConnectBtn, settingsFigmaPatHelpBtn, settingsFontSize, settingsLanguage, settingsModelsJson, settingsModelsList, settingsModesList, settingsProvidersList, settingsScreen, settingsSystemPrompt, settingsSystemPromptBody, settingsSystemPromptCard, settingsSystemPromptToggle, skillsFoldersList, skillsRefreshBtn, toggleAgentsRailBtn, updateCommitPromptPreview, updateSystemPromptPreview, workspaceShell } from "./02-dom-refs.js";
+  import { previewSoundNotification } from "./03-notifications.js";
   import { acceptPromptSuggestion, clearMessageQueue, tryCommitComposerMention, updateSendButton } from "./05-composer-core.js";
   import { forceHarborUiRepaint, harborEditPickerOpenedAt, harborHostAvailable } from "./06-jetbrains-polyfills.js";
   import { applyMentionSelection, applySlashSelection, ingestDroppedFiles, isFileDrag, onMentionInput, onMentionKeydown, onSlashInput, onSlashKeydown, openImgLightbox } from "./07-composer-dom.js";
@@ -9,7 +10,7 @@
   import { applyAgentsRailVisibility, chatSearchActiveIndex, chatSearchHits, chatSearchMatchEls, chatSearchMatchIndex, chatSearchOpen, closeChatSearch, focusChatSearchMatch, openChatSearch, openSearchHit, scheduleChatSearch, setAgentsRailOpen, setChatSearchActiveIndex, showScreen, showSettingsCategory, updateComposerCompact, updateWorkspaceNarrow, workspaceNarrow } from "./10-navigation-search.js";
   import { applyFetchedModels, applyModelEditModal, applyProviderEditModal, closeFetchModelsModal, closeModelEditModal, closeProviderEditModal, commitPluginModelParamsPublic, closePluginModelParamsPopoverPublic, exportModelsToJson, fillModelProviderSelect, hideSettingsModelTip, importModelsFromJson, modelEditIndex, modelEditMode, openFetchModelsModal, openModelEditModal, openProviderEditModal, openPluginModelParamsPublic, primaryProviderId, readCommitMessageModelIdsFromDom, readVisionModelIdsFromDom, renderFetchModelsPicker, renderSettingsModels, renderSettingsProviders, requestProviderModels, scheduleHideSettingsModelTip, selectNewFetchModels, selectSettingsProvider, setFetchModelsHint, setModelEditMode, setModelsHint, setProvidersHint, showSettingsModelTip, syncModelNewProviderFields } from "./11-settings-providers-models.js";
   import { closeMcpCustomEditModal, closeMcpEditModal, getMcpServers, openMcpCustomEditModal, openMcpEditModal, openMcpPreset, renderMcpServersList, saveMcpCustomServer, syncMcpCustomTransportFields } from "./12-settings-mcp-skills.js";
-  import { closeModeEditModal, commitModeEdit, normalizeModeColorUi, openModeEditModal, persistModesNow, persistSettingsNow, renderSettingsModes, schedulePersistSettings, setModeEditColor, settingsModes, settingsProviders, syncModeAccentStyles } from "./13-settings-persist-modes.js";
+  import { closeModeEditModal, commitModeEdit, normalizeModeColorUi, openModeEditModal, persistModesNow, persistSettingsNow, readSoundNotificationPrefsFromDom, renderSettingsModes, schedulePersistSettings, setModeEditColor, settingsModes, settingsProviders, syncModeAccentStyles, syncSoundNotificationFieldsVisibility } from "./13-settings-persist-modes.js";
   import { onAgentsListKeyNav, openAgentMenu, renamingAgentId, startAgentRename } from "./14-agents-archive.js";
   import { copyPlanFromCard, planCardKey, planCardUserCollapsed, requestLivePlanStatus, sendImplementPlan, sendPlanComplete, sendPlanContinue, stripPlanImplementWrapper } from "./15-plan-build-scm.js";
   import { handleCodeBlockAction, openProposedPlanInTab, setProposedPlanCollapsed, toggleCodeBlock } from "./16-render-utils.js";
@@ -710,9 +711,16 @@
       if (!(target instanceof HTMLElement)) {
         return;
       }
+      if (target.closest("#settingsSoundVolume")) {
+        applySoundVolumeUi(
+          settingsSoundVolume ? settingsSoundVolume.value : 80
+        );
+        schedulePersistSettings();
+        return;
+      }
       if (
         target.closest(
-          "#settingsSystemPrompt, #settingsCommitPrompt, #settingsFontSize"
+          "#settingsSystemPrompt, #settingsCommitPrompt, #settingsFontSize, #settingsSoundSuccessPath, #settingsSoundErrorPath"
         )
       ) {
         if (target.closest("#settingsSystemPrompt")) {
@@ -734,7 +742,7 @@
       }
       if (
         target.closest(
-          "#settingsRejectUnauthorized, #settingsSoundNotificationsEnabled, #settingsSubagentsEnabled, #settingsSubagentsMaxConcurrent, #settingsSubagentsTimeoutMs, #settingsSubagentsMaxResultChars, #settingsSubagentsMaxDepth, #settingsParallelToolCallsEnabled, #settingsAutoCompactEnabled, #settingsPromptSuggestionsEnabled, #settingsToolsAutoApprove, #settingsApprovalReads, #settingsApprovalWeb, #settingsApprovalEdits, #settingsApprovalCommands, #settingsApprovalMcp, #settingsApprovalSubagents, #settingsApprovalPlan, #settingsCheckpointsEnabled, #settingsSelectionHintsEnabled, #settingsCommitScope, #settingsCommitLanguage, #settingsCommitModelList, #settingsVisionModelList"
+          "#settingsRejectUnauthorized, #settingsSoundNotificationsEnabled, #settingsSoundSuccess, #settingsSoundError, #settingsSoundSuccessPath, #settingsSoundErrorPath, #settingsSoundQuietEnabled, #settingsSoundQuietStart, #settingsSoundQuietEnd, #settingsSubagentsEnabled, #settingsSubagentsMaxConcurrent, #settingsSubagentsTimeoutMs, #settingsSubagentsMaxResultChars, #settingsSubagentsMaxDepth, #settingsParallelToolCallsEnabled, #settingsAutoCompactEnabled, #settingsPromptSuggestionsEnabled, #settingsToolsAutoApprove, #settingsApprovalReads, #settingsApprovalWeb, #settingsApprovalEdits, #settingsApprovalCommands, #settingsApprovalMcp, #settingsApprovalSubagents, #settingsApprovalPlan, #settingsCheckpointsEnabled, #settingsSelectionHintsEnabled, #settingsCommitScope, #settingsCommitLanguage, #settingsCommitModelList, #settingsVisionModelList, #settingsAppearanceTheme, #settingsAppearanceBrightness, #settingsAppearanceBackdrop"
         )
       ) {
         if (target.closest("#settingsCommitModelList")) {
@@ -743,8 +751,37 @@
         if (target.closest("#settingsVisionModelList")) {
           readVisionModelIdsFromDom();
         }
+        if (
+          target.closest(
+            "#settingsSoundSuccess, #settingsSoundError, #settingsSoundQuietEnabled"
+          )
+        ) {
+          syncSoundNotificationFieldsVisibility();
+        }
+        if (
+          target.closest(
+            "#settingsAppearanceTheme, #settingsAppearanceBrightness, #settingsAppearanceBackdrop"
+          )
+        ) {
+          applyUiAppearance(
+            settingsAppearanceTheme ? settingsAppearanceTheme.value : null,
+            settingsAppearanceBrightness ? settingsAppearanceBrightness.value : null,
+            settingsAppearanceBackdrop ? settingsAppearanceBackdrop.value : null
+          );
+        }
         persistSettingsNow();
       }
+    });
+  }
+
+  if (settingsSoundTestSuccess) {
+    settingsSoundTestSuccess.addEventListener("click", () => {
+      previewSoundNotification("success", readSoundNotificationPrefsFromDom());
+    });
+  }
+  if (settingsSoundTestError) {
+    settingsSoundTestError.addEventListener("click", () => {
+      previewSoundNotification("error", readSoundNotificationPrefsFromDom());
     });
   }
 
@@ -2410,14 +2447,33 @@
     }
   });
 
+  // Направление прокрутки: уход пользователя вверх обязан снимать
+  // «пришпилено к низу», даже если он ещё ближе NEAR_BOTTOM_PX к концу.
+  // Иначе каждый новый кусок стримящегося ответа возвращал ленту вниз.
+  let lastChatScrollTop = messagesEl ? messagesEl.scrollTop : 0;
   messagesEl.addEventListener(
     "scroll",
     () => {
       if (editModelMenuOpen) {
         closeEditModelMenu();
       }
+      const nextScrollTop = messagesEl.scrollTop;
+      const scrolledUp = nextScrollTop < lastChatScrollTop - 1;
+      lastChatScrollTop = nextScrollTop;
       if (!restoringChatScroll) {
-        panelState.stickToBottom = isNearBottom();
+        const distance =
+          messagesEl.scrollHeight - nextScrollTop - messagesEl.clientHeight;
+        // Клэмп scrollTop при сжатии контента (свёрнутая лента шагов,
+        // диаграмма) тоже уменьшает scrollTop — но лента всё ещё на самом
+        // дне, это не уход пользователя вверх.
+        const pinnedAtEnd = distance <= 1;
+        if (scrolledUp && !pinnedAtEnd) {
+          panelState.stickToBottom = false;
+        } else if (pinnedAtEnd) {
+          panelState.stickToBottom = true;
+        } else {
+          panelState.stickToBottom = isNearBottom();
+        }
       }
       if (!restoringChatScroll && chatScreen && !chatScreen.hidden && panelState.activeChatId) {
         syncChatScroll(panelState.activeChatId);

@@ -44,6 +44,7 @@
       "skills",
       "plugins",
       "agent",
+      "worktree",
       "advanced",
     ];
     const cat = allowed.includes(category) ? category : "models";

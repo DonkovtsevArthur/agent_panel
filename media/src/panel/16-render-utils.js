@@ -6,6 +6,7 @@
   import { currentChatTurnEl } from "./08-scroll-and-turns.js";
   import { stripPlanImplementWrapper } from "./15-plan-build-scm.js";
   import { escapeHtml, extractCitationFences, FILE_EXT, isFilePath, parseCodeFenceMeta, restoreCitationFences, splitFilePathPunctuation, splitTrailingPunctuation } from "./lib/markdown-prep.js";
+  import { renderDiagramHtml } from "./16b-diagrams.js";
   import { animateCollapse, animateExpand } from "./lib/motion.js";
   import { showCopyToast } from "./17-message-render.js";
   import { PLAN_PATH_LINE_RE, PLAN_SECTION_DEFS, summarizePlanMarkdown } from "./lib/plan-summary.js";
@@ -929,6 +930,18 @@
     }
     const meta = parseCodeFenceMeta(langRaw);
     const language = inferCodeLanguage(meta);
+    // ```mermaid / ```diagram → rendered diagram card (docs/sdd/diagrams-maps).
+    // Unparseable sources fall through to the plain code block below.
+    if (
+      !meta.path &&
+      !meta.startLine &&
+      (language === "mermaid" || language === "diagram")
+    ) {
+      const diagramHtml = renderDiagramHtml(inner);
+      if (diagramHtml) {
+        return diagramHtml;
+      }
+    }
     if (
       !meta.path &&
       !meta.startLine &&

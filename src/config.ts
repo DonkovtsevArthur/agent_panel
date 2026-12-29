@@ -31,14 +31,9 @@ import {
 } from "./reasoningEffort";
 import { DEFAULT_DB_SCHEMA_GLOBS } from "./dbSchemaContext";
 import {
-  isGennadiyProvider,
-  type ProviderKeycloakAuth,
-  resolveGennadiyApiKey,
-} from "./gennadiyAuth";
-import {
-  keycloakConfigFor,
-  setGennadiyKeycloakConfig,
-} from "./gennadiyTokenRefresh";
+  parseProviderAuthDeclaration,
+  type ProviderAuthDeclaration,
+} from "./providerAuth";
 import {
   listHarborPlugins,
   mergePluginContributions,
@@ -112,12 +107,15 @@ export interface AgentProvider {
   /** Set for providers contributed by an enabled Harbor plugin (read-only in Settings; managed in Settings -> Plugins). */
   pluginId?: string;
   /**
-   * Non-static auth declaration (`contributes.providers[].auth` of a plugin).
-   * `keycloak-cli` turns on the shared Keycloak key/refresh path for the row —
-   * this is how a Marketplace build reaches a corporate gateway without any
-   * Gennadiy hostnames inside the package.
+   * Non-static auth declaration (`contributes.providers[].auth` of a plugin,
+   * or a legacy `auth` block in user settings). A row with declared auth gets
+   * a live token per request from the plugin's scripts (`command`) — this is
+   * how a Marketplace build reaches a corporate gateway without any corporate
+   * hostnames inside the package. The legacy `keycloak-cli` kind is routed to
+   * those scripts by `inheritPluginAuth` (docs/plugins.md → «Мост старой
+   * дистрибуции: keycloak-cli → плагин»).
    */
-  auth?: ProviderKeycloakAuth;
+  auth?: ProviderAuthDeclaration;
 }
 
 /**
@@ -190,8 +188,8 @@ export interface ModelEndpoint {
   statusUrl?: string;
   /** Wire protocol: `"openai-compatible"` (default) or `"anthropic"`. */
   protocol?: "openai-compatible" | "anthropic";
-  /** Auth declaration of the provider row (Keycloak CLI-store), when present. */
-  auth?: ProviderKeycloakAuth;
+  /** Auth declaration of the provider row (plugin scripts / legacy), when present. */
+  auth?: ProviderAuthDeclaration;
 }
 
 /** URL для проверки доступности провайдера. */
@@ -236,6 +234,31 @@ export function clampChatMaxWidth(value: unknown): number {
   return Math.min(CHAT_MAX_WIDTH_LIMIT, Math.max(CHAT_MAX_WIDTH_MIN, Math.round(n)));
 }
 
+/** Panel theme override (Settings → Appearance); `auto` follows the IDE. */
+export type AppearanceTheme = "auto" | "dark" | "light";
+/** Panel accent brightness (Settings → Appearance). */
+export type AppearanceBrightness = "soft" | "mid";
+export const APPEARANCE_BRIGHTNESS_DEFAULT: AppearanceBrightness = "soft";
+/** Panel backdrop (Settings → Appearance): soft aurora wash or plain. */
+export type AppearanceBackdrop = "aurora" | "none";
+export const APPEARANCE_BACKDROP_DEFAULT: AppearanceBackdrop = "aurora";
+
+export function normalizeAppearanceTheme(value: unknown): AppearanceTheme {
+  return value === "dark" || value === "light" ? value : "auto";
+}
+
+export function normalizeAppearanceBrightness(
+  value: unknown
+): AppearanceBrightness {
+  return value === "mid" ? "mid" : APPEARANCE_BRIGHTNESS_DEFAULT;
+}
+
+export function normalizeAppearanceBackdrop(
+  value: unknown
+): AppearanceBackdrop {
+  return value === "none" ? "none" : APPEARANCE_BACKDROP_DEFAULT;
+}
+
 export const DEFAULT_PROVIDER_ID = "default";
 
 const DEFAULT_MODELS: AgentModel[] = [
@@ -271,6 +294,12 @@ export interface AgentPanelConfig {
   fontSize: number;
   /** Chat column (messages + composer) width override in px; 0 = CSS default. */
   chatMaxWidth: number;
+  /** Panel look (Settings → Appearance): theme override + accent brightness. */
+  appearance: {
+    theme: AppearanceTheme;
+    brightness: AppearanceBrightness;
+    backdrop: AppearanceBackdrop;
+  };
   /** @deprecated legacy mirror of primary provider.baseUrl */
   baseUrl: string;
   /** @deprecated legacy mirror of primary provider.apiKey */
@@ -358,10 +387,24 @@ export interface AgentPanelConfig {
    * sandbox, calls the session's tools in parallel and returns only the script
    * output to the context. Off by default — it changes model behavior, and a
    * script reaches every callable tool (including hidden / deferred ones via
-   * `ALL_TOOLS`), which widens the tool surface a prompt can exercise.
+   * `ALL_TOOLS`), which widens the tool surface a prompt can exercise. Nested
+   * calls still run through the agent loop's `tool_call` hooks, so Harbor
+   * approvals / git guard apply exactly as for direct calls.
    */
   codemode: {
     enabled: boolean;
+    /**
+     * Pi `codemode.mode` (`agentPanel.codemode.mode`, default "on"): "on"
+     * keeps direct tools declared and annotates them for script calls;
+     * "only" hides them and lists everything inside codemode — the strongest
+     * context saving, all tool traffic goes through scripts.
+     */
+    mode: "on" | "only";
+    /**
+     * Whether spawned sub-agents get codemode too (`agentPanel.codemode.
+     * subagents`, default on). Off strips the tool from every child session.
+     */
+    subagents: boolean;
   };
   /**
    * Auto-approve agent tools (current Harbor default). Off → confirm each tool.
@@ -515,17 +558,6 @@ function syncPluginAuthCaBundle(cfg: vscode.WorkspaceConfiguration): void {
   setPluginAuthCaBundlePath(cfg.get<string>("caBundlePath") || "");
 }
 
-function syncKeycloakEndpoint(providers: readonly AgentProvider[]): void {
-  // FR-AUT-05: this global is only the fallback for rows without their own
-  // `auth.keycloak` — per-row endpoints win everywhere (refresh, device login).
-  const declared = providers.find(
-    (p) => p.auth?.kind === "keycloak-cli" && p.auth?.keycloak?.url
-  );
-  setGennadiyKeycloakConfig(
-    declared ? keycloakConfigFor(declared.auth) : undefined
-  );
-}
-
 /** Providers contributed by enabled plugins, as `AgentProvider` rows. */
 function pluginProviderRows(rows: readonly PluginProviderRow[]): AgentProvider[] {
   return rows.map((row) => {
@@ -617,6 +649,16 @@ function readProviders(cfg: vscode.WorkspaceConfiguration): AgentProvider[] {
       (row.protocol === "openai-compatible" || row.protocol === "anthropic")
     ) {
       provider.protocol = row.protocol;
+    }
+    // Legacy rows carry a non-static `auth` block (old corporate installs:
+    // `auth.kind: "keycloak-cli"` + `auth.keycloak`) — keep the declaration so
+    // `inheritPluginAuth` can route it to provider-plugin scripts and the 401
+    // recovery knows what to offer (docs/plugins.md → «Мост старой дистрибуции»).
+    const auth = parseProviderAuthDeclaration(
+      (item as Record<string, unknown>).auth
+    );
+    if (auth) {
+      provider.auth = auth;
     }
     providers.push(provider);
   }
@@ -924,7 +966,6 @@ export function getConfig(): AgentPanelConfig {
     ),
     declaredPluginProviders
   );
-  syncKeycloakEndpoint(providers);
   syncPluginAuthCaBundle(cfg);
   const models = assignMissingProviderIds(
     mergePluginModelContributions(readModels(cfg), pluginModelRows(pluginsCwd())),
@@ -949,6 +990,15 @@ export function getConfig(): AgentPanelConfig {
     language,
     fontSize: clampUiFontSize(cfg.get<number>("fontSize")),
     chatMaxWidth: clampChatMaxWidth(cfg.get<number>("chatMaxWidth")),
+    appearance: {
+      theme: normalizeAppearanceTheme(cfg.get<string>("appearance.theme")),
+      brightness: normalizeAppearanceBrightness(
+        cfg.get<string>("appearance.brightness")
+      ),
+      backdrop: normalizeAppearanceBackdrop(
+        cfg.get<string>("appearance.backdrop")
+      ),
+    },
     baseUrl: primary?.baseUrl || legacyBaseUrl,
     apiKey: primary?.apiKey || legacyApiKey,
     providers,
@@ -1032,6 +1082,8 @@ export function getConfig(): AgentPanelConfig {
     },
     codemode: {
       enabled: cfg.get<boolean>("codemode.enabled") === true,
+      mode: cfg.get<string>("codemode.mode") === "only" ? "only" : "on",
+      subagents: cfg.get<boolean>("codemode.subagents") !== false,
     },
     tools: (() => {
       const raw = cfg.get<unknown>("tools.approvals");
@@ -1408,21 +1460,10 @@ export function getEnabledModels(): AgentModel[] {
   return models;
 }
 
-/** Base URL принадлежит провайдеру Gennadiy (токен Keycloak, нужен рефреш). */
-export function isGennadiyEndpointBaseUrl(baseUrl: string): boolean {
-  const wanted = normalizeBaseUrl(baseUrl);
-  if (!wanted) {
-    return false;
-  }
-  return getConfig().providers.some(
-    (p) => normalizeBaseUrl(p.baseUrl) === wanted && isGennadiyProvider(p)
-  );
-}
-
 /**
  * Provider row by base URL (utility LLM calls know only the endpoint).
- * The returned row carries the plugin `auth` declaration, so the caller can
- * resolve a live token for `keycloak-cli` / `command` providers.
+ * The returned row carries the `auth` declaration, so the caller can resolve
+ * a live token for rows with plugin auth.
  */
 export function findProviderByBaseUrl(
   baseUrl: string
@@ -1437,22 +1478,21 @@ export function findProviderByBaseUrl(
 }
 
 /**
- * Endpoint провайдера: нормализованный адрес + **живой** API-ключ.
+ * Endpoint провайдера: нормализованный адрес + статический API-ключ строки.
  *
- * Ключ резолвится здесь же, что и для чата (`resolveModelEndpoint`), — иначе
- * проверка доступности уходила бы с сырым `provider.apiKey`, который для
- * Keycloak-провайдеров пуст (токен живёт в `~/.harbor/auth`), получала 401 и
- * никогда не показывала «Подключено», пока чат через `resolveGennadiyApiKey`
- * работал. Проба и чат обязаны использовать один и тот же резолвер.
+ * Живой ключ (плагиновые `command`-скрипты) здесь **не** резолвится: короткие
+ * токены достаются на каждый запрос общим резолвером (`OpenAICompatibleClient`
+ * → `createProviderApiKeyResolver`, Pi-прокси → `resolveProviderApiKey`) —
+ * проба доступности и чат идут через один и тот же `getOpenAICompatibleClient`
+ * и потому получают один и тот же живой ключ. Строки с `auth` без статического
+ * ключа считаются настроенными (ключи достаёт резолвер).
  */
 export function resolveProviderEndpoint(provider: AgentProvider): ModelEndpoint {
   const baseUrl = normalizeBaseUrl(provider.baseUrl);
   const statusUrl = normalizeBaseUrl(provider.statusUrl || "");
   return {
     baseUrl,
-    apiKey: isGennadiyProvider(provider)
-      ? resolveGennadiyApiKey(provider.apiKey)
-      : provider.apiKey || "",
+    apiKey: provider.apiKey || "",
     providerId: provider.id,
     providerName: provider.name || provider.id,
     statusUrl: statusUrl && statusUrl !== baseUrl ? statusUrl : undefined,

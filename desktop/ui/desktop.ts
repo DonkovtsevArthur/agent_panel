@@ -12,6 +12,7 @@
 
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
+import hljs from "highlight.js/lib/common";
 import {
   computeLineDiff,
   renderFileDiff,
@@ -21,6 +22,7 @@ import {
   type DiffViewMode,
   type FileDiffPayload,
 } from "./diffViewer";
+import { looksLikeDiagramPath, renderDiagramView } from "./diagramView";
 import { initSchedulerUi } from "./scheduler";
 
 // ---- Tauri bridge --------------------------------------------------------
@@ -269,8 +271,10 @@ type DockTab = {
   filePath?: string;
   /** Изменённые файлы проекта (project_changes) по пути — для подсветки в дереве. */
   fileChanges?: Map<string, ProjectChangeFile>;
-  /** Свёрнутые каталоги вкладки (полный префикс пути). */
-  fileCollapsed?: Set<string>;
+  /** Раскрытые каталоги вкладки (полный префикс пути). */
+  fileExpanded?: Set<string>;
+  /** Пользователь сам переключал каталоги — авто-раскрытие больше не управляет деревом. */
+  fileManual?: boolean;
   /** Режим просмотра открытого файла: текст или diff для изменённых файлов. */
   fileMode?: "text" | "diff";
   /** Переключатель «Текст / Изменения» в шапке вкладки. */
@@ -663,6 +667,21 @@ type TreeEntry = {
       void openChanges("chat", filePath || undefined);
       return;
     }
+    // Клик по блоку диаграммы или ссылке на файл (панель шлёт openFile)
+    // открывает файл в правой панели — таб «Файл». Раньше сообщение терялось
+    // в sidecar (deferred no-op) и клик по схеме ничего не делал.
+    if (message.type === "openFile") {
+      const filePath = typeof message.path === "string" ? message.path.trim() : "";
+      if (filePath) void openFileInDock(filePath);
+      return;
+    }
+    // HTML-артефакт (`render_artifact`): самодостаточная страница — открываем
+    // в системном браузере, а не табом «Файл» в правой панели.
+    if (message.type === "openArtifact") {
+      const filePath = typeof message.path === "string" ? message.path.trim() : "";
+      if (filePath) void openArtifactInBrowser(filePath);
+      return;
+    }
     void core.invoke("panel_message", { generation, message }).catch(showError);
   }
 
@@ -716,6 +735,49 @@ type TreeEntry = {
     const key = dot >= 0 ? name.slice(dot + 1) : name;
     const tone = FILE_TONES[key] || "";
     return tone ? ` ext-${tone}` : "";
+  }
+
+  /**
+   * Язык highlight.js для файла: сначала известные расширения, затем алиасы
+   * hljs (ts, js, py, sh, md, yml…). Без подходящей грамматики — null,
+   * файл остаётся обычным текстом.
+   */
+  const EXT_LANGS: Record<string, string> = {
+    tsx: "typescript", mts: "typescript", cts: "typescript",
+    jsx: "javascript", mjs: "javascript", cjs: "javascript",
+    jsonc: "json", toml: "ini", cfg: "ini", conf: "ini", properties: "ini",
+    htm: "xml", vue: "xml", svelte: "xml", astro: "xml",
+    mdx: "markdown", markdown: "markdown", sass: "scss",
+    zsh: "bash", fish: "bash",
+    pyw: "python", kt: "kotlin", kts: "kotlin",
+    dockerfile: "dockerfile", makefile: "makefile",
+  };
+
+  // Большие файлы показываем без подсветки, чтобы не тормозить открытие.
+  const HIGHLIGHT_MAX_CHARS = 300_000;
+
+  function highlightLanguageFor(path: string): string | null {
+    const name = nameOf(path).toLowerCase();
+    const dot = name.lastIndexOf(".");
+    // У точечных файлов (.gitignore) расширения нет — пробуем имя целиком.
+    const key = dot >= 0 ? name.slice(dot + 1) : name;
+    const lang = EXT_LANGS[key] || key;
+    return hljs.getLanguage(lang) ? lang : null;
+  }
+
+  /** Показать текст файла: с подсветкой синтаксиса, если узнали язык. */
+  function setCodeText(pre: HTMLPreElement, file: string, text: string): void {
+    const lang = text.length <= HIGHLIGHT_MAX_CHARS ? highlightLanguageFor(file) : null;
+    if (!lang) {
+      pre.textContent = text;
+      return;
+    }
+    try {
+      // Вывод hljs разметка с экранированным текстом — innerHTML безопасен.
+      pre.innerHTML = hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
+    } catch {
+      pre.textContent = text;
+    }
   }
 
   function icon(name: string, className = "material-symbols-outlined"): HTMLSpanElement {
@@ -3734,6 +3796,29 @@ type TreeEntry = {
     return ch || "M";
   }
 
+  /** Префиксы каталогов файла: для "src/ui/a.ts" → ["src", "src/ui"]. */
+  function treeAncestors(file: string): string[] {
+    const parts = file.split("/").filter(Boolean);
+    const out: string[] = [];
+    for (let i = 1; i < parts.length; i += 1) {
+      out.push(parts.slice(0, i).join("/"));
+    }
+    return out;
+  }
+
+  /**
+   * Дерево по умолчанию свёрнуто: раскрыты только ветки к открытому файлу и
+   * изменённым файлам проекта (docs/sdd/diagrams-maps — «Файлы» в правой панели).
+   */
+  function fileTreeAutoExpand(tab: DockTab): Set<string> {
+    const expanded = new Set<string>();
+    for (const dir of treeAncestors(tab.filePath || "")) expanded.add(dir);
+    for (const file of tab.fileChanges?.keys() || []) {
+      for (const dir of treeAncestors(file)) expanded.add(dir);
+    }
+    return expanded;
+  }
+
   function renderFileTabList(tab: DockTab): void {
     const list = tab.fileList;
     const files = tab.allFiles;
@@ -3751,6 +3836,9 @@ type TreeEntry = {
     list.replaceChildren();
     const limit = 600;
     const state = { shown: 0, truncated: false };
+    // Дерево свёрнуто по умолчанию — раскрываем только ветки к открытому и
+    // изменённым файлам, пока пользователь не начал переключать каталоги сам.
+    if (!tab.fileManual) tab.fileExpanded = fileTreeAutoExpand(tab);
     renderFileTree(tab, list, buildFileTree(matches), "", 0, query.length > 0, state, limit);
     if (state.truncated) {
       const more = document.createElement("div");
@@ -3771,7 +3859,7 @@ type TreeEntry = {
     limit: number
   ): void {
     const changes = tab.fileChanges;
-    const collapsedDirs = tab.fileCollapsed;
+    const expandedDirs = tab.fileExpanded;
     const indent = `${6 + depth * 12}px`;
 
     const dirNames = [...node.dirs.keys()].sort((a, b) => a.localeCompare(b));
@@ -3790,7 +3878,7 @@ type TreeEntry = {
         path = `${path}/${onlyName}`;
         child = onlyChild;
       }
-      const collapsed = !expandAll && collapsedDirs ? collapsedDirs.has(path) : false;
+      const collapsed = !expandAll && !(expandedDirs && expandedDirs.has(path));
       const dirRow = document.createElement("button");
       dirRow.type = "button";
       dirRow.className = "desktop-tree-dirrow";
@@ -3806,9 +3894,15 @@ type TreeEntry = {
         document.createTextNode(name)
       );
       dirRow.addEventListener("click", () => {
-        if (!tab.fileCollapsed) tab.fileCollapsed = new Set();
-        if (tab.fileCollapsed.has(path)) tab.fileCollapsed.delete(path);
-        else tab.fileCollapsed.add(path);
+        // Первый ручной клик отключает авто-раскрытие (ветки к открытым и
+        // изменённым файлам) — дальше деревом управляет пользователь.
+        if (!tab.fileManual) {
+          tab.fileManual = true;
+          tab.fileExpanded = new Set(tab.fileExpanded || []);
+        }
+        const expanded = tab.fileExpanded as Set<string>;
+        if (expanded.has(path)) expanded.delete(path);
+        else expanded.add(path);
         renderFileTabList(tab);
       });
       container.append(dirRow);
@@ -3933,6 +4027,51 @@ type TreeEntry = {
     void loadFilesForTab(tab);
   }
 
+  /** Открыть конкретный файл проекта в правой панели (таб «Файл», webview `openFile`). */
+  async function openFileInDock(rawFile: string): Promise<void> {
+    const projectPath = activePath;
+    if (!projectPath || !rawFile) return;
+    const file = projectRelativeFile(projectPath, rawFile);
+    if (!file) return;
+    const tab = tabs.find((t) => t.kind === "file") ?? buildFileTab();
+    activateTab(tab.id);
+    void loadFilesForTab(tab);
+    await selectFileInTab(tab, file);
+  }
+
+  /** Абсолютный путь к файлу проекта (относительный путь считается от корня). */
+  function projectAbsolutePath(projectPath: string, file: string): string {
+    const normalized = file.replace(/\\/g, "/").replace(/^\.\//, "");
+    if (/^(?:[a-zA-Z]:\/|\/)/.test(normalized)) return normalized;
+    return `${projectPath.replace(/\\/g, "/").replace(/\/+$/, "")}/${normalized}`;
+  }
+
+  /** HTML-артефакт в системном браузере (Tauri `open_artifact`). */
+  async function openArtifactInBrowser(rawFile: string): Promise<void> {
+    const projectPath = activePath;
+    const file = projectPath ? projectAbsolutePath(projectPath, rawFile) : rawFile;
+    try {
+      await core.invoke("open_artifact", { path: file });
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  /**
+   * Абсолютный путь → путь относительно корня проекта: именно так файлы лежат
+   * в `project_files` / `project_changes` и так их ждёт `read_project_file`
+   * (иначе команда отвечает «Некорректный путь к файлу»). Уже относительный
+   * путь возвращается как есть.
+   */
+  function projectRelativeFile(projectPath: string, file: string): string {
+    const normalized = file.replace(/\\/g, "/").replace(/^\.\//, "");
+    const root = projectPath.replace(/\\/g, "/").replace(/\/+$/, "");
+    if (normalized.startsWith(`${root}/`)) {
+      return normalized.slice(root.length + 1);
+    }
+    return normalized;
+  }
+
   function syncFileModeSwitch(tab: DockTab, changed: boolean): void {
     const box = tab.fileModeSwitch;
     if (!box) return;
@@ -3957,6 +4096,13 @@ type TreeEntry = {
     if (!projectPath || !tab.fileViewer) return;
     const fileChanged = tab.filePath !== file;
     tab.filePath = file;
+    // Файлы диаграмм по умолчанию открываются визуально (режим «Текст»),
+    // а не diff'ом — переключатель «Изменения» остаётся для изменённых файлов.
+    if (looksLikeDiagramPath(file)) tab.fileMode = "text";
+    // Выбранный файл должен быть виден в дереве — раскрываем ветку к нему.
+    if (tab.fileExpanded) {
+      for (const dir of treeAncestors(file)) tab.fileExpanded.add(dir);
+    }
     setTabTitle(tab, nameOf(file));
     if (tab.fileHeadTitle) tab.fileHeadTitle.textContent = file;
     renderFileTabList(tab);
@@ -4046,9 +4192,18 @@ type TreeEntry = {
       viewer.append(note);
       return;
     }
+    // Блок-схема (.mmd / JSON-граф из .harbor/diagrams/) — показываем
+    // визуально; исходник остаётся в свёрнутом блоке под схемой.
+    if (
+      renderDiagramView(viewer, result.text, {
+        onOpenFile: (path) => void openFileInDock(path),
+      })
+    ) {
+      return;
+    }
     const pre = document.createElement("pre");
     pre.className = "desktop-file-code";
-    pre.textContent = result.text;
+    setCodeText(pre, file, result.text);
     viewer.append(pre);
   }
 

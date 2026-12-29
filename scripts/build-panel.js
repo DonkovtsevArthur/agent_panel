@@ -59,7 +59,14 @@ const MODULES = [
   "lib/narration-steps.js",
   "lib/plan-summary.js",
   "lib/i18n-plural.js",
+  // Diagram engine (docs/sdd/diagrams-maps): parse → layout → SVG, pure.
+  "lib/diagram-parse.js",
+  "lib/diagram-layout.js",
+  "lib/diagram-svg.js",
+  // Shared DOM helpers (zoom) — also imported by desktop/ui/diagramView.ts.
+  "lib/diagram-dom.js",
   "16-render-utils.js",
+  "16b-diagrams.js",
   "17-message-render.js",
   "18-pickers-and-send.js",
   "19-clipboard-bindings.js",

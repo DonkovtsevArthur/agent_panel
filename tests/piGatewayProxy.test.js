@@ -56,7 +56,9 @@ function post(baseUrl, body) {
       {
         hostname: url.hostname,
         port: url.port,
-        path: "/chat/completions",
+        // The proxy URL carries the auth secret as its path; the API path is
+        // appended after it (the same join the provider SDKs perform).
+        path: `${url.pathname.replace(/\/+$/, "")}/chat/completions`,
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -140,7 +142,8 @@ test("two sequential requests reuse one upstream connection", async () => {
         assert.equal(seen.length, 2);
         assert.equal(target.connections(), 1, "second request must reuse the pooled socket");
         assert.equal(seen[0], seen[1], "both requests must arrive on the same target socket");
-        assert.match(proxy.baseUrl, /^http:\/\/127\.0\.0\.1:\d+$/);
+        // The base URL now ends with the per-proxy auth secret path segment.
+        assert.match(proxy.baseUrl, /^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{64}$/);
       } finally {
         await closeProxy(proxy);
       }

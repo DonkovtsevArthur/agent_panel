@@ -39,6 +39,8 @@ packages/harbor-core/dist/**/*.map
 jetbrains/**
 jetbrains-opencode/**
 .tmp-harbor-qa/**
+# Локальная память/артефакты агента в рабочей копии — не часть продукта
+.harbor/**
 .claude/**
 .delta/**
 .mimocode/**

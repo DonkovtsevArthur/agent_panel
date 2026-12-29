@@ -790,12 +790,8 @@ fn scheduler_notify(app: tauri::AppHandle, title: String, body: String) -> Resul
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-fn open_external(url: String) -> Result<(), String> {
-    let url = Url::parse(&url).map_err(|error| error.to_string())?;
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err("Поддерживаются ссылки HTTP и HTTPS.".into());
-    }
+/// Передаёт URL системному обработчику (браузеру).
+fn launch_browser_url(url: &Url) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut command = Command::new("/usr/bin/open");
@@ -821,6 +817,38 @@ fn open_external(url: String) -> Result<(), String> {
     } else {
         Err("Не удалось открыть ссылку.".into())
     }
+}
+
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    let url = Url::parse(&url).map_err(|error| error.to_string())?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("Поддерживаются ссылки HTTP и HTTPS.".into());
+    }
+    launch_browser_url(&url)
+}
+
+/// Открыть локальный HTML-артефакт (`render_artifact`) в системном браузере.
+#[tauri::command]
+fn open_artifact(path: String) -> Result<(), String> {
+    let file = PathBuf::from(path.trim());
+    if file.as_os_str().is_empty() {
+        return Err("Не указан путь к артефакту.".into());
+    }
+    let extension = file
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !matches!(extension.as_str(), "html" | "htm") {
+        return Err("В браузере открываются только HTML-артефакты.".into());
+    }
+    if !file.is_file() {
+        return Err("Файл артефакта не найден.".into());
+    }
+    let url = Url::from_file_path(&file)
+        .map_err(|_| "Некорректный путь к артефакту.".to_string())?;
+    launch_browser_url(&url)
 }
 
 /// Забирает из буфера корректный UTF-8-префикс, оставляя недописанный символ.
@@ -1506,6 +1534,7 @@ fn main() {
             panel_message,
             browser_proxy,
             open_external,
+            open_artifact,
             terminal_open,
             terminal_write,
             terminal_resize,

@@ -5,19 +5,19 @@
  * agent core is — they forward to the Pi runtime
  * (`src/runtime/piTurnRunner.ts`, `src/piCheckpoints.ts`).
  */
-import * as vscode from "vscode";
-import { getConfig } from "../config";
 import {
   comparePiChatCheckpoint,
   restorePiChatCheckpoint,
 } from "../piCheckpoints";
 import { resetTerminalSnapshot } from "../terminalContext";
+import { resolveWorkspaceRoot } from "../workspaceRoot";
 import { PI_MAX_LIVE_SESSIONS } from "./piSessionRetention";
 import {
   disposeAllPiChatSessions,
   disposePiChatSession,
   disposePiRuntime,
   onPiActiveChatChanged,
+  PI_DEFAULT_SESSION_IDLE_EVICT_MS,
   retainPiChatSession,
   schedulePiChatIdleEvict,
 } from "./piTurnRunner";
@@ -26,9 +26,11 @@ import { subagentCoordinator } from "../subagentCoordinator";
 /**
  * Fallback idle-evict delay. The real value comes from the
  * `agentPanel.sessions.idleEvictMinutes` setting (default 60) — see
- * `harborSessionIdleEvictMs`.
+ * `harborSessionIdleEvictMs`. The literal itself lives in the Pi retention
+ * layer (`PI_DEFAULT_SESSION_IDLE_EVICT_MS` in ./piTurnRunner) — this is the
+ * host-facing alias, kept for the existing callers.
  */
-export const HARBOR_SESSION_IDLE_EVICT_MS = 10 * 60 * 1000;
+export const HARBOR_SESSION_IDLE_EVICT_MS = PI_DEFAULT_SESSION_IDLE_EVICT_MS;
 
 /**
  * Hard cap on simultaneously live chat sessions (LRU). Enforced by the Pi
@@ -37,17 +39,39 @@ export const HARBOR_SESSION_IDLE_EVICT_MS = 10 * 60 * 1000;
  */
 export const HARBOR_MAX_LIVE_SESSIONS = PI_MAX_LIVE_SESSIONS;
 
-function harborSessionIdleEvictMs(): number {
-  const minutes = getConfig().sessions?.idleEvictMinutes;
-  return Number.isFinite(minutes) && minutes > 0
-    ? minutes * 60_000
-    : HARBOR_SESSION_IDLE_EVICT_MS;
+/**
+ * `agentPanel.sessions.idleEvictMinutes` (default 60). Lazy require: this
+ * facade is host-shared and must not drag the `vscode` module (which
+ * src/config.ts imports at module level) into hosts that load it without one —
+ * the same reason src/workspaceRoot.ts lazy-requires vscode. An unloadable
+ * config just falls back to the default delay.
+ */
+function harborSessionIdleEvictMinutes(): number | undefined {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { getConfig } = require("../config") as typeof import("../config");
+    const minutes = getConfig().sessions?.idleEvictMinutes;
+    return Number.isFinite(minutes) && Number(minutes) > 0
+      ? Number(minutes)
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
+function harborSessionIdleEvictMs(): number {
+  const minutes = harborSessionIdleEvictMinutes();
+  return minutes === undefined ? HARBOR_SESSION_IDLE_EVICT_MS : minutes * 60_000;
+}
+
+/**
+ * Workspace root for checkpoint restore / compare when the caller passes no
+ * `cwd`. Shared resolution order (src/workspaceRoot.ts): the turn's worktree
+ * root while a turn runs there, otherwise the workspace folder, otherwise
+ * `process.cwd()` — no direct `vscode` dependency in this facade.
+ */
 function workspaceCwd(): string {
-  return (
-    vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd()
-  );
+  return resolveWorkspaceRoot();
 }
 
 /** Drop the live session for a Harbor chat (regenerate / edit / delete). */

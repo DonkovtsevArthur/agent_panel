@@ -59,11 +59,19 @@
       return;
     }
     // Second pass after layout (user bubble, «выполняю», composer/context).
+    // Re-check the pin inside the frame: the user may scroll up between the
+    // sync pass and the next frame — a delayed pass would drag them back down.
     scrollBottomRaf = requestAnimationFrame(() => {
+      scrollBottomRaf = 0;
+      if (!panelState.stickToBottom) {
+        return;
+      }
       applyScrollToBottom();
-      requestAnimationFrame(() => {
-        applyScrollToBottom();
+      scrollBottomRaf = requestAnimationFrame(() => {
         scrollBottomRaf = 0;
+        if (panelState.stickToBottom) {
+          applyScrollToBottom();
+        }
       });
     });
   }

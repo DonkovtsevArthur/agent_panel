@@ -80,7 +80,9 @@ export function createFileSessionStore(
       // Unique tmp + rename retries + copy fallback: a locked destination on
       // Windows (AV/indexer, second writer) must not lose the session save.
       const tmp = nextTmpPath(filePath);
-      await fs.promises.writeFile(tmp, JSON.stringify(store, null, 2), "utf8");
+      // Machine file: compact JSON (no indent) — up to 2x smaller and cheaper
+      // to write; it is read back with JSON.parse either way.
+      await fs.promises.writeFile(tmp, JSON.stringify(store), "utf8");
       try {
         await renameWithRetry(tmp, filePath);
       } catch (renameErr) {

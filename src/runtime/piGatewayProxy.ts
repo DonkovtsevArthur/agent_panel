@@ -9,9 +9,17 @@
  * chain), so the TLS handshake runs once per pool instead of every request.
  * Pi then talks to plain HTTP on loopback.
  *
+ * The listener is authenticated: `baseUrl` carries a one-shot random secret
+ * path segment and every request must address `/<secret>/<api path>` — a
+ * local process (or a browser tab POSTing at 127.0.0.1) that does not know the
+ * secret gets a generic 404 and never reaches the provider key. Only a small
+ * allowlist of chat API paths is forwarded (see `ALLOWED_API_PATHS`) and the
+ * request body is buffered up to `MAX_BODY_BYTES`.
+ *
  * Replaced on a later stage by a `globalThis.fetch` wrapper (see
  * docs/pi-runtime-spike.md §3.4).
  */
+import * as crypto from "crypto";
 import * as fs from "fs";
 import * as http from "http";
 import * as https from "https";
@@ -20,7 +28,11 @@ import * as path from "path";
 import { isMiMoModelOrUrl, patchMiMoChatBody } from "../mimoOpenAiCompat";
 
 export interface ProviderProxy {
-  /** Base URL to put into models.json (already includes the provider path). */
+  /**
+   * Base URL to put into models.json: `http://127.0.0.1:<port>/<secret>`. The
+   * secret path segment authenticates every request (the provider SDKs just
+   * append their API path, e.g. `/chat/completions`, after it).
+   */
   baseUrl: string;
   caSource?: string;
   close: () => Promise<void>;
@@ -62,6 +74,44 @@ const CONNECT_TIMEOUT_MS = 10_000;
  */
 const MAX_SOCKETS = 32;
 const MAX_FREE_SOCKETS = 8;
+
+/**
+ * Hard cap on a proxied request body. The body is buffered (MiMo compat has to
+ * rewrite JSON before forwarding), so buffering must stop at the cap: an
+ * oversized upload gets 413 and its tail is discarded, never accumulated.
+ */
+const MAX_BODY_BYTES = 32 * 1024 * 1024;
+
+/**
+ * After the 413 the rest of the upload is drained (discarded, never buffered)
+ * so the response can be delivered cleanly; a client that keeps streaming past
+ * this drain budget is cut off outright.
+ */
+const MAX_OVERFLOW_DRAIN_BYTES = 8 * MAX_BODY_BYTES;
+
+/**
+ * API paths the loopback proxy forwards, after the secret segment is stripped.
+ * Everything else is 404 — the proxy is a chat transport, not an open relay to
+ * the provider with the user's key. Paths here are the ones Pi's provider SDKs
+ * actually request against `baseUrl`:
+ * - `/chat/completions` — openai-completions (OpenAI SDK `completions.create`);
+ * - `/models` — OpenAI SDK model listing / provider availability probe;
+ * - `/v1/chat/completions` — Pi's Mistral streaming path;
+ * - `/v1/messages`, `/v1/messages/count_tokens` — anthropic-messages (Anthropic
+ *   SDK `messages.create` / `countTokens`).
+ */
+const ALLOWED_API_PATHS: ReadonlySet<string> = new Set([
+  "/chat/completions",
+  "/models",
+  "/v1/chat/completions",
+  "/v1/messages",
+  "/v1/messages/count_tokens",
+]);
+
+/** Collapse duplicate slashes so `<secret>//chat` routes like `<secret>/chat`. */
+function normalizePathSlashes(pathname: string): string {
+  return pathname.replace(/\/{2,}/g, "/");
+}
 
 function expandHome(p: string): string {
   return p.startsWith("~") ? path.join(os.homedir(), p.slice(1)) : p;
@@ -127,7 +177,14 @@ function isTrustChainError(error: unknown): boolean {
 
 export function startProviderProxy(options: ProviderProxyOptions): Promise<ProviderProxy> {
   const target = new URL(options.targetBase);
-  const targetPath = target.pathname.replace(/\/+$/, "");
+  // Provider path prefix for the forward (e.g. `/gennadiy/v1`): no trailing
+  // and no duplicate slashes, so request paths join onto it predictably.
+  const targetPath = normalizePathSlashes(target.pathname.replace(/\/+$/, ""));
+  // Per-proxy secret: the loopback port is guessable and any local process can
+  // POST at 127.0.0.1, so the URL itself must carry a credential. 256 random
+  // bits, fresh per proxy (per models.json rebuild), never logged.
+  const secret = crypto.randomBytes(32).toString("hex");
+  const secretPrefix = `/${secret}`;
   const { ca, source } = loadCa(target.hostname, options.caBundlePath);
   // Same switch the other Harbor clients honor (Advanced → Validate TLS).
   const rejectUnauthorized = options.rejectUnauthorized !== false;
@@ -149,9 +206,79 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
   const caAgent = ca ? new https.Agent({ ...poolOptions, ca }) : undefined;
   const storeAgent = new https.Agent({ ...poolOptions });
 
+  /**
+   * Authenticate + allowlist one request URL. Returns the provider-relative
+   * path to forward and the query string, or `undefined` when the request must
+   * be rejected with the generic 404. Duplicate slashes are collapsed first so
+   * both `<secret>/chat/completions` and `<secret>//chat/completions` (a naive
+   * `baseUrl + "/" + path` join in a client) route the same way. The secret
+   * must be a full path segment (`/<secret>/...`) — a longer segment that only
+   * starts with the secret is not a match.
+   */
+  const routeRequest = (
+    rawUrl: string
+  ): { forwardPath: string; search: string } | undefined => {
+    const queryIndex = rawUrl.search(/[?#]/);
+    const rawPath = queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex);
+    const search = queryIndex === -1 ? "" : rawUrl.slice(queryIndex);
+    const cleanPath = normalizePathSlashes(rawPath);
+    if (cleanPath !== secretPrefix && !cleanPath.startsWith(`${secretPrefix}/`)) {
+      return undefined;
+    }
+    const forwardPath = normalizePathSlashes(cleanPath.slice(secretPrefix.length)) || "/";
+    if (!ALLOWED_API_PATHS.has(forwardPath)) return undefined;
+    return { forwardPath, search };
+  };
+
+  /**
+   * Uniform rejection (unknown secret, off-allowlist path, oversized body):
+   * one generic response that reveals nothing — the same 404 whether the
+   * secret is wrong or the path is, so the listener does not confirm its own
+   * existence to a port-scanning process.
+   *
+   * `req.destroy()` runs only once the request has drained AND the response is
+   * flushed: destroying mid-upload resets the socket (close with unread data),
+   * and on macOS that discards a response still sitting unread in the client's
+   * receive queue — the caller would see ECONNRESET instead of the status.
+   * Keeping the socket alive until the drain also stops Node's own premature
+   * `destroySoon()` for `connection: close` responses, which is the same RST.
+   * The request body is discarded, never buffered, so a huge unauthorized
+   * upload costs bandwidth, not memory.
+   */
+  const rejectRequest = (
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    status: number,
+    message: string
+  ): void => {
+    if (res.destroyed) return;
+    const body = Buffer.from(message, "utf8");
+    res.shouldKeepAlive = true;
+    res.writeHead(status, {
+      "content-type": "text/plain",
+      "content-length": body.length,
+      connection: "keep-alive",
+    });
+    let flushed = false;
+    let ended = req.readableEnded;
+    const destroyWhenDone = (): void => {
+      if (flushed && ended && !req.destroyed) req.destroy();
+    };
+    res.end(body, () => {
+      flushed = true;
+      destroyWhenDone();
+    });
+    req.on("end", () => {
+      ended = true;
+      destroyWhenDone();
+    });
+    req.resume();
+  };
+
   const forward = (
     req: http.IncomingMessage,
     res: http.ServerResponse,
+    upstreamPath: string,
     body: Buffer,
     isRetry: boolean
   ): void => {
@@ -191,7 +318,7 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
           if (logged) return;
           logged = true;
           options.log?.(
-            `[proxy] ${req.method} ${targetPath}${req.url} bytes=${body.length} ` +
+            `[proxy] ${req.method} ${upstreamPath} bytes=${body.length} ` +
               `status=${status || "?"} ttfb=${ttfb === undefined ? "-" : ttfb}ms ` +
               `total=${Date.now() - t0}ms${attempt}${extra ? ` ${extra}` : ""}`
           );
@@ -201,7 +328,7 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
           {
             hostname: target.hostname,
             port: target.port || 443,
-            path: targetPath + req.url,
+            path: upstreamPath,
             method: req.method,
             headers: {
               "content-type": req.headers["content-type"] || "application/json",
@@ -220,7 +347,7 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
             if (upstreamRes.statusCode === 401 && !isRetry) {
               upstreamRes.resume();
               emit("401-retry");
-              forward(req, res, body, true);
+              forward(req, res, upstreamPath, body, true);
               return;
             }
             const headers = { ...upstreamRes.headers };
@@ -278,10 +405,13 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
    * `reasoning_content` (even ""). Pi only adds it when the model declares
    * reasoning support, so apply the same body patch the old fetch wrapper did.
    */
-  const applyMiMoCompat = (req: http.IncomingMessage, body: Buffer): Buffer => {
-    if (req.method !== "POST") return body;
-    const pathname = `${targetPath}${req.url || ""}`;
-    if (!/\/chat\/completions\b/i.test(pathname)) return body;
+  const applyMiMoCompat = (
+    method: string | undefined,
+    forwardPath: string,
+    body: Buffer
+  ): Buffer => {
+    if (method !== "POST") return body;
+    if (!/\/chat\/completions\b/i.test(forwardPath)) return body;
     const targetIsMiMo = isMiMoModelOrUrl("", target.href);
     if (!targetIsMiMo) {
       const raw = body.toString("utf8");
@@ -300,11 +430,50 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
   };
 
   const server = http.createServer((req, res) => {
+    // Auth + allowlist first, on the URL alone: an unauthenticated request is
+    // rejected before a single body byte is buffered.
+    const route = routeRequest(req.url || "/");
+    if (!route) {
+      rejectRequest(req, res, 404, "Not Found");
+      return;
+    }
+    // Cheap pre-check for the cap: reject a huge declared upload without
+    // reading a single byte of it. Chunked uploads fall through to the
+    // streaming cap below.
+    const declared = Number(req.headers["content-length"]);
+    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+      rejectRequest(req, res, 413, "Payload Too Large");
+      return;
+    }
+
     const chunks: Buffer[] = [];
-    req.on("data", (chunk) => chunks.push(chunk as Buffer));
+    let received = 0;
+    let overflow = false;
+    req.on("data", (chunk) => {
+      const buffer = chunk as Buffer;
+      received += buffer.length;
+      if (overflow) {
+        // Already rejected: the tail is discarded, never accumulated. Cut a
+        // client that streams past the drain budget outright.
+        if (received > MAX_BODY_BYTES + MAX_OVERFLOW_DRAIN_BYTES) req.destroy();
+        return;
+      }
+      if (received > MAX_BODY_BYTES) {
+        overflow = true;
+        chunks.length = 0;
+        rejectRequest(req, res, 413, "Payload Too Large");
+        return;
+      }
+      chunks.push(buffer);
+    });
     req.on("end", () => {
-      const body = applyMiMoCompat(req, Buffer.concat(chunks));
-      forward(req, res, body, false);
+      if (overflow) return;
+      const body = applyMiMoCompat(req.method, route.forwardPath, Buffer.concat(chunks));
+      forward(req, res, `${targetPath}${route.forwardPath}${route.search}`, body, false);
+    });
+    req.on("error", () => {
+      // Client aborted mid-upload; nothing to answer on a dead socket.
+      if (!res.headersSent) res.destroy();
     });
   });
 
@@ -317,7 +486,7 @@ export function startProviderProxy(options: ProviderProxyOptions): Promise<Provi
         return;
       }
       resolve({
-        baseUrl: `http://127.0.0.1:${address.port}`,
+        baseUrl: `http://127.0.0.1:${address.port}/${secret}`,
         caSource: source,
         close: () =>
           new Promise<void>((done) => {

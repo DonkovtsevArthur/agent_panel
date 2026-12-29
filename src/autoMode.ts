@@ -5,24 +5,35 @@
  * looksLike* helpers. No LLM call, no latency. Order matters:
  *   1. Build handoff ([[harbor:implement_plan]]) → always agent.
  *   2. Plan intent («составь план», «как лучше реализовать», "draft a plan") → plan.
- *   3. Russian imperative («добавь», «исправь»…) → agent. Imperative mood is
+ *   3. Shell / VCS forensics (git log, «на какие версии мы меняли?»,
+ *      "who changed this?") → agent, checked BEFORE the question rules:
+ *      Ask/Plan only get READ_ONLY_TOOLS (read/grep/ls, no bash), so a
+ *      question that needs command output must not land in Ask — the model
+ *      would answer "no shell in Ask mode" instead of running the read-only
+ *      command. Agent is a superset for answers, so the over-routing is safe.
+ *   4. Russian imperative («добавь», «исправь»…) → agent. Imperative mood is
  *      unambiguous in Russian, so it wins over a question frame
  *      («почему падает и почини?» is a fix request).
- *   4. Question frame at sentence start («как/почему/what/how…») → ask.
- *   5. Russian collaborative offer («поменяем на 30?», «давай обновим») →
+ *   5. Polite request («можешь починить?», «не мог бы ты добавить…?»,
+ *      "can you fix…?") → agent: the trailing "?" is politeness, not a
+ *      question. A polite EXPLAIN («можешь объяснить…?», "could you
+ *      describe…?") → ask. Anchored at the start so capability questions
+ *      («что ты можешь сделать?», "what can you do?") stay questions.
+ *   6. Continuation of the previous turn (context — AutoModeContext):
+ *      «и тесты», «а по второму модулю?», «продолжи» inherit the engine the
+ *      previous turn resolved to, instead of the "?"→ask rule. Inherited
+ *      engine is agent/plan only: an elliptical fragment may mean "do it
+ *      too", and ask cannot edit. «продолжи» also inherits ask (a request to
+ *      keep explaining is read-only).
+ *   7. Question frame at sentence start («как/почему/what/how…») → ask.
+ *   8. Russian collaborative offer («поменяем на 30?», «давай обновим») →
  *      agent. Action requests even with a trailing "?"; checked after the
  *      question frame so «как обновим?» stays a question.
- *   6. English imperative verb → agent (checked after the question frame so
+ *   9. English imperative verb → agent (checked after the question frame so
  *      "how do I run tests?" stays a question).
- *   7. Explain / definition verbs («объясни», "explain") → ask.
- *   8. Trailing "?" → ask.
- *   8a. Shell / VCS forensics (git log, «на какие версии мы меняли?»,
- *       "who changed this?") → agent, checked BEFORE the question rules:
- *       Ask/Plan only get READ_ONLY_TOOLS (read/grep/ls, no bash), so a
- *       question that needs command output must not land in Ask — the model
- *       would answer "no shell in Ask mode" instead of running the read-only
- *       command. Agent is a superset for answers, so the over-routing is safe.
- *   9. Fallback → agent (in a coding panel an ambiguous prompt usually means
+ *  10. Explain / definition verbs («объясни», "explain") → ask.
+ *  11. Trailing "?" → ask.
+ *  12. Fallback → agent (in a coding panel an ambiguous prompt usually means
  *      "do it"; agent can still answer a question, ask cannot edit).
  *
  * Cyrillic notes: JS `\b` is ASCII-only, so Russian patterns rely on the
@@ -45,6 +56,9 @@ const PLAN_INTENT_RE = new RegExp(
     // «сначала (по)строй/посторой план…» — plan-first request, typo-tolerant.
     "сначала\\s+[а-яё]+(?:й|ь|и)(?:те)?\\s+(?:мне\\s+)?план",
     "план[а-яё]*\\s+(?:реализации|рефакторинга|миграции|работ|действий|изменений|тестирования|переделки)",
+    // «спланируй миграцию», «давай спланировать релиз», «планируй работу над …»
+    // (только глагольные формы — «планировщик/планирование» остаются вопросом).
+    "(?:спланировать|планировать|спланируй(?:те)?|планируй(?:те)?|спланируем|спланируете)(?![а-яё])",
     // «как (лучше) реализовать/сделать/добавить…» — how-to-BUILD questions.
     "(?:как|каким\\s+образом)\\s+(?:лучше\\s+|правильнее\\s+|нам\\s+)?(?:реализовать|сделать|построить|организовать|спроектировать|добавить|создать|написать|переписать|рефакторить|мигрировать|протестировать)",
     "(?:предложи|подскажи)\\s+(?:план|подход|подходы|варианты?\\s+реализации)",
@@ -84,8 +98,17 @@ const SHELL_NEED_RE = new RegExp(
     "(?:какие|на\\s+какие|сколько)\\s+верси",
     // «покажи/выведи вывод, лог, результат» — read-only, but needs bash.
     "(?:покажи|выведи|приведи|дай)\\s+(?:мне\\s+)?(?:вывод|лог|результат|итог)",
+    // «что изменилось/появилось в ветке, PR?», «какие изменения в main?» —
+    // git diff/status work, not a concept question.
+    "что\\s+изменил[а-яё]*",
+    "что\\s+появил[а-яё]*",
+    "каки[ея]\\s+изменени",
+    "что\\s+нового\\s+(?:в|на|с)(?![а-яё])",
+    // «покажи diff», «объясни этот diff» — jargon that means a real diff.
+    "\\bdiff\\b",
     // EN history / forensics.
     "\\b(?:who|when|what|which)\\s+(?:last\\s+)?(?:changed|modified|updated|committed|touched|bumped|removed|added)\\b",
+    "\\bwhat(?:'s|\\s+is)?\\s+new\\s+(?:in|on|since)\\b",
     "\\b(?:commit|version|change)\\s+history\\b",
     "\\bchangelog\\b",
     "\\bblame\\b",
@@ -126,6 +149,70 @@ const EXPLAIN_RE = new RegExp(
   ].join("|"),
   "i"
 );
+
+/**
+ * Polite request forms: the trailing "?" is politeness, not a question
+ * («можешь починить импорт?», «не мог бы ты добавить тесты?», "can you fix
+ * the bug?") → agent. Anchored at the sentence start (a greeting / «и, а, ну»
+ * / «пожалуйста» prefix allowed) so capability questions stay questions:
+ * «что ты можешь сделать?» / "what can you do?" ask about the model, they do
+ * not ask the model to do anything.
+ */
+const POLITE_REQUEST_RE = new RegExp(
+  [
+    // RU: «можешь/можете (ли) … + инфинитив (на -ть)».
+    "^(?:привет[\\s,!]+|здравствуй(?:те)?[\\s,!]+)?(?:скажи[\\s,]+)?(?:и\\s+|а\\s+|ну\\s+)?(?:пожалуйста[\\s,]+)?(?:можешь|можете)(?:\\s+ли)?[^?!.]{0,40}?[а-яё]+ть",
+    // RU: «не мог(ли) бы (ты/вы) … + инфинитив» («бы» required — «не могу
+    // понять, что такое X?» is a statement/question, not a request).
+    "^(?:и\\s+|а\\s+)?не\\s+мог(?:ли)?\\s+бы[^?!.]{0,40}?[а-яё]+ть",
+    // EN: "can/could/would/will you (please) + verb".
+    "^(?:hi[\\s,!]+|hello[\\s,!]+)?(?:so\\s+|and\\s+|then\\s+|please\\s+)?(?:can|could|would|will)\\s+you\\b[^?!.]{0,40}?[a-z]+",
+  ].join("|"),
+  "i"
+);
+
+/** Polite form that asks for an explanation, not for work → ask. */
+const POLITE_EXPLAIN_RE = new RegExp(
+  [
+    "(?:объяснить|рассказать|сказать|описать|пояснить|разъяснить)",
+    "\\b(?:explain|describe|tell\\s+me|walk\\s+me\\s+through|clarify)\\b",
+  ].join("|"),
+  "i"
+);
+
+/**
+ * Explicit continuation markers — anaphoric topic follow-ups that reference
+ * the previous turn's work («(а/и) (что/как) насчёт кэша?», «и тесты тоже»,
+ * "what about the parser?"). Checked before the question frame: the user
+ * keeps working on the same thing, so the engine is inherited.
+ */
+const FOLLOWUP_MARKER_RE = new RegExp(
+  [
+    // RU «насчёт …».
+    "^(?:и|а|ну)?[\\s,]*(?:что|как)?[\\s,]*насч[её]т",
+    // EN topic pivots.
+    "^(?:what|how)\\s+about\\b",
+    "^same\\s+(?:for|with|here|on)\\b",
+    // RU «тоже/аналогично» — JS `\\b` ASCII-only, поэтому морфологический
+    // гард, а не словесная граница (см. шапку файла).
+    "(?:^|[^а-яё])(?:тоже|аналогично)(?![а-яё])",
+    "то\\s+же\\s+самое",
+    "\\blikewise\\b",
+  ].join("|"),
+  "i"
+);
+
+/**
+ * Short elliptical continuation («и тесты», «а по второму модулю?»,
+ * «теперь версию»): a connective opener with no question / explain word after
+ * it — the fragment stands for a whole request understood from the previous
+ * turn. A question word after the connective («а почему удалил?»,
+ * «и объясни про X») is a real question/explanation and falls through.
+ */
+const FOLLOWUP_ELLIPSIS_RE =
+  /^(?:и|а|ну|теперь|потом|дальше|затем|кстати|также)(?:\s+|,\s*)/i;
+const FOLLOWUP_QUESTIONISH_RE =
+  /(?:^|[\s,])(?:почему|зачем|как(?:ой|ая|ое|ие|ими|ом|ую|их)?|что|где|когда|кто|кому|кого|сколько|чему|кем|чей|чья|чь[её]|чьи|объясни(?:те)?|расскажи(?:те)?|опиши(?:те)?|поясни(?:те)?|why|how|what|where|when|who|whom|whose|which|explain|describe)(?![а-яё])/i;
 
 /** Tracker key like «ASUIP-3215» — a whole task, never a one-liner. */
 const ISSUE_KEY_RE = /\b[A-Z][A-Z0-9]+-\d+\b/;
@@ -234,8 +321,82 @@ export function needsVerifyNudge(userText: string): boolean {
   return true;
 }
 
+/**
+ * Conversation context for the Auto picker: what the previous turn was.
+ * Hosts derive it from the UI transcript via {@link previousUserTurn} — at
+ * resolve time the current user bubble is either not pushed yet (normal send)
+ * or already pushed (edit / regenerate), the helper handles both.
+ */
+export interface AutoModeContext {
+  /** Text of the previous user turn (the one before the resolved message). */
+  prevUserText?: string;
+  /**
+   * Engine the previous turn resolved to. UiMessage.autoResolvedMode when the
+   * picker was on auto; otherwise derived from prevUserText.
+   */
+  prevResolvedMode?: AutoResolvedModeId;
+}
+
+function normalizedCompareText(value: unknown): string {
+  return String(value || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+function asResolvedMode(value: unknown): AutoResolvedModeId | "" {
+  const id = String(value || "")
+    .trim()
+    .toLowerCase();
+  return id === "agent" || id === "plan" || id === "ask" ? id : "";
+}
+
+/**
+ * Previous user turn (text + engine) from a UI transcript. The message being
+ * resolved may already be the last user bubble (edit / regenerate pushes it
+ * before the run) — skip at most one trailing bubble equal to `currentText`.
+ */
+export function previousUserTurn(
+  messages:
+    | ReadonlyArray<{
+        role?: string;
+        text?: string;
+        autoResolvedMode?: string;
+      }>
+    | undefined,
+  currentText?: string
+): AutoModeContext {
+  const list = Array.isArray(messages) ? messages : [];
+  const current = normalizedCompareText(currentText);
+  let skippedCurrent = false;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const msg = list[i];
+    if (msg?.role !== "user") {
+      continue;
+    }
+    const text = normalizedCompareText(msg.text);
+    if (!text) {
+      continue;
+    }
+    if (current && text === current && !skippedCurrent) {
+      skippedCurrent = true;
+      continue;
+    }
+    const prevUserText = String(msg.text || "");
+    return {
+      prevUserText,
+      prevResolvedMode:
+        asResolvedMode(msg.autoResolvedMode) || resolveAutoMode(prevUserText),
+    };
+  }
+  return {};
+}
+
 /** Resolve the Auto picker choice into a concrete engine id for one turn. */
-export function resolveAutoMode(userText: string): AutoResolvedModeId {
+export function resolveAutoMode(
+  userText: string,
+  context?: AutoModeContext
+): AutoResolvedModeId {
   const text = String(userText || "")
     .replace(/\s+/g, " ")
     .trim();
@@ -255,6 +416,34 @@ export function resolveAutoMode(userText: string): AutoResolvedModeId {
   }
   if (RU_IMPERATIVE_RE.test(text)) {
     return "agent";
+  }
+  // Polite request («можешь починить?», "can you fix?") is work, not a
+  // question — but a polite explain («можешь объяснить…?») stays ask.
+  if (POLITE_REQUEST_RE.test(text)) {
+    return POLITE_EXPLAIN_RE.test(text) ? "ask" : "agent";
+  }
+  // Continuation of the previous turn's work inherits its engine instead of
+  // the "?"→ask rule («и тесты», «а по второму модулю?», «продолжи»). Never
+  // inherits ask for elliptical fragments — "do it too" is agent/plan work;
+  // «продолжи» may inherit ask (keep explaining is read-only).
+  const prevMode: AutoResolvedModeId | "" =
+    context?.prevResolvedMode ||
+    (context?.prevUserText ? resolveAutoMode(context.prevUserText) : "");
+  if (prevMode) {
+    const isContinue = CONTINUE_RE.test(text);
+    const isFollowUp =
+      FOLLOWUP_MARKER_RE.test(text) ||
+      (FOLLOWUP_ELLIPSIS_RE.test(text) &&
+        text.length <= 160 &&
+        !FOLLOWUP_QUESTIONISH_RE.test(text));
+    // «продолжи» keeps the thread's engine whatever it was (a follow-up
+    // explanation resumes in ask too); elliptical fragments inherit agent/plan.
+    if (isContinue) {
+      return prevMode;
+    }
+    if (isFollowUp && (prevMode === "agent" || prevMode === "plan")) {
+      return prevMode;
+    }
   }
   if (QUESTION_FRAME_RE.test(text)) {
     return "ask";

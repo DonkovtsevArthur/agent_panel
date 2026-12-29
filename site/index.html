@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark" data-lvl="soft">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Harbor Agents — Гавань агентов · локальная панель ИИ-агентов для VS Code</title>
+<meta name="description" content="Harbor Agents — локальная панель ИИ-агентов для VS Code и WebStorm: ваш собственный OpenAI-compatible API, приватность по умолчанию, субагенты, MCP, Worktree Sessions и Harbor Desktop.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ─────────────────────────────────────────────────────────────
+   Цветовая схема — те же токены, что и в панели Harbor Agents
+   (Settings → Внешний вид): спокойная / умеренная × тёмная / светлая.
+   ───────────────────────────────────────────────────────────── */
+:root {
+  --grad: linear-gradient(115deg, #7a92bd 0%, #7c86bd 55%, #9285b8 100%);
+  --grad-stop: linear-gradient(115deg, #b28c94 0%, #a986ab 100%);
+  --grad-tint: linear-gradient(115deg, rgba(122,146,189,.12), rgba(146,133,184,.14));
+  --glow: 0 6px 18px rgba(110,125,180,.13);
+  --glow-strong: 0 14px 40px rgba(110,125,180,.18);
+  --accent-1: #7a92bd;
+  --accent-2: #9285b8;
+  --c-read: #6f93b4;
+  --c-edit: #6da08a;
+  --c-bash: #b39a66;
+  --c-mcp: #9082bd;
+  --c-web: #6c9fb0;
+  --c-sub: #8f86c2;
+  --c-ok: #6da08a;
+
+  --radius: 20px;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html[data-lvl="mid"] {
+  --grad: linear-gradient(115deg, #4f86c4 0%, #5f77cf 52%, #8a6ec8 100%);
+  --grad-stop: linear-gradient(115deg, #c9808d 0%, #a974b4 100%);
+  --grad-tint: linear-gradient(115deg, rgba(79,134,196,.15), rgba(138,110,200,.17));
+  --glow: 0 8px 24px rgba(90,110,190,.26);
+  --glow-strong: 0 18px 52px rgba(90,110,190,.32);
+  --accent-1: #4f86c4;
+  --accent-2: #8a6ec8;
+  --c-read: #4b93c2;
+  --c-edit: #3fa07c;
+  --c-bash: #c99b3f;
+  --c-mcp: #8a72d6;
+  --c-web: #46a3b8;
+  --c-sub: #7f6fd0;
+  --c-ok: #3fa07c;
+}
+
+html[data-theme="dark"] {
+  --bg: #12141c;
+  --bg-soft: #171a23;
+  --panel: rgba(255,255,255,.035);
+  --panel-strong: rgba(255,255,255,.06);
+  --stroke: rgba(255,255,255,.09);
+  --stroke-strong: rgba(255,255,255,.16);
+  --text: #e6eaf2;
+  --text-dim: rgba(230,234,242,.7);
+  --text-faint: rgba(230,234,242,.46);
+  --aura-a: rgba(122,146,189,.15);
+  --aura-b: rgba(146,133,184,.13);
+  color-scheme: dark;
+}
+
+html[data-theme="light"] {
+  --bg: #f4f6fa;
+  --bg-soft: #ffffff;
+  --panel: rgba(28,35,51,.035);
+  --panel-strong: rgba(28,35,51,.06);
+  --stroke: rgba(28,35,51,.11);
+  --stroke-strong: rgba(28,35,51,.2);
+  --text: #1c2333;
+  --text-dim: rgba(28,35,51,.72);
+  --text-faint: rgba(28,35,51,.5);
+  --aura-a: rgba(109,135,171,.16);
+  --aura-b: rgba(134,118,168,.13);
+  color-scheme: light;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  transition: background .35s ease, color .35s ease;
+}
+::selection { background: color-mix(in srgb, var(--accent-1) 35%, transparent); }
+
+/* ── фон: спокойное сияние + сетка ─────────────────────────── */
+.aurora { position: fixed; inset: 0; z-index: -2; overflow: hidden;
+  background:
+    radial-gradient(1100px 520px at 82% -12%, var(--aura-a), transparent 62%),
+    radial-gradient(880px 460px at 8% 12%, var(--aura-b), transparent 62%),
+    var(--bg);
+}
+.aurora .orb { position: absolute; border-radius: 50%; filter: blur(100px); opacity: .22; animation: drift 30s ease-in-out infinite alternate; }
+.orb-1 { width: 560px; height: 560px; background: var(--accent-1); top: -180px; left: -140px; }
+.orb-2 { width: 620px; height: 620px; background: var(--accent-2); top: 4%; right: -240px; animation-delay: -10s; }
+@keyframes drift {
+  0% { transform: translate3d(0,0,0) scale(1); }
+  100% { transform: translate3d(36px,-26px,0) scale(1.06); }
+}
+.grid-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--text) 4%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--text) 4%, transparent) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 100% 70% at 50% 0%, #000 30%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 100% 70% at 50% 0%, #000 30%, transparent 78%);
+}
+
+/* ── типографика ───────────────────────────────────────────── */
+.wrap { width: min(1180px, 92vw); margin: 0 auto; }
+section { position: relative; padding: 110px 0; }
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 12.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase;
+  color: var(--accent-1);
+  background: color-mix(in srgb, var(--accent-1) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-1) 26%, transparent);
+  border-radius: 999px; padding: 7px 16px;
+}
+h1, h2, h3 { letter-spacing: -.025em; line-height: 1.12; }
+.grad-text { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* ── переключатели «Внешний вид» ───────────────────────────── */
+.look-bar {
+  position: fixed; right: 18px; bottom: 18px; z-index: 60;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-soft) 82%, transparent);
+  border: 1px solid var(--stroke);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--glow);
+  font-size: 12px; color: var(--text-faint);
+}
+.look-bar .seg { display: inline-flex; border: 1px solid var(--stroke); border-radius: 9px; overflow: hidden; }
+.look-bar .seg button {
+  border: 0; background: transparent; color: var(--text-dim);
+  font: inherit; font-size: 12px; padding: 5px 11px; cursor: pointer;
+}
+.look-bar .seg button + button { border-left: 1px solid var(--stroke); }
+.look-bar .seg button.is-active {
+  background: var(--grad-tint); color: var(--text); font-weight: 650;
+}
+
+/* ── nav ───────────────────────────────────────────────────── */
+header { position: fixed; top: 0; left: 0; right: 0; z-index: 50; transition: .35s; }
+header.scrolled {
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  border-bottom: 1px solid var(--stroke);
+}
+.nav { display: flex; align-items: center; justify-content: space-between; height: 72px; }
+.logo { display: flex; align-items: center; gap: 11px; font-weight: 800; font-size: 18px; text-decoration: none; color: var(--text); }
+.logo-mark {
+  width: 36px; height: 36px; border-radius: 11px; background: var(--grad);
+  display: grid; place-items: center; box-shadow: var(--glow);
+}
+.logo-mark svg { width: 20px; height: 20px; }
+.nav-links { display: flex; gap: 30px; align-items: center; }
+.nav-links a { color: var(--text-dim); text-decoration: none; font-size: 14.5px; font-weight: 500; transition: .2s; }
+.nav-links a:hover { color: var(--text); }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+  padding: 13px 26px; border-radius: 14px; font-weight: 650; font-size: 15px;
+  text-decoration: none; cursor: pointer; border: none; transition: .25s; white-space: nowrap;
+}
+.btn-primary { background: var(--grad); color: #fff; box-shadow: var(--glow); }
+.btn-primary:hover { transform: translateY(-2px); box-shadow: var(--glow-strong); }
+.btn-ghost { background: var(--panel); color: var(--text); border: 1px solid var(--stroke-strong); }
+.btn-ghost:hover { background: var(--panel-strong); transform: translateY(-2px); }
+.btn-sm { padding: 10px 20px; font-size: 14px; border-radius: 12px; }
+.nav-cta { display: flex; gap: 12px; align-items: center; }
+
+/* ── hero ──────────────────────────────────────────────────── */
+.hero { padding: 190px 0 120px; text-align: center; }
+.hero h1 { font-size: clamp(42px, 7vw, 84px); font-weight: 900; margin: 26px 0 24px; }
+.hero p.lead { font-size: clamp(17px, 2.1vw, 21px); color: var(--text-dim); max-width: 720px; margin: 0 auto 40px; font-weight: 450; }
+.hero-cta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+.hero-note { margin-top: 18px; font-size: 13.5px; color: var(--text-faint); }
+.pills { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 56px; }
+.pill {
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px;
+  background: var(--panel); border: 1px solid var(--stroke); font-size: 13.5px; color: var(--text-dim); font-weight: 550;
+}
+.pill b { color: var(--text); font-weight: 700; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c-ok); box-shadow: 0 0 10px var(--c-ok); }
+
+/* ── окно продукта ─────────────────────────────────────────── */
+.hero-window {
+  margin: 72px auto 0; max-width: 980px; border-radius: 22px; overflow: hidden;
+  border: 1px solid var(--stroke-strong);
+  background: color-mix(in srgb, var(--bg-soft) 82%, transparent);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--glow-strong);
+  text-align: left;
+}
+.window-bar { display: flex; align-items: center; gap: 8px; padding: 13px 18px; border-bottom: 1px solid var(--stroke); background: var(--panel); }
+.tl { width: 11px; height: 11px; border-radius: 50%; opacity: .55; }
+.tl.r { background: var(--c-bash); } .tl.y { background: var(--c-edit); } .tl.g { background: var(--c-read); }
+.window-title { margin-left: 12px; font-family: var(--mono); font-size: 12px; color: var(--text-faint); }
+.window-body { display: grid; grid-template-columns: 230px 1fr; min-height: 330px; }
+.mock-side { border-right: 1px solid var(--stroke); padding: 18px 14px; font-size: 12.5px; color: var(--text-dim); }
+.mock-agent { display: flex; align-items: center; gap: 9px; padding: 9px 11px; border-radius: 11px; margin-bottom: 6px; }
+.mock-agent.active {
+  background: var(--grad-tint); color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--accent-1) 32%, transparent);
+}
+.mock-avatar { width: 22px; height: 22px; border-radius: 7px; background: var(--grad); flex: none; }
+.mock-chat { padding: 24px 28px; display: flex; flex-direction: column; gap: 16px; }
+.bubble { max-width: 82%; padding: 13px 17px; border-radius: 15px; font-size: 13.5px; line-height: 1.65; }
+.bubble.user {
+  align-self: flex-end; background: var(--grad-tint);
+  border: 1px solid color-mix(in srgb, var(--accent-1) 26%, transparent);
+}
+.bubble.bot {
+  align-self: flex-start; background: var(--panel);
+  border: 1px solid var(--stroke); color: var(--text-dim);
+}
+.bubble code {
+  font-family: var(--mono); font-size: 12px; padding: 2px 7px; border-radius: 6px;
+  background: color-mix(in srgb, var(--c-read) 13%, transparent); color: var(--c-read);
+}
+.tool-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.tool-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-family: var(--mono); font-size: 10.5px; padding: 3px 9px; border-radius: 8px;
+}
+.tool-chip .k { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.chip-read  { background: color-mix(in srgb, var(--c-read) 11%, transparent); border: 1px solid color-mix(in srgb, var(--c-read) 26%, transparent); color: var(--c-read); }
+.chip-edit  { background: color-mix(in srgb, var(--c-edit) 11%, transparent); border: 1px solid color-mix(in srgb, var(--c-edit) 26%, transparent); color: var(--c-edit); }
+.chip-bash  { background: color-mix(in srgb, var(--c-bash) 11%, transparent); border: 1px solid color-mix(in srgb, var(--c-bash) 26%, transparent); color: var(--c-bash); }
+.chip-mcp   { background: color-mix(in srgb, var(--c-mcp) 12%, transparent); border: 1px solid color-mix(in srgb, var(--c-mcp) 28%, transparent); color: var(--c-mcp); }
+.typing { align-self: flex-start; display: inline-flex; gap: 5px; align-items: center; padding: 13px 17px; border-radius: 15px; background: var(--panel); border: 1px solid var(--stroke); }
+.typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-1); opacity: .5; animation: blink 1.2s infinite; }
+.typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%,100% { opacity: .25; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
+
+/* ── Harbor Desktop: настоящие скриншоты ───────────────────── */
+.desktop-hero-shot {
+  margin-top: 46px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--stroke-strong);
+  box-shadow: var(--glow-strong);
+  background: var(--bg-soft);
+}
+.desktop-hero-shot img { display: block; width: 100%; height: auto; }
+.desktop-row { display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px; margin-top: 18px; align-items: stretch; }
+.desktop-shot {
+  border-radius: 16px; overflow: hidden;
+  border: 1px solid var(--stroke);
+  box-shadow: var(--glow);
+  background: var(--bg-soft);
+}
+.desktop-shot img { display: block; width: 100%; height: auto; }
+.desktop-caption { margin-top: 12px; font-size: 12.5px; color: var(--text-faint); text-align: center; }
+.desktop-notes { display: flex; flex-direction: column; gap: 12px; }
+.desktop-note {
+  padding: 18px 20px; border-radius: 14px;
+  background: var(--panel); border: 1px solid var(--stroke);
+}
+.desktop-note b { font-size: 15px; }
+.desktop-note p { color: var(--text-dim); font-size: 13.5px; margin-top: 4px; }
+.desktop-note code { font-family: var(--mono); font-size: 12.5px; color: var(--c-read); }
+
+/* ── stats ─────────────────────────────────────────────────── */
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
+.stat { padding: 30px 26px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--stroke); transition: .3s; }
+.stat:hover { transform: translateY(-4px); border-color: var(--stroke-strong); background: var(--panel-strong); }
+.stat .num { font-size: 36px; font-weight: 850; letter-spacing: -.03em; }
+.stat .lbl { color: var(--text-dim); font-size: 14px; margin-top: 6px; }
+
+/* ── секции ────────────────────────────────────────────────── */
+.sec-head { max-width: 720px; margin-bottom: 56px; }
+.sec-head.center { margin-left: auto; margin-right: auto; text-align: center; }
+.sec-head h2 { font-size: clamp(30px, 4.4vw, 50px); font-weight: 850; margin: 20px 0 16px; }
+.sec-head p { color: var(--text-dim); font-size: 17.5px; }
+
+/* ── bento ─────────────────────────────────────────────────── */
+.bento { display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; }
+.card {
+  position: relative; overflow: hidden; border-radius: var(--radius);
+  background: var(--panel); border: 1px solid var(--stroke);
+  padding: 30px; transition: transform .35s, border-color .35s, background .35s;
+}
+.card::before {
+  content: ""; position: absolute; inset: 0; opacity: 0; transition: opacity .4s; pointer-events: none;
+  background: radial-gradient(420px circle at var(--mx,50%) var(--my,50%), color-mix(in srgb, var(--accent-1) 12%, transparent), transparent 62%);
+}
+.card:hover { transform: translateY(-5px); border-color: var(--stroke-strong); background: var(--panel-strong); }
+.card:hover::before { opacity: 1; }
+.card .icon {
+  width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; margin-bottom: 18px;
+  background: var(--grad-tint); border: 1px solid color-mix(in srgb, var(--accent-1) 26%, transparent);
+  font-size: 21px;
+}
+.card h3 { font-size: 19.5px; font-weight: 750; margin-bottom: 10px; }
+.card p { color: var(--text-dim); font-size: 14.5px; line-height: 1.72; }
+.c-4 { grid-column: span 4; } .c-3 { grid-column: span 3; } .c-2 { grid-column: span 2; }
+.card.feature-big { padding: 38px; }
+.card.feature-big h3 { font-size: 24px; }
+.tag-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.tag { font-size: 11.5px; font-weight: 650; letter-spacing: .04em; padding: 5px 12px; border-radius: 999px; }
+.tag.t-read { background: color-mix(in srgb, var(--c-read) 11%, transparent); border: 1px solid color-mix(in srgb, var(--c-read) 26%, transparent); color: var(--c-read); }
+.tag.t-edit { background: color-mix(in srgb, var(--c-edit) 11%, transparent); border: 1px solid color-mix(in srgb, var(--c-edit) 26%, transparent); color: var(--c-edit); }
+.tag.t-mcp  { background: color-mix(in srgb, var(--c-mcp) 12%, transparent); border: 1px solid color-mix(in srgb, var(--c-mcp) 28%, transparent); color: var(--c-mcp); }
+.tag.t-bash { background: color-mix(in srgb, var(--c-bash) 11%, transparent); border: 1px solid color-mix(in srgb, var(--c-bash) 26%, transparent); color: var(--c-bash); }
+
+/* ── что нового ────────────────────────────────────────────── */
+.new-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+.new-card {
+  position: relative; overflow: hidden; border-radius: var(--radius); padding: 34px;
+  background: linear-gradient(150deg, var(--panel-strong), var(--panel));
+  border: 1px solid var(--stroke); transition: .35s;
+}
+.new-card:hover { transform: translateY(-5px); border-color: var(--stroke-strong); }
+.new-card .glow { position: absolute; width: 240px; height: 240px; border-radius: 50%; filter: blur(70px); opacity: .16; right: -70px; top: -70px; }
+.new-card .badge {
+  display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 700;
+  letter-spacing: .1em; text-transform: uppercase; padding: 6px 13px; border-radius: 999px; margin-bottom: 18px;
+}
+.new-card h3 { font-size: 22px; font-weight: 800; margin-bottom: 12px; }
+.new-card p { color: var(--text-dim); font-size: 14.5px; line-height: 1.72; }
+.code-chip {
+  display: inline-block; margin-top: 18px; font-family: var(--mono); font-size: 13px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  border: 1px solid var(--stroke); border-radius: 11px; padding: 10px 16px; color: var(--c-read);
+}
+
+/* ── режимы ────────────────────────────────────────────────── */
+.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.mode { padding: 32px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--stroke); transition: .3s; }
+.mode:hover { transform: translateY(-4px); border-color: var(--stroke-strong); }
+.mode .m-icon { font-size: 26px; margin-bottom: 14px; }
+.mode h3 { font-size: 19px; margin-bottom: 8px; }
+.mode .m-role { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 14px; }
+.mode p { color: var(--text-dim); font-size: 14px; }
+.m-agent { color: var(--c-sub); }
+.m-plan { color: var(--c-bash); }
+.m-ask { color: var(--c-ok); }
+
+/* ── приватность ───────────────────────────────────────────── */
+.privacy {
+  border-radius: 28px; padding: 64px; position: relative; overflow: hidden;
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--accent-1) 10%, transparent),
+    color-mix(in srgb, var(--accent-2) 10%, transparent) 55%,
+    color-mix(in srgb, var(--c-sub) 8%, transparent));
+  border: 1px solid var(--stroke-strong);
+}
+.privacy .inner { position: relative; z-index: 1; display: grid; grid-template-columns: 1.1fr 1fr; gap: 52px; align-items: center; }
+.privacy h2 { font-size: clamp(28px, 3.6vw, 42px); font-weight: 850; margin: 18px 0 18px; }
+.privacy p { color: var(--text-dim); font-size: 16.5px; }
+.priv-list { display: flex; flex-direction: column; gap: 12px; }
+.priv-item { display: flex; gap: 13px; align-items: flex-start; padding: 15px 18px; border-radius: 15px; background: color-mix(in srgb, var(--bg) 55%, transparent); border: 1px solid var(--stroke); }
+.priv-item .check {
+  width: 22px; height: 22px; flex: none; border-radius: 7px; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--c-ok) 16%, transparent); color: var(--c-ok);
+  font-size: 13px; font-weight: 800; margin-top: 2px;
+}
+.priv-item b { font-size: 14.5px; font-weight: 700; }
+.priv-item span { display: block; color: var(--text-dim); font-size: 13px; line-height: 1.6; }
+
+/* ── быстрый старт ─────────────────────────────────────────── */
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; counter-reset: step; }
+.step { position: relative; padding: 32px 26px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--stroke); }
+.step::before {
+  counter-increment: step; content: "0" counter(step);
+  font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--accent-1);
+  display: inline-block; margin-bottom: 14px; letter-spacing: .12em;
+}
+.step h3 { font-size: 16.5px; margin-bottom: 9px; }
+.step p { color: var(--text-dim); font-size: 13.5px; line-height: 1.7; }
+.step code { font-family: var(--mono); font-size: 12px; background: color-mix(in srgb, var(--c-read) 11%, transparent); color: var(--c-read); padding: 2px 7px; border-radius: 6px; }
+
+/* ── CTA ───────────────────────────────────────────────────── */
+.cta {
+  text-align: center; border-radius: 28px; padding: 80px 40px; position: relative; overflow: hidden;
+  background:
+    radial-gradient(700px 320px at 50% 0%, color-mix(in srgb, var(--accent-1) 16%, transparent), transparent 70%),
+    var(--panel);
+  border: 1px solid var(--stroke-strong);
+}
+.cta h2 { font-size: clamp(30px, 4.6vw, 52px); font-weight: 900; margin-bottom: 18px; }
+.cta p { color: var(--text-dim); font-size: 17.5px; max-width: 560px; margin: 0 auto 34px; }
+
+/* ── footer ────────────────────────────────────────────────── */
+footer { border-top: 1px solid var(--stroke); padding: 52px 0 42px; margin-top: 40px; }
+.foot { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; }
+.foot p { color: var(--text-faint); font-size: 13.5px; }
+.foot-links { display: flex; gap: 24px; }
+.foot-links a { color: var(--text-dim); text-decoration: none; font-size: 13.5px; transition: .2s; }
+.foot-links a:hover { color: var(--text); }
+
+/* ── reveal ────────────────────────────────────────────────── */
+.reveal { opacity: 0; transform: translateY(26px); transition: opacity .8s cubic-bezier(.2,.7,.2,1), transform .8s cubic-bezier(.2,.7,.2,1); }
+.reveal.visible { opacity: 1; transform: none; }
+
+/* ── responsive ────────────────────────────────────────────── */
+@media (max-width: 960px) {
+  .bento { grid-template-columns: repeat(2, 1fr); }
+  .c-4, .c-3, .c-2 { grid-column: span 1; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .new-grid { grid-template-columns: 1fr; }
+  .modes { grid-template-columns: 1fr; }
+  .privacy .inner { grid-template-columns: 1fr; }
+  .steps { grid-template-columns: repeat(2, 1fr); }
+  .window-body { grid-template-columns: 1fr; }
+  .mock-side { display: none; }
+  .nav-links { display: none; }
+}
+@media (max-width: 620px) {
+  section { padding: 78px 0; }
+  .hero { padding: 150px 0 80px; }
+  .bento, .stats, .steps { grid-template-columns: 1fr; }
+  .privacy { padding: 36px 24px; }
+  .cta { padding: 56px 22px; }
+  .look-bar { left: 12px; right: 12px; justify-content: center; }
+}
+</style>
+</head>
+<body>
+
+<div class="aurora"><div class="orb orb-1"></div><div class="orb orb-2"></div></div>
+<div class="grid-bg"></div>
+
+<!-- ============ NAV ============ -->
+<header id="hdr">
+  <div class="wrap nav">
+    <a href="#" class="logo">
+      <span class="logo-mark">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M12 2v6M12 22c4.4 0 8-4 8-9 0-3-2-6-4-7-1.3 3-2.3 5-4 5s-2.7-2-4-5c-2 1-4 4-4 7 0 5 3.6 9 8 9Z" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      Harbor&nbsp;Agents
+    </a>
+    <nav class="nav-links">
+      <a href="#features">Возможности</a>
+      <a href="#new">Что нового</a>
+      <a href="#modes">Режимы</a>
+      <a href="#privacy">Приватность</a>
+      <a href="#start">Установка</a>
+    </nav>
+    <div class="nav-cta">
+      <a class="btn btn-ghost btn-sm" href="#start">Документация</a>
+      <a class="btn btn-primary btn-sm" href="#start">Установить</a>
+    </div>
+  </div>
+</header>
+
+<!-- ============ HERO ============ -->
+<section class="hero">
+  <div class="wrap">
+    <span class="eyebrow reveal">⚓ VS Code · WebStorm · Desktop · CLI</span>
+    <h1 class="reveal">Гавань для ваших<br><span class="grad-text">ИИ-агентов</span></h1>
+    <p class="lead reveal">
+      Harbor Agents — локальная панель агентов в вашем редакторе. Подключайте
+      <b>любой OpenAI-compatible API</b>, работайте с кодом, терминалом и браузером —
+      и оставайтесь хозяевами своих данных: ни одного сервера Harbor.
+    </p>
+    <div class="hero-cta reveal">
+      <a class="btn btn-primary" href="#start">Установить из Marketplace</a>
+      <a class="btn btn-ghost" href="#features">Смотреть возможности</a>
+    </div>
+    <p class="hero-note reveal">MIT · VS Code 1.101+ · ваши ключи, ваша машина, ваша аналитика — если она у вас есть</p>
+
+    <div class="pills reveal">
+      <span class="pill"><span class="dot"></span><b>0</b> серверов Harbor</span>
+      <span class="pill"><b>100%</b> локальное хранение</span>
+      <span class="pill"><b>∞</b> моделей и провайдеров</span>
+      <span class="pill"><b>3</b> режима агента + кастомные</span>
+    </div>
+
+    <!-- product window mock -->
+    <div class="hero-window reveal">
+      <div class="window-bar">
+        <span class="tl r"></span><span class="tl y"></span><span class="tl g"></span>
+        <span class="window-title">Harbor Agents — payments-service</span>
+      </div>
+      <div class="window-body">
+        <aside class="mock-side">
+          <div class="mock-agent active"><span class="mock-avatar"></span>Рефакторинг API</div>
+          <div class="mock-agent"><span class="mock-avatar"></span>Ревью PR #482</div>
+          <div class="mock-agent"><span class="mock-avatar"></span>Тесты покрытия</div>
+          <div class="mock-agent"><span class="mock-avatar"></span>Дока: архитектура</div>
+        </aside>
+        <div class="mock-chat">
+          <div class="bubble user">Возьми выделенный код и разнеси на слои, потом прогони тесты</div>
+          <div class="bubble bot">
+            Изучил <code>src/payments</code> — вынес роутинг в отдельный слой. Правки в 4 файлах, тесты зелёные.
+            <div class="tool-chips">
+              <span class="tool-chip chip-read"><span class="k"></span>read payments.ts</span>
+              <span class="tool-chip chip-edit"><span class="k"></span>edit router.ts</span>
+              <span class="tool-chip chip-bash"><span class="k"></span>bash npm test</span>
+              <span class="tool-chip chip-mcp"><span class="k"></span>mcp figma</span>
+            </div>
+          </div>
+          <div class="bubble bot"><span class="typing"><i></i><i></i><i></i></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ STATS ============ -->
+<section style="padding-top:0">
+  <div class="wrap">
+    <div class="stats">
+      <div class="stat reveal"><div class="num grad-text">4</div><div class="lbl">среды: VS Code, WebStorm, Desktop, CLI</div></div>
+      <div class="stat reveal"><div class="num grad-text">0</div><div class="lbl">бэкендов и телеметрии</div></div>
+      <div class="stat reveal"><div class="num grad-text">1</div><div class="lbl">команда <b>harbor</b> — и проект в телефоне</div></div>
+      <div class="stat reveal"><div class="num grad-text">100%</div><div class="lbl">код, сессии и ключи остаются у вас</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DESKTOP (настоящие экраны) ============ -->
+<section id="desktop" style="padding-top: 20px">
+  <div class="wrap">
+    <div class="sec-head center reveal">
+      <span class="eyebrow">Harbor Desktop</span>
+      <h2>Настоящий Desktop — <span class="grad-text">вот он</span></h2>
+      <p>Реальные экраны приложения, снятые на демо-проекте: агенты, чат и планировщик задач.
+         Harbor Desktop работает и как приложение, и в браузере — одной командой <b>harbor</b>.</p>
+    </div>
+
+    <div class="desktop-hero-shot reveal">
+      <img src="assets/desktop-main.png" alt="Harbor Desktop: проект harbor-demo, агент и композер с выбором модели">
+    </div>
+    <p class="desktop-caption reveal">Главный экран: проект, агенты и чат с выбором модели и режима</p>
+
+    <div class="desktop-row">
+      <div class="reveal">
+        <div class="desktop-shot">
+          <img src="assets/desktop-scheduler.png" alt="Планировщик задач Harbor Desktop: задача «Утренняя сводка» по расписанию">
+        </div>
+        <p class="desktop-caption">Планировщик задач: агенты по расписанию, пока Harbor запущен</p>
+      </div>
+      <div class="desktop-notes reveal">
+        <div class="desktop-note">
+          <b>⏱ Планировщик задач</b>
+          <p>Шаблоны (утренняя сводка, недельный отчёт, проверка тестов), cron-расписание,
+             история запусков и кнопка «Запустить сейчас».</p>
+        </div>
+        <div class="desktop-note">
+          <b>📱 Удалённый доступ</b>
+          <p>QR-сопряжение прямо из терминала: откройте проект с телефона по токену устройства.</p>
+        </div>
+        <div class="desktop-note">
+          <b>🖍 Браузер-аннотатор</b>
+          <p>Размечайте страницу прямо в ходе работы агента — и передавайте аннотации ему.</p>
+        </div>
+        <div class="desktop-note">
+          <b>⌨️ Или просто <code>harbor</code></b>
+          <p>Одна команда — локальный сервер, URL для браузера и QR для телефона.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FEATURES ============ -->
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="eyebrow">Возможности</span>
+      <h2>Агент, который работает<br>в <span class="grad-text">вашем проекте</span></h2>
+      <p>Не вкладка в браузере, а инструмент редактора: видит код, выделение, диагностику, git — и правит файлы руками вашего API.</p>
+    </div>
+
+    <div class="bento">
+      <div class="card feature-big c-4 reveal">
+        <div class="icon">🔑</div>
+        <h3>Только ваш API</h3>
+        <p>OpenAI, Azure, корпоративный gateway или локальные модели — любой OpenAI-compatible endpoint.
+           Провайдеры, модели, vision-маршрутизация и лимиты контекста настраиваются в UI панели.
+           Никакой привязки к одному вендору.</p>
+        <div class="tag-row">
+          <span class="tag t-read">OpenAI-compatible</span>
+          <span class="tag t-read">Azure</span>
+          <span class="tag t-mcp">Корпоративный gateway</span>
+          <span class="tag t-mcp">Локальные модели</span>
+        </div>
+      </div>
+
+      <div class="card c-2 reveal">
+        <div class="icon">🗂</div>
+        <h3>Агенты и чаты</h3>
+        <p>Несколько агентов в sidebar, архив, поиск по сообщениям, ветки ответов без потери нити диалога.</p>
+      </div>
+
+      <div class="card c-2 reveal">
+        <div class="icon">🤖</div>
+        <h3>Субагенты</h3>
+        <p>Делегируйте подзадачи параллельно: агент сам исследует, сводит результат и продолжает ваш ход.</p>
+      </div>
+
+      <div class="card c-2 reveal">
+        <div class="icon">🧠</div>
+        <h3>Самопроверка</h3>
+        <p>После правок агент сверяет ответ с задачей и файлами, чинит найденные дефекты и запоминает уроки.</p>
+      </div>
+
+      <div class="card c-2 reveal">
+        <div class="icon">🔌</div>
+        <h3>MCP-серверы</h3>
+        <p>Figma (OAuth Connect), Playwright, GitHub, Jira — или свои stdio / HTTP серверы из Settings.</p>
+      </div>
+
+      <div class="card c-3 reveal">
+        <div class="icon">🌐</div>
+        <h3>Браузер внутри агента</h3>
+        <p>Навигация, snapshot, клики и ввод через MCP-пресеты Playwright и Chrome DevTools — headless или в вашем Chrome. В Desktop — ещё и встроенный браузер-аннотатор.</p>
+        <div class="tag-row"><span class="tag t-mcp">navigate</span><span class="tag t-mcp">snapshot</span><span class="tag t-mcp">click</span><span class="tag t-mcp">type</span></div>
+      </div>
+
+      <div class="card c-3 reveal">
+        <div class="icon">🖼</div>
+        <h3>Вижн и контекст редактора</h3>
+        <p>Скриншоты и картинки уходят модели как multimodal-вложения. Код добавляется в чат выделением (CodeLens «Добавить в чат»), плюс @file, вложения и индикатор context window.</p>
+        <div class="tag-row"><span class="tag t-read">@file</span><span class="tag t-read">vision</span><span class="tag t-edit">CodeLens</span><span class="tag t-edit">diff review</span></div>
+      </div>
+
+      <div class="card c-3 reveal">
+        <div class="icon">🧩</div>
+        <h3>Плагины</h3>
+        <p>Хуки на события хода, собственные инструменты (shell / HTTP), страницы настроек и LLM-провайдеры — декларативно, в <code style="font-family:var(--mono);font-size:12px">harbor-plugin.json</code>.</p>
+      </div>
+
+      <div class="card c-3 reveal">
+        <div class="icon">✍️</div>
+        <h3>Коммиты без рутины</h3>
+        <p>Генерация commit message прямо в Source Control — по вашему API, с настраиваемым промптом и языком. Карточка diff review с переходом в git.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ WHAT'S NEW ============ -->
+<section id="new">
+  <div class="wrap">
+    <div class="sec-head center reveal">
+      <span class="eyebrow">Что нового</span>
+      <h2>Свежее из <span class="grad-text">дока</span></h2>
+      <p>Последние добавления в экосистему Harbor — от терминала до изолированных рабочих копий.</p>
+    </div>
+
+    <div class="new-grid">
+      <div class="new-card reveal">
+        <div class="glow" style="background:var(--c-web)"></div>
+        <span class="badge" style="background:color-mix(in srgb, var(--c-web) 12%, transparent); color:var(--c-web); border:1px solid color-mix(in srgb, var(--c-web) 28%, transparent)">Harbor CLI</span>
+        <h3>Одна команда — проект в телефоне</h3>
+        <p><b>harbor</b> поднимает локальный сервер, печатает URL и рисует QR-код сопряжения в терминале.
+           С телефона открываете проект по токену сопряжённого устройства — сетевой доступ без токена закрыт.</p>
+        <div class="code-chip">$ harbor ~/src/my-project --open</div>
+      </div>
+
+      <div class="new-card reveal">
+        <div class="glow" style="background:var(--c-mcp)"></div>
+        <span class="badge" style="background:color-mix(in srgb, var(--c-mcp) 13%, transparent); color:var(--c-mcp); border:1px solid color-mix(in srgb, var(--c-mcp) 30%, transparent)">Harbor Desktop</span>
+        <h3>Планировщик, удалённый доступ, аннотатор</h3>
+        <p>Desktop растёт в полноценное рабочее место: <b>планировщик задач</b> запускает агентов по расписанию,
+           <b>удалённый доступ</b> держит проект под рукой с других устройств, а <b>встроенный браузер-аннотатор</b>
+           позволяет размечать страницу прямо в ходе работы.</p>
+      </div>
+
+      <div class="new-card reveal">
+        <div class="glow" style="background:var(--c-ok)"></div>
+        <span class="badge" style="background:color-mix(in srgb, var(--c-ok) 12%, transparent); color:var(--c-ok); border:1px solid color-mix(in srgb, var(--c-ok) 28%, transparent)">Worktree Sessions</span>
+        <h3>Каждый чат — в своей git worktree</h3>
+        <p>Включите настройку — и каждый новый агент получает собственную worktree с отдельной веткой.
+           Эксперименты не смешиваются с рабочими правками: основной каталог нетронут, вливание и удаление — под вашим контролем.</p>
+        <div class="code-chip">harbor/<ветка-чата> → слияние по готовности</div>
+      </div>
+
+      <div class="new-card reveal">
+        <div class="glow" style="background:var(--c-bash)"></div>
+        <span class="badge" style="background:color-mix(in srgb, var(--c-bash) 12%, transparent); color:var(--c-bash); border:1px solid color-mix(in srgb, var(--c-bash) 28%, transparent)">Панель агентов</span>
+        <h3>Субагенты, статусы, прогресс спеки</h3>
+        <p>Карточка субагентов показывает, чем заняты параллельные помощники; статус «Ждёт ответа» и подсказки при наведении
+           делают длинные ходы понятными. Прогресс SDD-спеки — виджетом прямо над композером.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ MODES ============ -->
+<section id="modes">
+  <div class="wrap">
+    <div class="sec-head center reveal">
+      <span class="eyebrow">Режимы</span>
+      <h2>Правильные <span class="grad-text">полномочия</span> для задачи</h2>
+      <p>Переключатель в панели меняет набор инструментов агента — без сюрпризов.</p>
+    </div>
+
+    <div class="modes">
+      <div class="mode reveal">
+        <div class="m-icon">⚡</div>
+        <div class="m-role m-agent">Agent</div>
+        <h3>Полный цикл</h3>
+        <p>Исследует кодовую базу, правит файлы, запускает команды в терминале и делегирует подзадачи субагентам.</p>
+      </div>
+      <div class="mode reveal">
+        <div class="m-icon">📐</div>
+        <div class="m-role m-plan">Plan</div>
+        <h3>Без правок</h3>
+        <p>Только чтение: исследование и детальный план. Дальше — один клик «Build» и реализация.</p>
+      </div>
+      <div class="mode reveal">
+        <div class="m-icon">💬</div>
+        <div class="m-role m-ask">Ask</div>
+        <h3>Вопросы по коду</h3>
+        <p>Объяснения, ревью и разбор архитектуры — без единого изменения в репозитории.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PRIVACY ============ -->
+<section id="privacy">
+  <div class="wrap">
+    <div class="privacy reveal">
+      <div class="inner">
+        <div>
+          <span class="eyebrow">Приватность по умолчанию</span>
+          <h2>У Harbor нет вашего кода.<br>Потому что нет <span class="grad-text">серверов</span>.</h2>
+          <p>Ни бэкенда, ни аналитики, ни телеметрии — архитектурно, а не «в настройках».
+             Сессии хранятся локально для каждого workspace, ключи — в вашем окружении.</p>
+        </div>
+        <div class="priv-list">
+          <div class="priv-item"><span class="check">✓</span><div><b>Свой endpoint</b><span>Трафик идёт только между вами и выбранным вами API</span></div></div>
+          <div class="priv-item"><span class="check">✓</span><div><b>Локальные сессии</b><span>Чаты, агенты и настройки живут в workspaceState вашего редактора</span></div></div>
+          <div class="priv-item"><span class="check">✓</span><div><b>Токены сопряжения</b><span>Удалённый доступ в CLI/Desktop — только по токену устройства</span></div></div>
+          <div class="priv-item"><span class="check">✓</span><div><b>Открытый код</b><span>MIT-лицензия: проверяйте, форкайте, дорабатывайте</span></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ QUICK START ============ -->
+<section id="start">
+  <div class="wrap">
+    <div class="sec-head center reveal">
+      <span class="eyebrow">Быстрый старт</span>
+      <h2>Четыре шага до <span class="grad-text">первого хода</span></h2>
+    </div>
+
+    <div class="steps">
+      <div class="step reveal">
+        <h3>Установите</h3>
+        <p>Harbor Agents из Marketplace VS Code — или <code>npm i -g harbor-agents</code> для CLI.</p>
+      </div>
+      <div class="step reveal">
+        <h3>Добавьте провайдера</h3>
+        <p>Settings → Harbor Agents: <code>baseUrl</code>, <code>apiKey</code> и хотя бы один model id.</p>
+      </div>
+      <div class="step reveal">
+        <h3>Откройте панель</h3>
+        <p>Command Palette → <code>Harbor Agents: Open</code> — и создайте первого агента.</p>
+      </div>
+      <div class="step reveal">
+        <h3>Дайте задачу</h3>
+        <p>Выделите код → <code>Cmd+Shift+L</code>, прикрепите @file или ссылку на Figma.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CTA ============ -->
+<section style="padding-top:20px">
+  <div class="wrap">
+    <div class="cta reveal">
+      <h2>Зашвартуйте агентов<br><span class="grad-text">в своей гавани</span></h2>
+      <p>Ваш API, ваша машина, ваши правила. Установите Harbor Agents и начните с одного выделенного блока кода.</p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="#">Установить из Marketplace</a>
+        <a class="btn btn-ghost" href="#">Читать документацию</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FOOTER ============ -->
+<footer>
+  <div class="wrap foot">
+    <a href="#" class="logo" style="font-size:16px">
+      <span class="logo-mark" style="width:30px;height:30px;border-radius:9px">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M12 2v6M12 22c4.4 0 8-4 8-9 0-3-2-6-4-7-1.3 3-2.3 5-4 5s-2.7-2-4-5c-2 1-4 4-4 7 0 5 3.6 9 8 9Z" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      Harbor Agents
+    </a>
+    <div class="foot-links">
+      <a href="#features">Возможности</a>
+      <a href="#new">Что нового</a>
+      <a href="#privacy">Приватность</a>
+      <a href="#start">Установка</a>
+    </div>
+    <p>© 2026 Harbor Agents · Гавань агентов · v2.9.232 · MIT</p>
+  </div>
+</footer>
+
+<!-- ============ ВНЕШНИЙ ВИД (как в Settings панели) ============ -->
+<div class="look-bar" title="Те же настройки, что в Harbor Agents → Settings → Внешний вид">
+  <span>Внешний вид</span>
+  <div class="seg" id="themeSeg">
+    <button data-theme="dark" class="is-active">Тёмная</button>
+    <button data-theme="light">Светлая</button>
+  </div>
+  <div class="seg" id="lvlSeg">
+    <button data-lvl="soft" class="is-active">Спокойная</button>
+    <button data-lvl="mid">Умеренная</button>
+  </div>
+</div>
+
+<script>
+// sticky header
+const hdr = document.getElementById('hdr');
+addEventListener('scroll', () => hdr.classList.toggle('scrolled', scrollY > 24), { passive: true });
+
+// scroll reveal
+const io = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (e.isIntersecting) { e.target.classList.add('visible'); io.unobserve(e.target); }
+  });
+}, { threshold: .12, rootMargin: '0px 0px -40px 0px' });
+document.querySelectorAll('.reveal').forEach((el, i) => {
+  el.style.transitionDelay = (i % 4) * 70 + 'ms';
+  io.observe(el);
+});
+
+// pointer glow on cards
+document.querySelectorAll('.card').forEach(card => {
+  card.addEventListener('pointermove', e => {
+    const r = card.getBoundingClientRect();
+    card.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+    card.style.setProperty('--my', (e.clientY - r.top) + 'px');
+  });
+});
+
+// «Внешний вид» — те же переключатели, что и в панели Harbor Agents
+function bindSeg(id, attr) {
+  const seg = document.getElementById(id);
+  seg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    document.documentElement.setAttribute(attr, b.dataset[attr === 'data-theme' ? 'theme' : 'lvl']);
+    seg.querySelectorAll('button').forEach(x => x.classList.toggle('is-active', x === b));
+    try { localStorage.setItem(attr, b.dataset[attr === 'data-theme' ? 'theme' : 'lvl']); } catch {}
+  });
+}
+bindSeg('themeSeg', 'data-theme');
+bindSeg('lvlSeg', 'data-lvl');
+
+// восстановить выбор
+try {
+  const th = localStorage.getItem('data-theme');
+  const lv = localStorage.getItem('data-lvl');
+  if (th) document.querySelector(`#themeSeg [data-theme="${th}"]`)?.click();
+  if (lv) document.querySelector(`#lvlSeg [data-lvl="${lv}"]`)?.click();
+} catch {}
+</script>
+</body>
+</html>

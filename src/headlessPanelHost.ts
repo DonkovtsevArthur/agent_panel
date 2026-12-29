@@ -48,6 +48,12 @@ import {
   resolveProviderProbeUrl,
 } from "./config";
 import { buildHarborSettingsPayloadCore } from "./settingsPayload";
+import {
+  readSoundFileDataUrl,
+  sanitizeSoundPrefs,
+  SOUND_PREFS_SETTINGS_KEY,
+  type SoundPrefs,
+} from "./soundPrefs";
 import { logJsonWriteFailure, writeJsonFileSync } from "./atomicJsonFile";
 import {
   mergeSessionStores,
@@ -56,12 +62,10 @@ import {
   syncableSessionJson,
   watchSessionFile,
 } from "../packages/harbor-core/dist/sessionSync";
-import { AUTO_MODE_ID, resolveAutoMode } from "./autoMode";
+import { AUTO_MODE_ID, previousUserTurn, resolveAutoMode } from "./autoMode";
 import {
   buildSkillsListPayload,
   ensureHarborSkillRoots,
-  globalHarborSkillsDir,
-  workspaceHarborSkillsDir,
 } from "./harborSkills";
 import {
   AgentsStoreV2,
@@ -181,7 +185,6 @@ import {
   reviewLinesOf,
   type AgentLineEdits,
 } from "./agentPendingDiff";
-import { discardPaths } from "./discardPaths";
 import { installPlugin, uninstallPlugin } from "./plugins/install";
 import { provisionPluginSettingsFile } from "./plugins/provision";
 import { setPluginEnabled } from "./plugins/loader";
@@ -899,11 +902,6 @@ export class HeadlessPanelHost {
                 : undefined,
           }
         );
-      case "worktreeStatusRequest": {
-        const id = String(msg.chatId || this.store.activeChatId || "");
-        this.postWorktreeState(id);
-        return { ok: true };
-      }
       case "requestPromptSuggestion": {
         const id = String(msg.chatId || "").trim();
         if (id && !this.chatRuns.has(id)) {
@@ -959,10 +957,6 @@ export class HeadlessPanelHost {
         return this.onSwitchBranch(String(msg.chatId || ""));
       case "commitAndPush":
         return this.onCommitAndPush(
-          Array.isArray(msg.paths) ? (msg.paths as unknown[]) : []
-        );
-      case "discardChanges":
-        return this.onDiscardChanges(
           Array.isArray(msg.paths) ? (msg.paths as unknown[]) : []
         );
       case "gitPanelRequest":
@@ -1101,8 +1095,18 @@ export class HeadlessPanelHost {
           this.persist();
         }
         return { ok: true };
+      case "soundFileRead":
+        return this.handleSoundFileRead(msg as {
+          requestId?: unknown;
+          path?: unknown;
+        }).then(() => ({ ok: true }));
       case "saveSettings": {
         const settings = (msg.settings || {}) as Record<string, unknown>;
+        if (settings.soundNotificationsPrefs !== undefined) {
+          settings.soundNotificationsPrefs = sanitizeSoundPrefs(
+            settings.soundNotificationsPrefs
+          );
+        }
         try {
           this.persistUiSettings(settings);
           this.reloadSettings();
@@ -1113,6 +1117,7 @@ export class HeadlessPanelHost {
           this.providerConnStatuses.clear();
           this.postSettingsPayload();
           this.postUiFontSize();
+          this.postUiAppearance();
           this.postFigmaStatus();
           this.postMcpServersList();
           this.post({
@@ -1122,6 +1127,10 @@ export class HeadlessPanelHost {
           });
           this.post({ type: "modesUpdated", modes: this.serializeModes() });
           this.ensureAllProvidersProbed(true);
+          this.post({
+            type: "soundPrefsUpdated",
+            prefs: { ...this.getSoundPrefs() } as Record<string, unknown>,
+          });
           this.post({ type: "settingsSaveResult", ok: true });
         } catch (error) {
           this.post({
@@ -1166,10 +1175,6 @@ export class HeadlessPanelHost {
           typeof msg.providerId === "string" ? msg.providerId : undefined
         );
         return { ok: true };
-      case "toggleFullscreen":
-        // JetBrains maximizes the tool window host-side; VS Code handles this
-        // in agentPanelProvider. Keep as no-op so sidecar does not error.
-        return { ok: true };
       case "closeSettings":
         this.settingsScreenOpen = false;
         return { ok: true };
@@ -1189,8 +1194,6 @@ export class HeadlessPanelHost {
           String(msg.id || ""),
           Boolean(msg.enabled)
         );
-      case "mcpConnectServer":
-        return this.handleMcpConnect(String(msg.id || ""));
       case "mcpDeleteServer":
         return this.handleMcpDelete(String(msg.id || ""));
       case "mcpUpsertServer":
@@ -1200,26 +1203,14 @@ export class HeadlessPanelHost {
       case "skillsRefreshList":
         this.postSkillsList();
         return { ok: true };
-      case "skillsSetMasterEnabled":
-        return this.handleSkillsSetMasterEnabled(Boolean(msg.enabled));
-      case "skillsSetEnabled":
-        return this.handleSkillsSetEnabled(
-          String(msg.name || ""),
-          Boolean(msg.enabled)
-        );
       case "skillsSetSourceEnabled":
         return this.handleSkillsSetSourceEnabled(
           String(msg.source || ""),
           Boolean(msg.enabled),
           String(msg.path || "")
         );
-      case "skillsAddDirectory":
-        return this.handleSkillsAddDirectory(String(msg.path || ""));
       case "skillsRemoveDirectory":
         return this.handleSkillsRemoveDirectory(String(msg.path || ""));
-      case "skillsPickDirectory":
-        // Folder picker is IDE-native (VS Code dialog / JetBrains FileChooser).
-        return { ok: true, deferred: true, type: msg.type };
       case "skillsOpenPath":
         return { ok: true, deferred: true, type: msg.type };
       case "attachFiles": {
@@ -1589,11 +1580,34 @@ export class HeadlessPanelHost {
     }
   }
 
+  private getSoundPrefs(): SoundPrefs {
+    const file = readJsonFile(this.opts.settingsPath) as
+      | Record<string, unknown>
+      | undefined;
+    return sanitizeSoundPrefs(file?.[SOUND_PREFS_SETTINGS_KEY]);
+  }
+
+  private async handleSoundFileRead(message: {
+    requestId?: unknown;
+    path?: unknown;
+  }): Promise<void> {
+    const requestId = String(message.requestId || "");
+    const result = await readSoundFileDataUrl(String(message.path || ""));
+    this.post({
+      type: "soundFileData",
+      requestId,
+      ...(result.ok
+        ? { ok: true, dataUrl: result.dataUrl }
+        : { ok: false, error: result.error }),
+    });
+  }
+
   private buildSettingsPayload(): Record<string, unknown> {
     const config = getConfig();
     return {
       ...buildHarborSettingsPayloadCore(config),
       modes: this.serializeModes(),
+      soundNotificationsPrefs: { ...this.getSoundPrefs() },
       workspaceName: path.basename(this.opts.workspaceRoot),
       figma: this.getFigmaStatusPayload(),
       providerConnStatuses: this.getProviderConnStatusesPayload(),
@@ -1895,6 +1909,16 @@ export class HeadlessPanelHost {
     });
   }
 
+  private postUiAppearance(): void {
+    const { theme, brightness, backdrop } = getConfig().appearance;
+    this.post({
+      type: "uiAppearance",
+      appearanceTheme: theme,
+      appearanceBrightness: brightness,
+      appearanceBackdrop: backdrop,
+    });
+  }
+
   private readySeq = 0;
   private lastReadyAt = 0;
   /** Chat id last fully painted by onReady — debounce only same-chat repeats. */
@@ -1992,9 +2016,13 @@ export class HeadlessPanelHost {
         this.lastRequestUsage.get(this.store.activeChatId || "")
           ?.cacheReadTokens || 0,
       modes: this.serializeModes(),
+      soundNotificationsPrefs: { ...this.getSoundPrefs() },
       harborHost: "jetbrains",
       fontSize: getConfig().fontSize,
       chatMaxWidth: getConfig().chatMaxWidth,
+      appearanceTheme: getConfig().appearance.theme,
+      appearanceBrightness: getConfig().appearance.brightness,
+      appearanceBackdrop: getConfig().appearance.backdrop,
       gitBranch,
       gitAvailable,
       worktree: chatWorktreeView(this.store.chats[activeChatId]),
@@ -2034,6 +2062,9 @@ export class HeadlessPanelHost {
       providerConnStatus: this.getProviderConnStatusForModel(this.selectedModel),
       fontSize: getConfig().fontSize,
       chatMaxWidth: getConfig().chatMaxWidth,
+      appearanceTheme: getConfig().appearance.theme,
+      appearanceBrightness: getConfig().appearance.brightness,
+      appearanceBackdrop: getConfig().appearance.backdrop,
     });
     const streamedText = this.streamingAssistantText.get(activeChatId);
     if (busy && streamedText) {
@@ -2992,62 +3023,6 @@ export class HeadlessPanelHost {
     }
   }
 
-  private async onDiscardChanges(rawPaths: unknown[]): Promise<unknown> {
-    const chatId = this.store.activeChatId;
-    if (!chatId || this.chatRuns.has(chatId)) {
-      this.post({ type: "discardCancelled", chatId });
-      this.post({ type: "idle", chatId });
-      return { ok: false, error: "busy" };
-    }
-    const paths = rawPaths.map((p) => String(p || "").trim()).filter(Boolean);
-    if (!paths.length) {
-      this.post({ type: "discardCancelled", chatId });
-      this.post({ type: "idle", chatId });
-      return { ok: false, error: "no paths" };
-    }
-    this.post({ type: "discardStarted", chatId });
-    try {
-      const remaining = await resolveRemainingReviewFiles(
-        paths,
-        this.opts.workspaceRoot
-      );
-      const targets = [
-        ...new Set([
-          ...(remaining.length ? remaining.map((f) => f.path) : []),
-          ...paths,
-        ]),
-      ];
-      const chat = this.store.chats[chatId];
-      const fallbackPaths = Array.isArray(chat?.lastAgentEditedPaths)
-        ? chat.lastAgentEditedPaths
-        : [];
-      const result = await discardPaths(targets, { fallbackPaths });
-      if (result.ok) {
-        touchChat(this.store, chatId, { lastAgentEditedPaths: [] });
-        this.persist();
-      }
-      this.post({
-        type: "assistantDone",
-        text: result.answer,
-        chatId,
-      });
-      this.opts.onVfsRefresh?.(targets);
-      await this.refreshReviewScmButtons();
-      this.post({ type: "idle", chatId });
-      return { ok: result.ok, answer: result.answer };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.post({
-        type: "append",
-        role: "error",
-        text: message,
-        chatId,
-      });
-      this.post({ type: "idle", chatId });
-      return { ok: false, error: message };
-    }
-  }
-
   private flushActiveChatToStore(): void {
     const chatId = this.store.activeChatId;
     if (!chatId || !this.store.chats[chatId]) {
@@ -3756,9 +3731,18 @@ export class HeadlessPanelHost {
     );
     // Auto: resolve the engine per turn (VS Code parity, src/autoMode.ts).
     // agentMode stays "auto" for the picker/store; runs carry a concrete id.
+    // Context: the previous user turn from the same UI transcript the run
+    // snapshot takes below (the current bubble is pushed later — edit /
+    // regenerate may already hold it, previousUserTurn skips that one).
     const autoResolvedMode =
       agentMode.toLowerCase() === AUTO_MODE_ID
-        ? resolveAutoMode(text)
+        ? resolveAutoMode(
+            text,
+            previousUserTurn(
+              activeAtStart ? this.uiMessages : sourceChat.uiMessages || [],
+              text
+            )
+          )
         : undefined;
     const runModeId = autoResolvedMode || agentMode;
     const reasoningEffort = String(
@@ -4543,32 +4527,6 @@ export class HeadlessPanelHost {
     return { ok: true };
   }
 
-  private handleSkillsSetMasterEnabled(enabled: boolean): unknown {
-    this.persistUiSettings({ skillsEnabled: enabled !== false });
-    this.reloadSettings();
-    this.postSkillsList();
-    this.postSettingsPayload();
-    return { ok: true };
-  }
-
-  private handleSkillsSetEnabled(name: string, enabled: boolean): unknown {
-    const skillName = String(name || "").trim();
-    if (!skillName) {
-      return { ok: false };
-    }
-    const disabled = [...getConfig().skills.disabled];
-    const lower = skillName.toLowerCase();
-    const next = enabled
-      ? disabled.filter((n) => n.toLowerCase() !== lower)
-      : disabled.some((n) => n.toLowerCase() === lower)
-        ? disabled
-        : [...disabled, skillName];
-    this.persistUiSettings({ skillsDisabled: next });
-    this.reloadSettings();
-    this.postSkillsList();
-    return { ok: true };
-  }
-
   private handleSkillsSetSourceEnabled(
     source: string,
     enabled: boolean,
@@ -4607,32 +4565,6 @@ export class HeadlessPanelHost {
       return { ok: true };
     }
     return { ok: false };
-  }
-
-  private handleSkillsAddDirectory(rawPath: string): unknown {
-    const dir = String(rawPath || "").trim();
-    if (!dir) {
-      return { ok: false };
-    }
-    const cwd = this.opts.workspaceRoot || process.cwd();
-    const normalized = path.resolve(dir);
-    const builtins = new Set([
-      path.resolve(workspaceHarborSkillsDir(cwd)),
-      path.resolve(globalHarborSkillsDir()),
-    ]);
-    if (builtins.has(normalized)) {
-      this.postSkillsList();
-      return { ok: true };
-    }
-    const extra = [...getConfig().skills.extraDirectories];
-    if (!extra.some((p) => path.resolve(String(p || "")) === normalized)) {
-      extra.push(normalized);
-    }
-    this.persistUiSettings({ skillsExtraDirectories: extra });
-    this.reloadSettings();
-    this.postSkillsList();
-    this.postSettingsPayload();
-    return { ok: true };
   }
 
   private handleSkillsRemoveDirectory(rawPath: string): unknown {
@@ -4735,19 +4667,6 @@ export class HeadlessPanelHost {
     this.postMcpServersList();
     this.postFigmaStatus();
     return { ok: true };
-  }
-
-  private async handleMcpConnect(id: string): Promise<unknown> {
-    const mcp = getMcpManager();
-    if (!mcp) {
-      return { ok: false };
-    }
-    if (id === "figma") {
-      return this.handleFigmaConnect();
-    }
-    const status = await mcp.connectCustom(id);
-    this.postMcpServersList();
-    return { ok: status.state === "connected", status };
   }
 
   private async handleMcpDelete(id: string): Promise<unknown> {

@@ -339,8 +339,8 @@ export function describeSelection(
 }
 
 /**
- * Включить выбор строк кликом (Shift — диапазон) и всплывающее поле
- * комментария. Возвращает функцию очистки выделения.
+ * Включить выбор строк: клик — одна строка, протяжка мышью или Shift+клик —
+ * диапазон; по отпусканию кнопки открывается поле комментария.
  */
 function enableLineAnnotation(
   grid: HTMLElement,
@@ -351,27 +351,40 @@ function enableLineAnnotation(
   grid.classList.add("has-annotation");
   let anchor = -1;
   let focus = -1;
+  let dragging = false;
+  let focusCell: HTMLElement | null = null;
   let popover: HTMLElement | null = null;
 
-  const clearSelection = (): void => {
-    anchor = -1;
-    focus = -1;
-    for (const node of grid.querySelectorAll<HTMLElement>(".is-selected")) {
-      node.classList.remove("is-selected");
-    }
+  const closePopover = (): void => {
     popover?.remove();
     popover = null;
   };
 
-  const selectRange = (focusCell: HTMLElement): void => {
+  const clearSelection = (): void => {
+    anchor = -1;
+    focus = -1;
+    dragging = false;
+    focusCell = null;
+    for (const node of grid.querySelectorAll<HTMLElement>(".is-selected")) {
+      node.classList.remove("is-selected");
+    }
+    closePopover();
+  };
+
+  const paintSelection = (): void => {
     const start = Math.min(anchor, focus);
     const end = Math.max(anchor, focus);
     for (const node of grid.querySelectorAll<HTMLElement>("[data-op-index]")) {
       const index = Number(node.dataset.opIndex);
       node.classList.toggle("is-selected", index >= start && index <= end);
     }
-    popover?.remove();
-    popover = null;
+  };
+
+  const openPopover = (): void => {
+    if (anchor < 0 || !focusCell) return;
+    closePopover();
+    const start = Math.min(anchor, focus);
+    const end = Math.max(anchor, focus);
     const { label, snippet } = describeSelection(ops, start, end);
 
     const pop = document.createElement("div");
@@ -421,21 +434,29 @@ function enableLineAnnotation(
     grid.append(pop);
 
     // Поповер под последней выделенной строкой, не выходя за ширину diff.
-    pop.style.top = `${focusCell.offsetTop + focusCell.offsetHeight + 6}px`;
+    const cellEl = focusCell;
+    pop.style.top = `${cellEl.offsetTop + cellEl.offsetHeight + 6}px`;
     pop.style.left = "8px";
     const maxLeft = Math.max(8, grid.clientWidth - pop.offsetWidth - 8);
-    const left = Math.min(Math.max(8, focusCell.offsetLeft), maxLeft);
+    const left = Math.min(Math.max(8, cellEl.offsetLeft), maxLeft);
     pop.style.left = `${left}px`;
     popover = pop;
     input.focus();
+  };
+
+  const cellOf = (target: EventTarget | null): HTMLElement | null => {
+    const element = target as Element | null;
+    const lineCell = element?.closest<HTMLElement>("[data-op-index]");
+    if (!lineCell || !grid.contains(lineCell)) return null;
+    return lineCell;
   };
 
   grid.addEventListener("mousedown", (event) => {
     if (event.button !== 0) return;
     const target = event.target as Element | null;
     if (target?.closest(".desktop-diff-note-pop")) return;
-    const lineCell = target?.closest<HTMLElement>("[data-op-index]");
-    if (!lineCell || !grid.contains(lineCell)) {
+    const lineCell = cellOf(event.target);
+    if (!lineCell) {
       if (anchor >= 0) clearSelection();
       return;
     }
@@ -449,7 +470,28 @@ function enableLineAnnotation(
       anchor = index;
       focus = index;
     }
-    selectRange(lineCell);
+    focusCell = lineCell;
+    dragging = true;
+    closePopover();
+    paintSelection();
+    const onUp = (): void => {
+      window.removeEventListener("mouseup", onUp);
+      if (!dragging) return;
+      dragging = false;
+      openPopover();
+    };
+    window.addEventListener("mouseup", onUp);
+  });
+
+  grid.addEventListener("mousemove", (event) => {
+    if (!dragging) return;
+    const lineCell = cellOf(event.target);
+    if (!lineCell) return;
+    const index = Number(lineCell.dataset.opIndex);
+    if (!Number.isFinite(index) || index === focus) return;
+    focus = index;
+    focusCell = lineCell;
+    paintSelection();
   });
 }
 

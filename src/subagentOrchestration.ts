@@ -99,6 +99,7 @@ export interface ChildToolProfile {
   enableTodo: boolean;
   enableSuggestSteps: boolean;
   enableArtifacts: boolean;
+  enableDiagrams: boolean;
   enableAskQuestion: boolean;
   /** Project memory (`remember`) is written by the root agent only. */
   enableRemember: boolean;
@@ -135,6 +136,7 @@ export function childToolProfile(input: ChildToolProfileInput): ChildToolProfile
     enableTodo: Boolean(input.boardEnabled) && modeId !== "ask",
     enableSuggestSteps: false,
     enableArtifacts: false,
+    enableDiagrams: false,
     enableAskQuestion: false,
     enableRemember: false,
     enableVerifyEdits: verifyEditsAllowed,

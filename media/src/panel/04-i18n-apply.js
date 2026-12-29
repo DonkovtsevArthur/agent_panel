@@ -1,6 +1,6 @@
   import { panelState } from "./lib/panel-state.js";
   import { t, UI_LANG } from "./01-bootstrap-i18n.js";
-  import { addModelBtn, addProviderBtn, applyUiFontSize, backFromArchiveBtn, chatAgentNameEl, chatBranchesEl, chatNewAgentBtn, chatSearchInput, chatSearchResults, closeChatSearchBtn, composerDropHintEl, composerPlusBtn, composerPlusMenu, contextRingEl, deleteAllArchiveBtn, fetchModelsAddBtn, fetchModelsCancelBtn, fetchModelsNote, fetchModelsSearchLabel, fetchModelsSelectNewBtn, fetchModelsTitle, mcpAddBtn, mcpConfiguredTitle, mcpEditNote, mcpPresetChromeDevtools, mcpPresetConfluence, mcpPresetGithub, mcpPresetJira, mcpPresetPlaywright, mcpPresetsLabel, mcpSearchInput, messageQueueEl, modeLabel, modelEditApiFetchBtn, modelEditApiNote, modelEditApiSearchLabel, modelEditApiSelectNewBtn, modelEditTabs, modelLabel, modelTrigger, modeTrigger, newAgentBtn, openArchiveBtn, openChatSearchBtn, openSettingsBtn, reasonLabel, reasonTrigger, sendBtn, settingsCommitLanguage, settingsCommitLanguageLabel, settingsCommitModelsLabel, settingsCommitNote, settingsCommitPrompt, settingsCommitPromptLabel, settingsCommitScope, settingsCommitScopeLabel, settingsFigmaConnectBtn, settingsFigmaDisconnectBtn, settingsFigmaPatConnectBtn, settingsFigmaPatHelpBtn, settingsFigmaPatLabel, settingsFigmaPatNote, settingsFontSize, settingsLanguage, settingsMcpNote, settingsSaveStatus, settingsVisionModelsLabel, settingsVisionRoutingNote, settingsVisionRoutingTitle, updateCommitPromptPreview, updateCommitScopeWorkspaceOption, updateSystemPromptPreview } from "./02-dom-refs.js";
+  import { addModelBtn, addProviderBtn, applySoundVolumeUi, applyUiFontSize, backFromArchiveBtn, settingsSoundVolume, SOUND_VOLUME_DEFAULT, chatAgentNameEl, chatBranchesEl, chatNewAgentBtn, chatSearchInput, chatSearchResults, closeChatSearchBtn, composerDropHintEl, composerPlusBtn, composerPlusMenu, contextRingEl, deleteAllArchiveBtn, fetchModelsAddBtn, fetchModelsCancelBtn, fetchModelsNote, fetchModelsSearchLabel, fetchModelsSelectNewBtn, fetchModelsTitle, mcpAddBtn, mcpConfiguredTitle, mcpEditNote, mcpPresetChromeDevtools, mcpPresetConfluence, mcpPresetGithub, mcpPresetJira, mcpPresetPlaywright, mcpPresetsLabel, mcpSearchInput, messageQueueEl, modeLabel, modelEditApiFetchBtn, modelEditApiNote, modelEditApiSearchLabel, modelEditApiSelectNewBtn, modelEditTabs, modelLabel, modelTrigger, modeTrigger, newAgentBtn, openArchiveBtn, openChatSearchBtn, openSettingsBtn, reasonLabel, reasonTrigger, sendBtn, settingsCommitLanguage, settingsCommitLanguageLabel, settingsCommitModelsLabel, settingsCommitNote, settingsCommitPrompt, settingsCommitPromptLabel, settingsCommitScope, settingsCommitScopeLabel, settingsFigmaConnectBtn, settingsFigmaDisconnectBtn, settingsFigmaPatConnectBtn, settingsFigmaPatHelpBtn, settingsFigmaPatLabel, settingsFigmaPatNote, settingsFontSize, settingsLanguage, settingsMcpNote, settingsSaveStatus, settingsVisionModelsLabel, settingsVisionRoutingNote, settingsVisionRoutingTitle, updateCommitPromptPreview, updateCommitScopeWorkspaceOption, updateSystemPromptPreview } from "./02-dom-refs.js";
   import { setPromptBasePlaceholder } from "./05-composer-core.js";
   import { harborHostAvailable } from "./06-jetbrains-polyfills.js";
   import { syncAgentsRailToggleUi } from "./10-navigation-search.js";
@@ -139,6 +139,39 @@
     setText("settingsFontSizeLabel", "fontSize");
     setText("settingsFontSizeHint", "fontSizeHint");
     setText("settingsFontPreview", "fontSizePreview");
+    setText("settingsAppearanceThemeLabel", "appearanceTheme");
+    setText("settingsAppearanceThemeHint", "appearanceThemeHint");
+    setText("settingsAppearanceBrightnessLabel", "appearanceBrightness");
+    setText("settingsAppearanceBrightnessHint", "appearanceBrightnessHint");
+    setText("settingsAppearanceBackdropLabel", "appearanceBackdrop");
+    setText("settingsAppearanceBackdropHint", "appearanceBackdropHint");
+    const appearanceBackdropSelect = document.getElementById(
+      "settingsAppearanceBackdrop"
+    );
+    if (appearanceBackdropSelect) {
+      const auroraOpt = appearanceBackdropSelect.querySelector('option[value="aurora"]');
+      const noneOpt = appearanceBackdropSelect.querySelector('option[value="none"]');
+      if (auroraOpt) auroraOpt.textContent = t("backdropAurora");
+      if (noneOpt) noneOpt.textContent = t("backdropNone");
+    }
+    const appearanceThemeSelect = document.getElementById("settingsAppearanceTheme");
+    if (appearanceThemeSelect) {
+      const autoOpt = appearanceThemeSelect.querySelector('option[value="auto"]');
+      const darkOpt = appearanceThemeSelect.querySelector('option[value="dark"]');
+      const lightOpt = appearanceThemeSelect.querySelector('option[value="light"]');
+      if (autoOpt) autoOpt.textContent = t("themeAuto");
+      if (darkOpt) darkOpt.textContent = t("themeDark");
+      if (lightOpt) lightOpt.textContent = t("themeLight");
+    }
+    const appearanceBrightnessSelect = document.getElementById(
+      "settingsAppearanceBrightness"
+    );
+    if (appearanceBrightnessSelect) {
+      const softOpt = appearanceBrightnessSelect.querySelector('option[value="soft"]');
+      const midOpt = appearanceBrightnessSelect.querySelector('option[value="mid"]');
+      if (softOpt) softOpt.textContent = t("brightnessSoft");
+      if (midOpt) midOpt.textContent = t("brightnessMid");
+    }
     setText("settingsCommitTitle", "commitMessages");
     setText("settingsCommitGenerationTitle", "commitGeneration");
     setText("settingsCommitStorageTitle", "commitStorage");
@@ -146,6 +179,7 @@
     setText("settingsMcpTitle", "mcpServers");
     setText("settingsSkillsTitle", "skillsSection");
     setText("settingsAgentTitle", "agentBehavior");
+    setText("settingsWorktreeTitle", "worktree");
     setText("settingsExecutionTitle", "agentExecution");
     setText("settingsInterfaceTitle", "agentInterface");
     setText("settingsAdvancedTitle", "advancedSettings");
@@ -304,6 +338,23 @@
       settingsSoundNotificationsLabel.textContent = t("soundNotifications");
     }
     setText("settingsSoundNotificationsNote", "soundNotificationsNote");
+    setText("settingsNotificationsTitle", "notificationsTitle");
+    setText("settingsNotificationsNote", "notificationsNote");
+    setText("settingsSoundSuccessLabel", "soundSuccessLabel");
+    setText("settingsSoundErrorLabel", "soundErrorLabel");
+    setText("settingsSoundCustomHint", "soundCustomHint");
+    setText("settingsSoundVolumeLabel", "soundVolumeLabel");
+    setText("settingsSoundQuietLabel", "soundQuietLabel");
+    setText("settingsSoundQuietNote", "soundQuietNote");
+    setText("settingsSoundQuietStartLabel", "soundQuietStartLabel");
+    setText("settingsSoundQuietEndLabel", "soundQuietEndLabel");
+    document.querySelectorAll("[data-i18n-sound]").forEach((el) => {
+      const key = el.getAttribute("data-i18n-sound");
+      if (key && t(key)) el.textContent = t(key);
+    });
+    applySoundVolumeUi(
+      settingsSoundVolume ? settingsSoundVolume.value : SOUND_VOLUME_DEFAULT
+    );
     const settingsSubagentsLabel = document.getElementById(
       "settingsSubagentsLabel"
     );

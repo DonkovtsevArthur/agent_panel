@@ -5,7 +5,7 @@
    * chat history, so the widget survives reloads and chat switches.
    */
   import { host, t, UI_LANG } from "./01-bootstrap-i18n.js";
-  import { composerEl, messagesEl } from "./02-dom-refs.js";
+  import { composerDockAnchor, composerEl, messagesEl } from "./02-dom-refs.js";
   import { panelState } from "./lib/panel-state.js";
   import { pulseElement } from "./lib/motion.js";
 
@@ -33,7 +33,7 @@
     const anchor =
       todoDock && todoDock.parentNode === composerEl.parentNode
         ? todoDock
-        : composerEl;
+        : composerDockAnchor();
     composerEl.parentNode.insertBefore(specDockEl, anchor);
     specDockEl.addEventListener("click", (event) => {
       const target = event.target instanceof Element ? event.target : null;

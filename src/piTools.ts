@@ -13,6 +13,10 @@ import {
   type SpecProgressToolContext,
 } from "./specProgressTool";
 import { createVerifyEditsTool, noteTurnEditedPath } from "./verifyEditsTool";
+import { createTurnDiffTool } from "./turnDiffTool";
+import { createScratchpadTool } from "./scratchpadTool";
+import { createRecallTool } from "./recallTool";
+import { createWebSearchTool } from "./webSearchTool";
 import { createHttpTool } from "./httpTool";
 import { createRememberTool } from "./projectMemory";
 import {
@@ -25,6 +29,7 @@ import { createInspectImagesTool } from "./inspectImagesTool";
 import { createSuggestNextStepsTool } from "./suggestNextStepsTool";
 import { createGenerateImagesTool, type GenerateImagesConfig } from "./generateImagesTool";
 import { createRenderArtifactTool } from "./renderArtifactTool";
+import { createRenderDiagramTool } from "./renderDiagramTool";
 import { createScheduleTaskTool } from "./scheduler/agentTool";
 
 /** Shared `createTool` contract used by every Harbor tool factory. */
@@ -94,11 +99,15 @@ export function createPiTool(config: Parameters<CreateTool>[0]): unknown {
 
 export type HarborPiExtraToolsInput = {
   cwd: string;
+  /** Chat id — `turn_diff` diffs against that chat's run checkpoint. */
+  chatId?: string;
   memoryRoot: () => string;
   allowedHosts?: string[];
   allowRenameSymbol: boolean;
   enableTodo: boolean;
   enableArtifacts: boolean;
+  /** `render_diagram` (docs/sdd/diagrams-maps) — same gate as artifacts. */
+  enableDiagrams: boolean;
   /** `generate_images` config — the tool registers only with an endpoint. */
   images?: GenerateImagesConfig;
   enableSuggestSteps: boolean;
@@ -143,16 +152,43 @@ export function harborPiExtraTools(input: HarborPiExtraToolsInput): unknown[] {
       ? [createSpecProgressTool(createPiTool, input.specProgress)]
       : []),
     createVerifyEditsTool(createPiTool),
+    // `turn_diff` (review the turn's own edits vs the run checkpoint) needs a
+    // real chat to find the checkpoint — one-shot turns have none.
+    ...(input.chatId
+      ? [createTurnDiffTool(createPiTool, { chatId: input.chatId, cwd: input.cwd })]
+      : []),
+    // `scratchpad` — working memory per chat (re-injected every turn, see
+    // buildScratchpadMessage). Sub-agents share the chat but own their notes.
+    ...(input.chatId
+      ? [
+          createScratchpadTool(createPiTool, {
+            workspaceRoot: input.cwd,
+            chatId: input.chatId,
+            owner: input.todoBoard?.owner || "main",
+          }),
+        ]
+      : []),
     ...(input.enableSuggestSteps
       ? [createSuggestNextStepsTool(createPiTool)]
       : []),
     createHttpTool(createPiTool, { allowedHosts: input.allowedHosts }),
+    // `web_search` — public web search; complements fetch_web_content (URL in).
+    createWebSearchTool(createPiTool),
+    // `recall` — search project memory + learned tool failures (read side of
+    // `remember`, which writes).
+    createRecallTool(createPiTool, {
+      workspaceRoot: input.cwd,
+      memoryRoot: input.memoryRoot,
+    }),
     ...(input.enableRemember !== false
       ? [createRememberTool(createPiTool, input.memoryRoot)]
       : []),
     createCodeNavTool(createPiTool, options),
     ...(input.enableArtifacts
       ? [createRenderArtifactTool(createPiTool, input.cwd)]
+      : []),
+    ...(input.enableDiagrams
+      ? [createRenderDiagramTool(createPiTool, input.cwd)]
       : []),
     ...(input.images && input.images.endpoint
       ? [createGenerateImagesTool(createPiTool, input.images, input.cwd)]
