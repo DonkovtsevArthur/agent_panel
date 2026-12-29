@@ -17,6 +17,8 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { createParserCodeNavBackend } from "./codeNavFallback";
+
 type CreateTool = (config: {
   name: string;
   description: string;
@@ -552,6 +554,54 @@ function clampLimit(v: unknown, def: number, max: number): number {
   return n ? Math.min(n, max) : def;
 }
 
+/**
+ * Use the IDE backend while it answers; on error or empty result fall back to
+ * the parser backend so navigation works without a language service. When both
+ * fail, the IDE error (e.g. a timeout) is rethrown unchanged.
+ * Rename stays IDE-only — blind parser-based text edits are unsafe.
+ */
+function withParserFallback(
+  ide: CodeNavBackend | undefined,
+  fallback: CodeNavBackend
+): CodeNavBackend {
+  const pick = async <T>(
+    run: (b: CodeNavBackend) => Promise<T>,
+    empty: (v: T) => boolean
+  ): Promise<T> => {
+    let ideError: unknown;
+    if (ide) {
+      try {
+        const value = await run(ide);
+        if (!empty(value)) {
+          return value;
+        }
+      } catch (e) {
+        ideError = e;
+      }
+    }
+    const value = await run(fallback);
+    if (!empty(value) || ideError === undefined) {
+      return value;
+    }
+    throw ideError instanceof Error ? ideError : new Error(String(ideError));
+  };
+  return {
+    id: ide ? `${ide.id}+parser` : "parser",
+    definition: (pos) => pick((b) => b.definition(pos), (v) => !v.length),
+    references: (pos, limit) =>
+      pick((b) => b.references(pos, limit), (v) => !v.length),
+    implementations: (pos, limit) =>
+      pick((b) => b.implementations(pos, limit), (v) => !v.length),
+    hover: (pos) => pick((b) => b.hover(pos), (v) => !v),
+    workspaceSymbols: (query, limit) =>
+      pick((b) => b.workspaceSymbols(query, limit), (v) => !v.length),
+    documentSymbols: (absPath) =>
+      pick((b) => b.documentSymbols(absPath), (v) => !v.length),
+    rename: (pos, newName) =>
+      ide ? ide.rename(pos, newName) : fallback.rename(pos, newName),
+  };
+}
+
 /** Shared execute for `code_nav` — exported for tests. */
 export async function runCodeNav(
   backend: CodeNavBackend,
@@ -679,10 +729,16 @@ export function createCodeNavTool(
       required: ["action"],
     },
     execute: async (input: unknown) => {
-      const backend = options.getBackend();
-      if (!backend) {
-        return "code_nav: IDE language service is not available in this host. Use search_codebase.";
+      let ide: CodeNavBackend | undefined;
+      try {
+        ide = options.getBackend();
+      } catch {
+        ide = undefined;
       }
+      const backend = withParserFallback(
+        ide,
+        createParserCodeNavBackend(options.workspaceRoot)
+      );
       try {
         return await runCodeNav(
           backend,

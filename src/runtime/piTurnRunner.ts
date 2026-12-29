@@ -130,6 +130,7 @@ import { RENDER_DIAGRAM_TOOL } from "../renderDiagramTool";
 import { VERIFY_EDITS_TOOL, withTurnEditedPaths } from "../verifyEditsTool";
 import { TURN_DIFF_TOOL, noteTurnCheckpointRunCount } from "../turnDiffTool";
 import { SCRATCHPAD_TOOL } from "../scratchpadTool";
+import { CODE_NAV_TOOL } from "../codeNav";
 import { withInspectableImages } from "../inspectImagesContext";
 import { withTodoStepEmitter } from "../todoStepContext";
 import { buildPiTurnPrompt } from "../piTurnPrompt";
@@ -212,6 +213,8 @@ const READ_ONLY_TOOLS = ["read", "grep", "ls"];
 const AGENT_TOOLS = ["read", "grep", "ls", "edit", "write", "bash"];
 /** Sub-agent tool name (same name the previous host tool used). */
 const TOOL_SPAWN_AGENT = "spawn_agent";
+/** Pi's built-in codemode tool (settings `defaultTools` marker is `+codemode`). */
+const PI_CODEMODE_TOOL = "codemode";
 
 let piModule: unknown;
 /** Native dynamic import: TS would downlevel `import()` to require() in CJS. */
@@ -2063,6 +2066,12 @@ async function createLiveSession(
   const toolNames = [
     ...coreToolNames,
     SCRATCHPAD_TOOL,
+    CODE_NAV_TOOL,
+    // Pi's `codemode` tool registers only when it is in the session `tools`
+    // allowlist — the `+codemode` settings marker alone does nothing while an
+    // allowlist is passed (verified against pi 1.5.2: allowlist wins). This is
+    // the real activation for `agentPanel.codemode.enabled`.
+    ...(config.codemode?.enabled === true ? [PI_CODEMODE_TOOL] : []),
     ...(enableAskQuestion ? [ASK_QUESTION_TOOL] : []),
     ...(enableTodoTool ? [TODO_TOOL] : []),
     ...(enableSpecProgress ? [SPEC_PROGRESS_TOOL] : []),
@@ -2084,6 +2093,8 @@ async function createLiveSession(
     notePresentTools(loadoutState, [
       ...coreToolNames,
       SCRATCHPAD_TOOL,
+      CODE_NAV_TOOL,
+      ...(config.codemode?.enabled === true ? [PI_CODEMODE_TOOL] : []),
       ...loadoutOptionalNames,
       ...extraToolNames,
       ...(enableTodoTool ? [TODO_TOOL] : []),
@@ -2936,7 +2947,9 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
         const rawArgs = (event.args ?? {}) as Record<string, unknown>;
         const argsPreview = previewText(JSON.stringify(cardArgs(rawName, rawArgs)), 400);
         toolArgsById.set(event.toolCallId, { raw: rawArgs, preview: argsPreview });
-        callbacks.onTool?.(`⚙ ${name}(${argsPreview})`);
+        // Structured step BEFORE its "⚙ name(args)" text twin: hosts suppress
+        // the twin when a step message with identical text is already in the
+        // run history (hasStepTwin) — one card per tool call, no duplicates.
         callbacks.onStep?.({
           stepId: toolStepId(event.toolCallId),
           kind: "tool",
@@ -2945,6 +2958,7 @@ export async function runPiAgentTurn(options: AgentTurnOptions): Promise<ChatMes
           argsPreview,
           status: "running",
         } as AgentStepEvent);
+        callbacks.onTool?.(`⚙ ${name}(${argsPreview})`);
         break;
       }
       case "tool_execution_end": {
