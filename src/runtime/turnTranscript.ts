@@ -186,11 +186,19 @@ export function toPiMessage(
   return undefined;
 }
 
+/** Лимит сида (NFR-06, решение №1): последние N пар истории. */
+export const SEED_MAX_PAIRS = 20;
+
+/** Пометка усечённой истории сида (решение №1). */
+export const SEED_TRUNCATED_MARKER = "…ранее";
+
 /**
  * История для сида пересозданной сессии (FR-HST-04/08): без хвостовой
  * текущей пары хода («хвост = текущий ход» — её несёт `session.prompt`,
  * дублировать нельзя). Пустые assistant-слоты отсекает `toPiMessage`
- * («пустой текст = пропустить» — поведение не менялось).
+ * («пустой текст = пропустить»). Рост токенов ограничен (NFR-06): старые
+ * пары отсекаются до {@link SEED_MAX_PAIRS} с пометкой
+ * {@link SEED_TRUNCATED_MARKER}.
  */
 export function historyForSessionSeed(history: ChatMessage[]): ChatMessage[] {
   const messages = Array.isArray(history) ? history : [];
@@ -206,7 +214,15 @@ export function historyForSessionSeed(history: ChatMessage[]): ChatMessage[] {
       end -= 2;
     }
   }
-  return messages.slice(0, end);
+  const kept = messages.slice(0, end);
+  const maxMessages = SEED_MAX_PAIRS * 2;
+  if (kept.length <= maxMessages) {
+    return kept;
+  }
+  return [
+    { role: "user", content: SEED_TRUNCATED_MARKER },
+    ...kept.slice(kept.length - maxMessages),
+  ];
 }
 
 /**
