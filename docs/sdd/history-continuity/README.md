@@ -1,6 +1,7 @@
 # SDD-пакет: непрерывность истории чата при «продолжи» (turn history continuity)
 
-Статус: **Draft — к реализации** (spec.md, design.md, tasks.md составлены)
+Статус: **Реализовано** (Phase 0–4 закоммичены; Phase 5 — гейты и ручная
+проверка: `npm test` зелёный, ручной чек-лист §9 спеки — см. `tasks.md` T-5.2)
 Дата: 2026-12-29
 Целевые платформы: **VS Code + WebStorm (общий рантайм `src/runtime/*`, оба хоста:
 `agentPanelProvider.ts` и `headlessPanelHost.ts`)**; webview/протокол не меняются

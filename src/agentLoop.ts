@@ -100,6 +100,15 @@ export interface AgentRunCallbacks {
  */
 export async function runAgentTurn(options: {
   model: string;
+  /**
+   * История чата **с текущей парой хода** `[user, assistant-слот]`
+   * (SDD-HIST-001, FR-HST-01): хост коммитит пару синхронно на старте хода,
+   * финал заполняет хвостовой assistant-слот (`finalizeAssistantAnswer`,
+   * `src/runtime/piServiceRounds.ts`), слот финализируется на любом
+   * терминальном пути (ответ / abort-notice / текст ошибки). Child-ходы
+   * `spawn_agent` слотами не владеют (`history: []`) — для них действует
+   * прежний контракт: пара дописывается в конец.
+   */
   history: ChatMessage[];
   userText: string;
   attachments?: MessageAttachment[];
@@ -116,7 +125,8 @@ export async function runAgentTurn(options: {
   chatId?: string;
   resetSession?: boolean;
   /** Сохранённые UI-шаги (карточки инструментов) — используются для запуска новой сессии
-   *  с компактным дайджестом действий инструментов, когда живая сессия не может быть переиспользована
+   *  с компактным дайджестом действий инструментов (`buildActionsDigest`,
+   *  `src/runtime/turnTranscript.ts`), когда живая сессия не может быть переиспользована
    *  (вытеснена по простаиванию / перезагружена / изменился fingerprint). */
   priorUiMessages?: UiMessage[];
   /** Worktree path for a worktree-bound chat (SDD-WT-001). */
