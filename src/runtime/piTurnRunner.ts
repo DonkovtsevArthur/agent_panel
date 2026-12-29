@@ -103,7 +103,11 @@ import {
   runGuardedReflection,
   safeServiceRound,
 } from "./piServiceRounds";
-import { sessionSeedMessages } from "./turnTranscript";
+import {
+  buildActionsDigest,
+  sessionSeedMessages,
+  toPiMessage,
+} from "./turnTranscript";
 import {
   PI_COMPACTION_KEEP_RECENT_TOKENS,
   harborCompactionTriggerTokens,
@@ -1869,6 +1873,26 @@ async function createLiveSession(
       sessionManager.appendMessage(piMessage);
     } catch {
       // Shape mismatch on an old message: skip it, the turn still runs.
+    }
+  }
+  // SDD-HIST-001 (FR-HST-05, ADR-4): дайджест действий прошлых ходов из
+  // `priorUiMessages` — компактный стабильный текст (команды/правки/чтения,
+  // изменённые пути) хвостовым user-примечанием сида: «продолжи» после
+  // tool-тяжёлого хода помнит действия и после пересоздания сессии. Только
+  // root-ход (child-сессии `spawn_agent` не наследуют карточки) и только при
+  // пересоздании (createLiveSession и есть пересоздание).
+  if (spawnDepth === 0) {
+    const digest = buildActionsDigest(options.priorUiMessages, {
+      lang: resolveUiLanguage(getConfig().language),
+    });
+    if (digest) {
+      try {
+        sessionManager.appendMessage(
+          toPiMessage({ role: "user", content: digest }, providerId, apiId)
+        );
+      } catch {
+        // Дайджест best-effort: сид работает и без него.
+      }
     }
   }
   const mcpServers = harborMcpServers();

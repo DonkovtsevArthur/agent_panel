@@ -18,6 +18,7 @@
  * (tests/turnHistoryContinuity.test.js, tests/piSessionSeed.test.js).
  */
 import type { ChatMessage } from "../openaiTypes";
+import type { UiMessage } from "../sessionStore";
 import type { UiLanguage } from "../i18n";
 import {
   formatAbortedAssistantText,
@@ -388,4 +389,85 @@ export class ChatRunSerializer {
       },
     };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Дайджест действий из priorUiMessages (ADR-4, FR-HST-05)
+// ---------------------------------------------------------------------------
+
+export interface ActionsDigestOptions {
+  lang?: UiLanguage;
+  /** Сколько последних шагов сохранить (по умолчанию {@link DIGEST_MAX_STEPS}). */
+  maxSteps?: number;
+  /** Потолок размера текста (по умолчанию {@link DIGEST_MAX_CHARS}). */
+  maxChars?: number;
+}
+
+export const DIGEST_MAX_STEPS = 20;
+export const DIGEST_MAX_CHARS = 2000;
+
+/** Путь → имя файла: полные пути не растят токены сида (ADR-4). */
+function shortenPaths(text: string): string {
+  return text
+    .replace(/(?:[A-Za-z]:)?(?:\/[\w.@+-]+)+\/([\w.@+-]+)/g, "$1")
+    .replace(/(?:\\[\w.@ -]+)+\\([\w.@+-]+)/g, "$1");
+}
+
+function compactWhitespace(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Компактный дайджест действий прошлых ходов (реализация задокументированного
+ * контракта `priorUiMessages`, `agentLoop.ts`): tool-карточки прошлых ходов
+ * сворачиваются в стабильный текст «команды/правки/чтения, изменённые пути» —
+ * «продолжи» после tool-тяжёлого хода помнит действия и после пересоздания
+ * сессии. Текст стабилен (без таймстемпов, порядок карточек сохраняется) —
+ * не сдвигает отпечаток сессии и prompt-cache. Пусто, когда карточек нет.
+ */
+export function buildActionsDigest(
+  priorUiMessages: readonly UiMessage[] | undefined,
+  options: ActionsDigestOptions = {}
+): string {
+  const steps = (Array.isArray(priorUiMessages) ? priorUiMessages : []).filter(
+    (m) => m?.role === "tool" && m.step?.kind === "tool" && m.step.name
+  );
+  if (!steps.length) {
+    return "";
+  }
+  const lang: UiLanguage = options.lang === "en" ? "en" : "ru";
+  const maxSteps = Math.max(1, options.maxSteps ?? DIGEST_MAX_STEPS);
+  const maxChars = Math.max(200, options.maxChars ?? DIGEST_MAX_CHARS);
+  const kept = steps.slice(Math.max(0, steps.length - maxSteps));
+  const lines = kept.map((m) => {
+    const step = m.step as NonNullable<UiMessage["step"]>;
+    const status =
+      step.status === "error"
+        ? lang === "ru"
+          ? " (ошибка)"
+          : " (error)"
+        : "";
+    const args = compactWhitespace(shortenPaths(String(step.argsPreview || "")))
+      .slice(0, 160);
+    return `• ${step.name}${args ? `: ${args}` : ""}${status}`;
+  });
+  const header =
+    lang === "ru"
+      ? "Действия прошлых ходов (восстановлено после пересоздания сессии):"
+      : "Actions from earlier turns (restored after session recreation):";
+  // Потолок размера: влезают последние шаги (новые важнее старых).
+  const selected: string[] = [];
+  let budget = maxChars - header.length;
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i];
+    if (selected.length && line.length + 1 > budget) {
+      break;
+    }
+    selected.unshift(line);
+    budget -= line.length + 1;
+    if (budget <= 0) {
+      break;
+    }
+  }
+  return [header, ...selected].join("\n");
 }
