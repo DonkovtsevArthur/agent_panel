@@ -22,6 +22,7 @@ import {
   type ReflectionVerdict,
 } from "../../packages/harbor-core/dist/reflection";
 import type { ChatMessage } from "../openaiTypes";
+import { finalizeTurnPair } from "./turnTranscript";
 
 export interface SafeServiceRoundOptions {
   /** Called exactly once when the round throws; the error never propagates. */
@@ -202,6 +203,13 @@ export interface AnswerFinalizeInput {
   /** Answer blocks of the turn (continued rounds stay separate blocks). */
   roundTexts: ReadonlyArray<string>;
   reasoning?: string;
+  /**
+   * Host history INCLUDING the current turn's committed pair
+   * `[user, assistant-slot]` (FR-HST-01, SDD-HIST-001). The finale FILLS the
+   * trailing assistant slot; it never appends the pair again. Without a
+   * committed slot (child `spawn_agent` turns carry `history: []`) the legacy
+   * behavior stands: the pair is appended at the end.
+   */
   history: ChatMessage[];
   userText: string;
   /** The authoritative finale — called exactly once per turn. */
@@ -213,7 +221,8 @@ export interface AnswerFinalizeInput {
  * answer, so the bubble and the history keep the preamble plus what the nudges
  * produced. Runs after the guarded service rounds — a service-round failure
  * reaches this point with the pre-round text, which is why the finished answer
- * is never lost.
+ * is never lost. The return is the full history with the turn's assistant slot
+ * filled (SDD-HIST-001 ADR-1).
  */
 export function finalizeAssistantAnswer(
   input: AnswerFinalizeInput
@@ -223,13 +232,10 @@ export function finalizeAssistantAnswer(
     assistantText,
     input.reasoning ? { reasoning: input.reasoning } : undefined
   );
-  return [
-    ...input.history,
-    { role: "user", content: input.userText },
-    {
-      role: "assistant",
-      content: assistantText,
-      ...(input.reasoning ? { reasoning_content: input.reasoning } : {}),
-    },
-  ];
+  return finalizeTurnPair(
+    input.history,
+    input.userText,
+    assistantText,
+    input.reasoning
+  );
 }

@@ -99,6 +99,7 @@ import {
   isAbortNoticeText,
   reasonFromAbortSignal,
 } from "./abortReason";
+import { commitTurnPair } from "./runtime/turnTranscript";
 import { reloadEditorsAfterCheckpointRestore } from "./checkpointEditors";
 import {
   expandUserSlashCommand,
@@ -4646,6 +4647,10 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     let runHistory: ChatMessage[] = this.isActiveChat(runChatId)
       ? this.history.slice()
       : (sourceChat.history || []).slice();
+    // SDD-HIST-001 (FR-HST-01): индекс assistant-слота текущего хода —
+    // пара `[user, ""]` коммитится ниже синхронно на старте, терминальные
+    // пути заполняют слот по этому индексу.
+    let runTurnSlot = -1;
     let runUiMessages: UiMessage[] = this.isActiveChat(runChatId)
       ? this.uiMessages.slice()
       : (sourceChat.uiMessages || []).slice();
@@ -4871,6 +4876,14 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       }
     };
 
+    // SDD-HIST-001 (FR-HST-01): пара текущего хода `[user, assistant-слот]`
+    // пишется в историю синхронно на старте — до первого await, вместе с
+    // user-буллом UI. Сообщение пользователя не теряется ни при ошибке, ни при
+    // прерывании: терминальный путь заполняет assistant-слот (success —
+    // finalizeAssistantAnswer, abort/error — fillTurnSlot).
+    runTurnSlot = commitTurnPair(runHistory, trimmed);
+    syncRunChat();
+
     // Persist the user bubble immediately (webview already showed it). Otherwise
     // switching chats across the attachments await drops the message.
     if (options?.appendUser !== false) {
@@ -4946,6 +4959,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
       vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
     );
     const promptText = slashExpansion?.prompt ?? trimmed;
+    if (promptText !== trimmed && runTurnSlot >= 1) {
+      // Slash-команда: в истории храним раскрытый текст (как и до слотов) —
+      // он и есть пользовательский ход глазами модели.
+      runHistory[runTurnSlot - 1] = { role: "user", content: promptText };
+      syncRunChat();
+    }
 
     // Token refresh deliberately NOT awaited here: the turn starts even when
     // Keycloak is slow or unreachable (VPN). The refresh keeps running in the

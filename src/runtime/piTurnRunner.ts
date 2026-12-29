@@ -103,6 +103,7 @@ import {
   runGuardedReflection,
   safeServiceRound,
 } from "./piServiceRounds";
+import { sessionSeedMessages } from "./turnTranscript";
 import {
   PI_COMPACTION_KEEP_RECENT_TOKENS,
   harborCompactionTriggerTokens,
@@ -904,45 +905,7 @@ function reasoningOfPiMessage(message: any): string {
     .join("");
 }
 
-/** Harbor history → Pi messages; minimal shapes, seeded best-effort. */
-function toPiMessage(
-  message: ChatMessage,
-  providerId: string,
-  apiId: string
-): unknown | undefined {
-  const text =
-    typeof message.content === "string"
-      ? message.content
-      : Array.isArray(message.content)
-        ? message.content
-            .map((part) => (part && (part as any).type === "text" ? String((part as any).text || "") : ""))
-            .join("")
-        : "";
-  if (!text.trim()) return undefined;
-  if (message.role === "user") {
-    return { role: "user", content: text, timestamp: Date.now() };
-  }
-  if (message.role === "assistant") {
-    return {
-      role: "assistant",
-      content: [{ type: "text", text }],
-      api: "openai-completions",
-      provider: providerId,
-      model: apiId,
-      usage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason: "stop",
-      timestamp: Date.now(),
-    };
-  }
-  return undefined;
-}
+/** Harbor history → Pi messages: `toPiMessage` / seed helpers (turnTranscript). */
 
 function resolveProviderId(modelId: string): string {
   const cfg = getConfig();
@@ -1892,9 +1855,16 @@ async function createLiveSession(
 ): Promise<LiveSession> {
   const cwd = workspaceCwd(options);
   const sessionManager = ctx.pi.SessionManager.inMemory(cwd);
-  for (const message of options.history) {
-    const piMessage = toPiMessage(message, providerId, apiId);
-    if (!piMessage) continue;
+  // Сид (ADR-3, SDD-HIST-001): та же авторитетная история хоста, но БЕЗ
+  // хвостовой текущей пары хода — её несёт `session.prompt` этого хода,
+  // дублировать нельзя. Пустые assistant-слоты пропускает `toPiMessage`
+  // («пустой текст = пропустить»). Child-сессии (`spawn_agent`) получают
+  // `history: []` — правило слотов только для root-хода.
+  for (const piMessage of sessionSeedMessages(
+    options.history,
+    providerId,
+    apiId
+  )) {
     try {
       sessionManager.appendMessage(piMessage);
     } catch {

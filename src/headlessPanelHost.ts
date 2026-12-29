@@ -171,6 +171,7 @@ import {
   isAbortNoticeText,
   reasonFromAbortSignal,
 } from "./abortReason";
+import { commitTurnPair } from "./runtime/turnTranscript";
 import { modePhaseStatusLabel, modeThinkingLabel } from "./modes";
 import { applyHarborTlsPolicy } from "./tlsPolicy";
 import type { FileEditStat } from "./diffStats";
@@ -3780,6 +3781,10 @@ export class HeadlessPanelHost {
         ? this.history
         : sourceChat.history || []
     ).slice() as ChatMessage[];
+    // SDD-HIST-001 (FR-HST-01): индекс assistant-слота текущего хода — пара
+    // `[user, ""]` коммитится ниже синхронно на старте, терминальные пути
+    // заполняют слот по этому индексу (VS Code parity: agentPanelProvider.ts).
+    let runTurnSlot = -1;
     let runUiMessages = [
       ...(this.store.activeChatId === runChatId
         ? this.uiMessages
@@ -3855,6 +3860,12 @@ export class HeadlessPanelHost {
       runUiMessages = [...runUiMessages, userUi];
       syncRunChat();
     }
+
+    // SDD-HIST-001 (FR-HST-01): пара текущего хода `[user, assistant-слот]`
+    // пишется в историю синхронно на старте — до первого await, вместе с
+    // user-буллом UI (VS Code parity: agentPanelProvider.ts).
+    runTurnSlot = commitTurnPair(runHistory, text);
+    syncRunChat();
 
     // Index after which all UI messages are transient (produced by the
     // current turn). Used by finalizeAbortedTurn to splice them out on Stop.
