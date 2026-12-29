@@ -168,6 +168,35 @@ html.desktop-platform-mac .desktop-tree-heading {
   padding: 6px 10px 8px;
 }
 
+/* Кнопки шапки дерева («Добавить папку», «Архив») — тихие ghost-кнопки
+   оболочки: без серой заливки-кружка панели, подсветка только на hover. */
+.desktop-tree-heading .icon-btn {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  opacity: 1;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.desktop-tree-heading .icon-btn:hover,
+.desktop-tree-heading .icon-btn:focus-visible {
+  background: var(--vscode-toolbar-hoverBackground);
+  color: var(--vscode-foreground);
+  opacity: 1;
+}
+
+.desktop-tree-heading .icon-btn:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+.desktop-tree-heading .icon-btn .material-symbols-outlined {
+  font-size: 18px;
+}
+
 .desktop-tree {
   flex: 1 1 auto;
   min-height: 0;
