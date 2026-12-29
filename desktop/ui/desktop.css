@@ -1577,8 +1577,8 @@ html.desktop-dock-open #workspaceShell {
   white-space: nowrap;
 }
 
-.desktop-diff-file .add { color: #1a7f37; }
-.desktop-diff-file .del { color: #cf222e; }
+.desktop-diff-file .add { color: var(--vscode-gitDecoration-addedResourceForeground, #1a7f37); }
+.desktop-diff-file .del { color: var(--vscode-gitDecoration-deletedResourceForeground, #cf222e); }
 
 .desktop-diff-grid {
   position: relative;
@@ -1625,20 +1625,20 @@ html.desktop-dock-open #workspaceShell {
 
 .desktop-diff-line.is-del,
 .desktop-diff-grid .is-del {
-  background: #ffeef0;
+  background: color-mix(in srgb, #cf222e 14%, var(--vscode-editor-background));
 }
 
 .desktop-diff-grid .is-del.desktop-diff-num {
-  background: #ffdce0;
+  background: color-mix(in srgb, #cf222e 24%, var(--vscode-editor-background));
 }
 
 .desktop-diff-line.is-add,
 .desktop-diff-grid .is-add {
-  background: #e6ffec;
+  background: color-mix(in srgb, #2da44e 14%, var(--vscode-editor-background));
 }
 
 .desktop-diff-grid .is-add.desktop-diff-num {
-  background: #ccffd8;
+  background: color-mix(in srgb, #2da44e 24%, var(--vscode-editor-background));
 }
 
 .desktop-diff-line.is-del::before,
@@ -1671,7 +1671,7 @@ html.desktop-dock-open #workspaceShell {
 }
 
 .desktop-diff-hunk.is-accepted .desktop-diff-hunk-label {
-  color: #1a7f37;
+  color: var(--vscode-gitDecoration-addedResourceForeground, #1a7f37);
 }
 
 .desktop-diff-hunk-label {
@@ -1706,14 +1706,14 @@ html.desktop-dock-open #workspaceShell {
 }
 
 .desktop-diff-hunk-btn.is-accept[aria-pressed="true"] {
-  color: #1a7f37;
-  border-color: color-mix(in srgb, #1a7f37 45%, transparent);
-  background: color-mix(in srgb, #1a7f37 10%, transparent);
+  color: var(--vscode-gitDecoration-addedResourceForeground, #1a7f37);
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+  background: color-mix(in srgb, currentColor 10%, transparent);
 }
 
 .desktop-diff-hunk-btn.is-reject:hover {
-  color: #cf222e;
-  border-color: color-mix(in srgb, #cf222e 45%, transparent);
+  color: var(--vscode-gitDecoration-deletedResourceForeground, #cf222e);
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
 }
 
 .desktop-diff-grid .desktop-diff-line.is-accepted,
