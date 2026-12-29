@@ -11658,11 +11658,11 @@ button.primary.is-queue:hover {
   background: var(--harbor-grad-tint);
 }
 
-/* Empty chat hero: aura wash + gradient title + accented hover. */
+/* Empty chat hero: gradient title + accented hover (no background wash). */
 .chat-welcome {
   padding: 24px 18px 12px;
   border-radius: var(--radius-lg);
-  background: var(--harbor-aura-wash);
+  background: transparent;
 }
 
 .chat-welcome-title {

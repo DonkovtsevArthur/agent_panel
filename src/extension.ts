@@ -31,7 +31,6 @@ import {
   loadDesktopManifest,
 } from "./desktopDeploy";
 import { launchDesktop } from "./desktopLauncher";
-import { openWebDesktop } from "./webDesktop";
 
 export function activate(context: vscode.ExtensionContext): void {
   setPluginAuthLoginUrlOpener((url) => {
@@ -159,6 +158,7 @@ export function activate(context: vscode.ExtensionContext): void {
       await openHarborDesktop(context);
     }),
     vscode.commands.registerCommand("agentPanel.openDesktopWeb", async () => {
+      const { openWebDesktop } = require("./webDesktop");
       await openWebDesktop(context);
     }),
     vscode.commands.registerCommand(

@@ -147,8 +147,14 @@ class HarborUiServer(
   private fun selfOrigin(): String = baseUrl.trimEnd('/')
 
   private fun maxBytesFor(rel: String): Int {
-    // The JS bundle and fonts are inherently larger than text assets — own limit
-    return if (rel.endsWith(".js") || rel.endsWith(".ttf") || rel.endsWith(".woff2")) {
+    // JS/CSS bundles and fonts are inherently larger than small text assets — own limit.
+    // panel.css alone is already >256 KB, so it must not fall under MAX_FILE_BYTES.
+    return if (
+      rel.endsWith(".js") ||
+      rel.endsWith(".css") ||
+      rel.endsWith(".ttf") ||
+      rel.endsWith(".woff2")
+    ) {
       MAX_BUNDLE_BYTES
     } else {
       MAX_FILE_BYTES

@@ -30,7 +30,6 @@ import { createSuggestNextStepsTool } from "./suggestNextStepsTool";
 import { createGenerateImagesTool, type GenerateImagesConfig } from "./generateImagesTool";
 import { createRenderArtifactTool } from "./renderArtifactTool";
 import { createRenderDiagramTool } from "./renderDiagramTool";
-import { createScheduleTaskTool } from "./scheduler/agentTool";
 
 /** Shared `createTool` contract used by every Harbor tool factory. */
 export type CreateTool = (config: {
@@ -194,7 +193,12 @@ export function harborPiExtraTools(input: HarborPiExtraToolsInput): unknown[] {
       ? [createGenerateImagesTool(createPiTool, input.images, input.cwd)]
       : []),
     ...(input.scheduleTask
-      ? [createScheduleTaskTool(createPiTool, input.scheduleTask)]
+      ? [
+          require("./scheduler/agentTool").createScheduleTaskTool(
+            createPiTool,
+            input.scheduleTask
+          ),
+        ]
       : []),
     ...(input.allowRenameSymbol
       ? [createRenameSymbolTool(createPiTool, options)]

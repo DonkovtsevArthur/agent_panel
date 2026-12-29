@@ -474,6 +474,8 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   private workspaceGeneration = 1;
   private storeRevision = 0;
   private persistedStoreRevision = 0;
+  /** In-flight loadStore() — postInit waits for it before touching `store`. */
+  private storeLoad: Promise<void> = Promise.resolve();
   private storeWriteQueue: Promise<void> = Promise.resolve();
   private storeWriteScheduled = false;
   /** Последнее синхронизированное состояние общего файла сессии (merge-база). */
@@ -502,10 +504,9 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     private readonly context: vscode.ExtensionContext,
     private readonly harborCore?: VsCodeHarborCore
   ) {
-    // loadStore is now async (uses harborCore session port when available).
-    // The constructor kicks it off without awaiting — the store is ready
-    // before resolveWebviewView runs (VS Code awaits activation).
-    void this.loadStore();
+    // loadStore is async (uses harborCore session port when available); keep
+    // the promise so postInit/commands wait for the store instead of racing it.
+    this.storeLoad = this.loadStore();
     const mcp = getMcpManager();
     if (mcp) {
       this.disposables.push(
@@ -973,8 +974,10 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     if (this.scmRefreshTimer) {
       clearTimeout(this.scmRefreshTimer);
     }
-    this.persistActiveChat();
-    this.saveStore();
+    if (this.store) {
+      this.persistActiveChat();
+      this.saveStore();
+    }
     this.harborCore?.dispose();
     void disposeChatRuntime();
     this.fullscreenPanel?.dispose();
@@ -1324,6 +1327,9 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   }
 
   private persistActiveChat(): void {
+    if (!this.store) {
+      return;
+    }
     const chatId = this.store.activeChatId;
     if (!chatId || !this.store.chats[chatId]) {
       return;
@@ -1631,6 +1637,9 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   }
 
   private saveStore(): Promise<void> {
+    if (!this.store) {
+      return Promise.resolve();
+    }
     this.persistActiveChat();
     return this.writeStoreOnly();
   }
@@ -1968,7 +1977,8 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
     this.stopSessionWatch();
     this.sessionBaseJson = undefined;
     this.sessionBaseStore = undefined;
-    void this.loadStore();
+    this.storeLoad = this.loadStore();
+    await this.storeLoad;
     this.workspaceGeneration += 1;
     await this.postInit();
   }
@@ -7578,6 +7588,12 @@ export class AgentPanelProvider implements vscode.WebviewViewProvider {
   }
 
   private async postInit(): Promise<void> {
+    if (!this.store) {
+      await this.storeLoad;
+    }
+    if (!this.store) {
+      return;
+    }
     const config = getConfig();
     const models = getEnabledModels();
     if (!this.selectedModel || !models.some((m) => m.id === this.selectedModel)) {

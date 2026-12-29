@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.harbor.agents"
-version = "2.1.133"
+version = "2.1.134"
 
 repositories {
     mavenCentral()
